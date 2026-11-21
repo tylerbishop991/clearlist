@@ -6,7 +6,7 @@ import { findSkills } from './skills.js';
 import { decodeEntities } from '../sourcing/normalize.js';
 
 const REQUIRED_HEADING = /\b(requirements?|required|qualifications?|must[- ]haves?|what you('ll| will)? (need|bring|have)|you bring|you have|minimum|basic qualifications|(what|who) we('re| are) looking for|who you are|ideal candidate|skills|certifications|experience|education)\b/i;
-const PREFERRED_HEADING = /\b(preferred|nice[- ]to[- ]haves?|bonus|desired|pluses|a plus|good to have)\b/i;
+const PREFERRED_HEADING = /\b(preferred|nice[- ]to[- ]haves?|bonus|desired|pluses|a plus|good to have|ideally)\b/i;
 // Duties, not asks: bullets under these headings are skipped until the next requirement heading.
 const DUTIES_HEADING = /^about\b|\b(responsibilit(y|ies|es)|accountabilities|essential functions|what you('ll| will)( be)? (do|doing)|won'?t be doing|duties|day[- ]to[- ]day|the role|overview|how we work|we are|who we are|things we care about|benefits|perks|what we offer)\b/i;
 const ASK_START = /^(\d|experience (with|in|using)|knowledge|familiar|proficien|ability|able|strong|solid|deep|excellent|working|hands-on|must|bachelor|associate|master|degree|certified|\w+ (skills|experience) (required|preferred))/i;
@@ -62,7 +62,9 @@ export function extractRequirements(description, { keepOther = false } = {}) {
     if (!type && keepOther) type = 'other';
     if (!type) continue;
     const level = ADVANCED.test(line) ? 'advanced' : INTERMEDIATE.test(line) ? 'intermediate' : null;
-    out.push({ text: line, required: lineRequired, type, skills, years, level, anyOf: skills.length > 1 && ANY_OF.test(line) });
+    // inRequiredSection: under a requirements heading even if the line itself says "a plus" for
+    // part of it ("8+ years in QA; ISTQB is a plus"), so a rule can judge the clause.
+    out.push({ text: line, required: lineRequired, inRequiredSection: required, type, skills, years, level, anyOf: skills.length > 1 && ANY_OF.test(line) });
   }
   return out;
 }

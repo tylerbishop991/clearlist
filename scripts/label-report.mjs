@@ -7,7 +7,7 @@ import { parseArgs } from 'node:util';
 import { openStore } from '../server/sourcing/store.js';
 import { matchJob, SHOW_AT, ENGINE_VERSION } from '../server/matching/engine.js';
 import { compare } from '../server/matching/eval.js';
-import { dataPath } from '../server/config.js';
+import { dataPath, loadSettings } from '../server/config.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const { values } = parseArgs({
@@ -30,7 +30,7 @@ const store = openStore(values.db);
 const jobs = store.jobsByDedupeKeys(sample.keys);
 store.close();
 // Score as of the day the sample was taken, so age filters match what you saw.
-const results = jobs.map((j) => ({ key: j.dedupe_key, title: j.title, company: j.company, ...matchJob(j, profile, { now: sample.createdAt }) }));
+const results = jobs.map((j) => ({ key: j.dedupe_key, title: j.title, company: j.company, ...matchJob(j, profile, { now: sample.createdAt, rejectRules: loadSettings().rejectRules }) }));
 const r = compare(labels, results);
 
 console.log(`Engine v${ENGINE_VERSION}, show line ${SHOW_AT}. ${r.labelled} labelled: ${r.counts.apply} apply, ${r.counts.maybe} maybe, ${r.counts.no} no.`);

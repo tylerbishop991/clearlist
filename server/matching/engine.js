@@ -7,12 +7,14 @@
 //     skills: { sql: { level: 'intermediate', years: 4, evidence: '...' }, ... },
 //     gaps: ['selenium', ...],                         // never claimed
 //     totalYears: 4, hasDegree: true, hasClearance: false,
-//     eligibleLocations: ['dfw', 'remote_us'], seniorityCeiling: 'senior',
+//     eligibleLocations: ['dfw', 'remote_us'],        // seniority is a reject rule now (reject-rules.js)
 //     dealBreakers: ['24/7 on-call'], maxAgeDays: 45 }
 import { extractRequirements } from './requirements.js';
 import { classifyRole } from '../sourcing/classify.js';
+import { rejectReasons, DEFAULT_REJECT_RULES } from './reject-rules.js';
 
-export const ENGINE_VERSION = 1;
+// 2: instant-reject rules (reject-rules.js), settings-driven, replace the seniority ceiling.
+export const ENGINE_VERSION = 2;
 export const SHOW_AT = 60;
 
 const AGENCIES = /\b(robert half|teksystems|insight global|apex systems|kforce|cybercoders|randstad|aerotek|experis|kelly services|adecco|beacon hill|motion recruitment|collabera|judge group|vaco|hays|modis|signature consultants|matrix resources|genesis10)\b/i;
@@ -20,21 +22,27 @@ const AGENCIES = /\b(robert half|teksystems|insight global|apex systems|kforce|c
 const LEVELS = { basic: 1, intermediate: 2, advanced: 3 };
 const days = (from, to) => (Date.parse(to) - Date.parse(from)) / 86400000;
 
-/** Hard filters, in order. Each returns a plain-English reason when the job must be hidden. */
-export function hardFilterReasons(job, profile, now) {
+/**
+ * Hard filters, in order. Each returns a plain-English reason when the job must be hidden.
+ * The instant-reject rules come last; `rejectedBy` collects their ids.
+ */
+export function hardFilterReasons(job, profile, now, { rejectRules = DEFAULT_REJECT_RULES, requirements = extractRequirements(job.description), rejectedBy = [] } = {}) {
   const reasons = [];
   if (!profile.eligibleLocations.includes(job.loc_class)) reasons.push(`location: ${job.location || 'unknown'} (${job.loc_class})`);
   // Re-classify the title with today's rules: jobs stored before a filter change may no longer qualify.
   const role = classifyRole(job.title);
   if (!role.family) reasons.push(`title: ${role.reason}`);
   else if (!profile.targetFamilies.includes(role.family)) reasons.push(`role family ${role.family} is not one of your targets`);
-  if (profile.seniorityCeiling === 'mid' && job.seniority === 'senior') reasons.push('senior title, above your ceiling');
   const age = days(job.posted_at || job.first_seen_at, now);
   if (age > (profile.maxAgeDays ?? 45)) reasons.push(`posted ${Math.round(age)} days ago`);
   if (AGENCIES.test(job.company || '')) reasons.push(`${job.company} is a staffing agency`);
   const text = `${job.title}\n${job.description || ''}`.toLowerCase();
   for (const phrase of profile.dealBreakers || []) {
     if (text.includes(phrase.toLowerCase())) reasons.push(`mentions "${phrase}", one of your deal-breakers`);
+  }
+  for (const r of rejectReasons(job, requirements, rejectRules)) {
+    reasons.push(r.reason);
+    rejectedBy.push(r.id);
   }
   return reasons;
 }
@@ -68,9 +76,10 @@ export function judgeRequirement(req, profile) {
 
 /**
  * Score and explain one job. `requirements` defaults to the built-in extractor.
- * @returns {{ status: 'shown'|'hidden', score: number, confidence: 'normal'|'limited', reasons: string[], shownBecause: string[], watchOut: string[], requirements: object[], engineVersion: number }}
+ * `rejectRules` = resolved settings (config.loadSettings().rejectRules); defaults when omitted.
+ * @returns {{ status: 'shown'|'hidden', score: number, confidence: 'normal'|'limited', reasons: string[], rejectedBy: string[], shownBecause: string[], watchOut: string[], requirements: object[], engineVersion: number }}
  */
-export function matchJob(job, profile, { requirements = extractRequirements(job.description), now = new Date().toISOString() } = {}) {
+export function matchJob(job, profile, { requirements = extractRequirements(job.description), now = new Date().toISOString(), rejectRules = DEFAULT_REJECT_RULES } = {}) {
   const judged = requirements.map((r) => ({ ...r, ...judgeRequirement(r, profile) }));
   const readable = judged.filter((r) => r.outcome !== 'unknown');
   const credit = (r) => (r.outcome === 'matched' ? 1 : r.outcome === 'partial' ? 0.5 : 0);
@@ -92,7 +101,8 @@ export function matchJob(job, profile, { requirements = extractRequirements(job.
   const score = Math.max(0, Math.round(requiredPart + preferredPart + yearsPart + familyPart + freshPart - seniorPenalty - 30 * honestGaps.length));
   const confidence = readable.length < 3 || (job.description || '').length < 600 ? 'limited' : 'normal';
 
-  const reasons = hardFilterReasons(job, profile, now);
+  const rejectedBy = [];
+  const reasons = hardFilterReasons(job, profile, now, { rejectRules, requirements, rejectedBy });
   if (!reasons.length && score < SHOW_AT) reasons.push(`score ${score} is below ${SHOW_AT}`);
   const shownBecause = judged
     .filter((r) => r.outcome === 'matched' && r.facts?.length)
@@ -104,5 +114,5 @@ export function matchJob(job, profile, { requirements = extractRequirements(job.
   if (seniorPenalty) watchOut.push('Senior title: likely above your current level');
   if (confidence === 'limited') watchOut.push('Limited details in the posting, so this score is less certain');
 
-  return { status: reasons.length ? 'hidden' : 'shown', score, confidence, reasons, shownBecause, watchOut, requirements: judged, engineVersion: ENGINE_VERSION };
+  return { status: reasons.length ? 'hidden' : 'shown', score, confidence, reasons, rejectedBy, shownBecause, watchOut, requirements: judged, engineVersion: ENGINE_VERSION };
 }
