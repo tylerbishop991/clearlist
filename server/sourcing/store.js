@@ -210,6 +210,12 @@ export function openStore(file) {
     `).all(...locClasses, cutoff);
   }
 
+  /** One row per dedupe key, open or closed (the earliest-seen copy wins), for labelled samples. */
+  function jobsByDedupeKeys(keys) {
+    const one = db.prepare('SELECT * FROM sourced_jobs WHERE dedupe_key = ? ORDER BY id LIMIT 1');
+    return keys.map((k) => one.get(k)).filter(Boolean);
+  }
+
   /**
    * A posting's history across every copy of it (same company, title and city), oldest first,
    * plus how many times it came back within the last `days`: the re-post signal.
@@ -253,5 +259,5 @@ export function openStore(file) {
     db.prepare('UPDATE sourcing_runs SET finished_at = ?, stats = ? WHERE run_id = ?').run(now(), JSON.stringify(stats), runId);
   }
 
-  return { db, upsertEmployer, upsertBoard, boardsFor, markBoard, recordDiscovery, lastDiscoveryAt, syncBoardJobs, syncBoardRejections, postingHistory, openJobs, startRun, finishRun, close: () => db.close() };
+  return { db, upsertEmployer, upsertBoard, boardsFor, markBoard, recordDiscovery, lastDiscoveryAt, syncBoardJobs, syncBoardRejections, postingHistory, openJobs, jobsByDedupeKeys, startRun, finishRun, close: () => db.close() };
 }
