@@ -2,17 +2,25 @@
 import crypto from 'node:crypto';
 import { classifyRole, classifyLocation, seniorityOf, rejectionFor } from './classify.js';
 
-const ENTITIES = { '&lt;': '<', '&gt;': '>', '&amp;': '&', '&#39;': "'", '&#x27;': "'", '&quot;': '"', '&nbsp;': ' ' };
+const ENTITIES = { '&lt;': '<', '&gt;': '>', '&amp;': '&', '&quot;': '"', '&nbsp;': ' ' };
+
+/** Named entities above plus any numeric one (&#43; is how some ATSs write "+" in "3+ years"). */
+export function decodeEntities(s) {
+  return String(s || '')
+    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(/&(lt|gt|amp|quot|nbsp);/g, (m) => ENTITIES[m]);
+}
 
 export function stripHtml(s) {
   let out = String(s || '');
   // Some APIs (Greenhouse) double-encode HTML, so decode entities before stripping tags.
-  out = out.replace(/&(lt|gt|amp|#39|#x27|quot|nbsp);/g, (m) => ENTITIES[m] ?? m);
+  out = decodeEntities(out);
   return out
     .replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ')
     .replace(/<\/(p|li|h\d|div|br)\s*>|<br\s*\/?>/gi, '\n')
     .replace(/<[^>]+>/g, ' ')
-    .replace(/&(lt|gt|amp|#39|#x27|quot|nbsp);/g, (m) => ENTITIES[m] ?? m)
+    .replace(/&[#a-z0-9]+;/gi, (m) => decodeEntities(m))
     .replace(/[ \t\f\v ]+/g, ' ')
     .replace(/\s*\n\s*/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
