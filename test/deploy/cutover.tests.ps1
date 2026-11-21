@@ -48,9 +48,10 @@ try {
   Check ((Get-FileHash (Join-Path $src 'sourcing.db')).Hash -eq $srcHash) 'old store unchanged'
   $mdir = (Get-ChildItem (Join-Path $data 'cutover') | Select-Object -First 1).FullName
 
-  Write-Host '3. apply again is refused only by the dry-run checks, and keeps the copied store'
-  $r = Cutover @()
-  Check ($r.out -match 'already there: kept') 'second run keeps the existing store'
+  Write-Host '3. a second apply is refused (its manifest would record the switched state)'
+  $r = Cutover @('-Apply')
+  Check ($r.code -eq 1 -and $r.out -match 'already cut over' -and $r.out -match 'already there: kept') "second apply refused (exit $($r.code))"
+  Check (@(Get-ChildItem (Join-Path $data 'cutover')).Count -eq 1) 'no second manifest written'
 
   Write-Host '4. rollback'
   $r = Cutover @('-Rollback', $mdir)
@@ -58,6 +59,11 @@ try {
   Check ([IO.File]::ReadAllText((Join-Path $copilot 'run-daily.bat')) -eq $origBat) 'run-daily.bat byte-identical'
   Check ((Target (Join-Path $copilot 'node_modules\clearlist')) -eq $oldTarget) 'link restored'
   Check ((Get-FileHash (Join-Path $src 'sourcing.db')).Hash -eq $srcHash) 'old store still unchanged'
+
+  Write-Host '5. after a rollback, a fresh apply is allowed again'
+  Remove-Item -Force (Join-Path $data 'sourcing.db')
+  $r = Cutover @('-Apply')
+  Check ($r.code -eq 0) "re-apply after rollback (exit $($r.code))"
 } catch {
   Write-Host "ERROR $($_.Exception.Message)" -ForegroundColor Red; $failures++
 } finally {

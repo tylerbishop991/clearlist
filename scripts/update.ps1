@@ -28,8 +28,10 @@ param(
   [switch]$DryRun,
   [int]$KeepReleases = 5,
   [string]$Node = 'node',
-  # Command lines that mean Clearlist is running (a run must never lose its files mid-switch).
-  [string]$BusyPattern = 'clearlist|resume-copilot'
+  # Command lines that mean a release is in use (a run must never lose its files mid-switch).
+  # Default: any node process running code from under -Root. Resume Copilot's own server loads
+  # Clearlist once at start, so a switch does not disturb it.
+  [string]$BusyPattern
 )
 
 Set-StrictMode -Version 2
@@ -43,6 +45,9 @@ $repo = Join-Path $Root '_repo.git'
 $current = Join-Path $Root 'current'
 $statusFile = Join-Path $DataDir 'update-status.json'
 $liveDb = Join-Path $DataDir 'sourcing.db'
+if (-not $BusyPattern) { $BusyPattern = [regex]::Escape((Resolve-Path $Root).Path) }
+# Never let git or its credential manager wait for a person inside the scheduled task.
+$gitEnv = @{ GIT_TERMINAL_PROMPT = '0'; GCM_INTERACTIVE = 'never' }
 
 function Write-Log([string]$msg) {
   $line = '{0} {1}' -f (Get-Date).ToUniversalTime().ToString('o'), $msg
@@ -88,7 +93,7 @@ function Set-Junction([string]$path, [string]$target) {
 
 $status = [ordered]@{
   schema = 1; checkedAt = (Get-Date).ToUniversalTime().ToString('o'); result = 'failed'
-  current = $null; previous = $null; target = $null; failedStep = $null; error = $null
+  current = $null; previous = $null; target = $null; failedStep = $null; error = $null; deferredSince = $null
   fetchOk = $null; smoke = $null; backupFile = $null; log = "logs/update-$stamp.log"; lastGood = $null
 }
 $step = 'start'
@@ -97,7 +102,12 @@ $lock = $null
 
 try {
   if (Test-Path $statusFile) {
-    try { $status.lastGood = (Get-Content $statusFile -Raw | ConvertFrom-Json).lastGood } catch { }
+    try {
+      $prev = Get-Content $statusFile -Raw | ConvertFrom-Json
+      $status.lastGood = $prev.lastGood
+      $status.current = $prev.current
+      if ($prev.PSObject.Properties['deferredSince']) { $status.deferredSince = $prev.deferredSince }
+    } catch { }
   }
 
   $step = 'lock'
@@ -110,9 +120,9 @@ try {
 
   $step = 'fetch'
   try {
-    if (-not (Test-Path $repo)) { Invoke-Native git @('clone', '--bare', '--quiet', $Remote, $repo) | Out-Null }
+    if (-not (Test-Path $repo)) { Invoke-Native git @('clone', '--bare', '--quiet', $Remote, $repo) $gitEnv | Out-Null }
     # Fetch from -Remote itself, not the mirror's saved origin, so -Remote always means what it says.
-    else { Invoke-Native git @('--git-dir', $repo, 'fetch', '--prune', '--quiet', $Remote, '+refs/tags/*:refs/tags/*') | Out-Null }
+    else { Invoke-Native git @('--git-dir', $repo, 'fetch', '--prune', '--quiet', $Remote, '+refs/tags/*:refs/tags/*') $gitEnv | Out-Null }
     $status.fetchOk = $true
   } catch {
     $status.fetchOk = $false
@@ -130,7 +140,7 @@ try {
   $currentTag = if ($currentDir) { Split-Path $currentDir -Leaf } else { $null }
   $status.current = $currentTag
   if ($currentTag -eq $target) {
-    $status.result = 'up-to-date'; $exitCode = 0
+    $status.result = 'up-to-date'; $exitCode = 0; $status.deferredSince = $null
     Write-Log "already on $target"
     throw [System.OperationCanceledException]::new('up-to-date')
   }
@@ -161,15 +171,23 @@ try {
   $smokeArgs = @((Join-Path $releaseDir 'scripts\smoke.mjs'), '--from', $liveDb, '--work', (Join-Path $DataDir "smoke\$target"))
   if ($currentDir -and (Test-Path (Join-Path $currentDir 'scripts\coverage-report.mjs'))) { $smokeArgs += @('--previous', $currentDir) }
   if (-not (Test-Path $smokeArgs[0])) { throw "$target has no scripts\smoke.mjs" }
-  $smokeOut = Invoke-Native $Node $smokeArgs
-  $status.smoke = ($smokeOut | Select-Object -Last 1 | ConvertFrom-Json)
-  Write-Log "smoke ok: $($smokeOut | Select-Object -Last 1)"
+  try {
+    $smokeOut = Invoke-Native $Node $smokeArgs
+  } catch {
+    $detail = Get-Content $log -Tail 5 | Where-Object { $_ -match '^\{' } | Select-Object -Last 1
+    if ($detail) { throw "smoke test failed: $(($detail | ConvertFrom-Json).error)" }
+    throw
+  }
+  $json = @($smokeOut | Where-Object { $_ -match '^\{' }) | Select-Object -Last 1
+  $status.smoke = if ($json) { $json | ConvertFrom-Json } else { $null }
+  Write-Log "smoke ok: $json"
 
   $step = 'busy'
   $busy = @(Get-CimInstance Win32_Process -Filter "Name='node.exe'" -ErrorAction SilentlyContinue |
     Where-Object { $_.CommandLine -and $_.CommandLine -match $BusyPattern })
   if ($busy.Count) {
-    $status.result = 'deferred'; $status.error = "Clearlist is running (pid $($busy[0].ProcessId)); will switch next time"; $exitCode = 2
+    $status.result = 'deferred'; $status.error = "a Clearlist release is in use (pid $($busy[0].ProcessId)); will switch next time"; $exitCode = 2
+    if (-not $status.deferredSince) { $status.deferredSince = (Get-Date).ToUniversalTime().ToString('o') }
     Write-Log $status.error
     throw [System.OperationCanceledException]::new('busy')
   }
@@ -177,14 +195,19 @@ try {
   $step = 'backup'
   if (Test-Path $liveDb) {
     $bout = Invoke-Native $Node @((Join-Path $releaseDir 'scripts\backup.mjs')) @{ CLEARLIST_DATA = $DataDir }
-    $status.backupFile = (($bout | Select-String -Pattern 'backup ok: (.+?) \(' | Select-Object -First 1).Matches.Groups[1].Value)
+    $m = $bout | Select-String -Pattern 'backup ok: (.+?) \(' | Select-Object -First 1
+    $status.backupFile = if ($m) { $m.Matches[0].Groups[1].Value } else { $null }
   }
 
+  $restore = {
+    if ($currentDir) { Set-Junction $current $currentDir }
+    elseif (Test-Path -LiteralPath $current) { [IO.Directory]::Delete($current, $false) }
+  }
   $step = 'switch'
   try {
     Set-Junction $current $releaseDir
   } catch {
-    if ($currentDir) { Set-Junction $current $currentDir }
+    & $restore
     throw
   }
 
@@ -192,12 +215,13 @@ try {
   try {
     if (Test-Path $liveDb) { Invoke-Native $Node @((Join-Path $current 'scripts\smoke.mjs'), '--verify-live', $liveDb) | Out-Null }
   } catch {
-    if ($currentDir) { Set-Junction $current $currentDir }
+    & $restore
     throw
   }
 
   $status.previous = $currentTag
   $status.current = $target
+  $status.deferredSince = $null
   $older = $currentTag -and ([version]$target.Substring(1) -lt [version]$currentTag.Substring(1))
   $status.result = if ($older) { 'rolled-back' } else { 'updated' }
   $status.lastGood = [ordered]@{ version = $target; at = (Get-Date).ToUniversalTime().ToString('o') }
@@ -217,9 +241,13 @@ try {
   $status.result = 'failed'; $status.failedStep = $step; $status.error = $_.Exception.Message; $exitCode = 1
   Write-Log "FAILED at $step`: $($_.Exception.Message) (current left on $($status.current))"
 } finally {
-  $tmpStatus = "$statusFile.tmp"
-  ($status | ConvertTo-Json -Depth 5) | Set-Content -Path $tmpStatus -Encoding UTF8
-  Move-Item -Force $tmpStatus $statusFile
-  if ($lock) { $lock.Dispose() }
+  if ($lock) {
+    $tmpStatus = "$statusFile.tmp"
+    ($status | ConvertTo-Json -Depth 5) | Set-Content -Path $tmpStatus -Encoding UTF8
+    Move-Item -Force $tmpStatus $statusFile
+    $lock.Dispose()
+  } else {
+    Write-Log "deferred: another update holds the lock"
+  }
 }
 exit $exitCode

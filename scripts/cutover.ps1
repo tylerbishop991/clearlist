@@ -55,7 +55,7 @@ function Set-Junction([string]$path, [string]$target) {
     [IO.Directory]::Delete($path, $false) # removes the link only, never the target
   }
   $null = cmd /c mklink /J "`"$path`"" "`"$target`"" 2>&1
-  if ($LASTEXITCODE -ne 0) { throw "could not create junction $path -> $target" }
+  if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $path)) { throw "could not create junction $path -> $target" }
 }
 function Invoke-Node([string[]]$argv) {
   $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
@@ -76,14 +76,14 @@ if ($Rollback) {
     [Environment]::SetEnvironmentVariable('CLEARLIST_DATA', $manifest.userEnv, 'User')
     Write-Host "  CLEARLIST_DATA (user) restored to '$($manifest.userEnv)'"
   }
-  if (-not $SkipTask -and $manifest.task) {
-    $s = New-ScheduledTaskSettingsSet -WakeToRun:([bool]$manifest.task.WakeToRun) -StartWhenAvailable:([bool]$manifest.task.StartWhenAvailable) `
-      -DisallowStartIfOnBatteries:([bool]$manifest.task.DisallowStartIfOnBatteries) -StopIfGoingOnBatteries:([bool]$manifest.task.StopIfGoingOnBatteries)
-    Set-ScheduledTask -TaskName $TaskName -Settings $s | Out-Null
-    Write-Host "  task settings restored"
+  $xml = Join-Path $Rollback 'task.xml'
+  if (-not $SkipTask -and (Test-Path $xml)) {
+    Register-ScheduledTask -TaskName $TaskName -Xml (Get-Content $xml -Raw) -Force | Out-Null
+    Write-Host "  task restored from task.xml (all settings)"
   }
   Write-Host "Done. The store copy in $DataDir was left in place; the original in $SourceDataDir was never changed."
   Write-Host "Runs made after the cutover wrote to $DataDir only."
+  Rename-Item -LiteralPath $Rollback -NewName ((Split-Path $Rollback -Leaf) + '.rolled-back')
   exit 0
 }
 
@@ -94,6 +94,12 @@ if (-not (Test-Path $bat)) { $problems += "$bat not found" }
 if (-not (Test-Path (Join-Path $SourceDataDir 'sourcing.db')) -and -not (Test-Path $liveDb)) { $problems += "no store in $SourceDataDir or $DataDir" }
 $busy = @(Get-CimInstance Win32_Process -Filter "Name='node.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -and $_.CommandLine -match $BusyPattern })
 if ($busy.Count) { $problems += "Clearlist or Resume Copilot is running (pid $($busy[0].ProcessId)); stop it first" }
+$earlier = @(Get-ChildItem -Directory (Join-Path $DataDir 'cutover') -ErrorAction SilentlyContinue | Where-Object { $_.Name -notlike '*.rolled-back' })
+if ((Test-Path $bat) -and ((Get-Content $bat -Raw) -match 'CLEARLIST_CURRENT')) {
+  $problems += "already cut over ($bat runs released code). To redo it, roll back first with the OLDEST manifest: $(if ($earlier.Count) { ($earlier | Sort-Object Name | Select-Object -First 1).FullName } else { '<none found>' })"
+} elseif ($earlier.Count) {
+  $problems += "an earlier cutover manifest exists ($(($earlier | Sort-Object Name | Select-Object -First 1).FullName)); roll back from it before applying again"
+}
 $task = $null
 if (-not $SkipTask) {
   $task = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
@@ -153,8 +159,12 @@ try {
   if (-not $SkipUserEnv) { [Environment]::SetEnvironmentVariable('CLEARLIST_DATA', $DataDir, 'User'); Write-Host "  CLEARLIST_DATA=$DataDir (user)" }
 
   if ($task) {
-    $s = New-ScheduledTaskSettingsSet -WakeToRun -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
-    Set-ScheduledTask -TaskName $TaskName -Settings $s | Out-Null
+    # Change only these flags; every other setting of the task stays as it was.
+    $task.Settings.WakeToRun = $true
+    $task.Settings.StartWhenAvailable = $true
+    $task.Settings.DisallowStartIfOnBatteries = $false
+    $task.Settings.StopIfGoingOnBatteries = $false
+    Set-ScheduledTask -InputObject $task | Out-Null
     Write-Host '  task: wake to run, start when available, run on battery'
   }
 

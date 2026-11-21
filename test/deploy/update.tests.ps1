@@ -103,17 +103,19 @@ try {
   Write-Host '5. lock held -> deferred'
   $lock = [IO.File]::Open((Join-Path $data 'update.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
   try { $r = Update @('-Version', 'v0.1.1') } finally { $lock.Dispose() }
-  Check ($r.code -eq 2 -and $r.status.result -eq 'deferred' -and (CurrentTag) -eq 'v0.1.0') "deferred while locked (exit $($r.code), $($r.status.result))"
+  # The run that holds the lock owns update-status.json; a locked-out run leaves it alone.
+  Check ($r.code -eq 2 -and $r.status.result -eq 'rolled-back' -and $r.out -match 'another update holds the lock' -and (CurrentTag) -eq 'v0.1.0') "deferred while locked, status untouched (exit $($r.code))"
 
-  Write-Host '6. busy -> deferred'
-  $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-  $out = & powershell -NoProfile -File (Join-Path $work 'scripts\update.ps1') -Root $root -DataDir $data -Remote $bare -Version v0.1.1 -BusyPattern 'node' 2>&1
-  $code = $LASTEXITCODE; $ErrorActionPreference = $eap
+  Write-Host '6. busy -> deferred (default pattern: a node process running code from under -Root)'
+  $fake = Start-Process -FilePath (Get-Command node).Source -ArgumentList @('-e', 'setTimeout(()=>{},120000)', (Join-Path $root 'current\server\sourcing\cli.js')) -PassThru -WindowStyle Hidden
+  try {
+    Start-Sleep -Milliseconds 500
+    $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    $null = & powershell -NoProfile -File (Join-Path $work 'scripts\update.ps1') -Root $root -DataDir $data -Remote $bare -Version v0.1.1 2>&1
+    $code = $LASTEXITCODE; $ErrorActionPreference = $eap
+  } finally { Stop-Process -Id $fake.Id -Force -ErrorAction SilentlyContinue }
   $st = Get-Content (Join-Path $data 'update-status.json') -Raw | ConvertFrom-Json
-  # Pattern 'node' matches any node process; the smoke run has finished, so only one is running if
-  # something else uses node. When none is running the switch happens, which is also correct.
-  Check (($code -eq 2 -and $st.result -eq 'deferred') -or ($code -eq 0 -and $st.result -eq 'updated')) "busy check runs (exit $code, $($st.result))"
-  if ($st.result -eq 'updated') { Update @('-Version', 'v0.1.0') | Out-Null }
+  Check ($code -eq 2 -and $st.result -eq 'deferred' -and $st.deferredSince -and (CurrentTag) -eq 'v0.1.0') "deferred while a release is running (exit $code, $($st.result))"
 
   Write-Host '7. remote unreachable'
   $r = Update @('-Version', 'v0.1.0') (Join-Path $sandbox 'no-such-remote.git')
@@ -122,6 +124,16 @@ try {
   Write-Host '8. dry run changes nothing'
   $r = Update @('-Version', 'v0.1.1', '-DryRun')
   Check ($r.code -eq 0 -and $r.status.result -eq 'dry-run' -and (CurrentTag) -eq 'v0.1.0') "dry run (exit $($r.code), $($r.status.result))"
+
+  Write-Host '9. a destructive migration that keeps row counts is refused'
+  Release '0.1.3' {
+    $store = Join-Path $work 'server\sourcing\store.js'
+    $src = [IO.File]::ReadAllText($store)
+    $src = $src.Replace("sql: 'ALTER TABLE no_such_table ADD COLUMN x TEXT;'", "sql: 'ALTER TABLE employers DROP COLUMN city;'")
+    [IO.File]::WriteAllText($store, $src)
+  }
+  $r = Update @()
+  Check ($r.code -eq 1 -and $r.status.failedStep -eq 'smoke' -and $r.status.error -match 'not additive' -and (CurrentTag) -eq 'v0.1.0') "v0.1.3 refused: $($r.status.error)"
 } catch {
   Write-Host "ERROR $($_.Exception.Message)" -ForegroundColor Red
   $failures++

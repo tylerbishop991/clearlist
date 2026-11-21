@@ -14,6 +14,7 @@ import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { openStore } from '../server/sourcing/store.js';
+import { schemaShape, schemaChanges } from '../server/db/migrations.js';
 import { loadSeeds } from '../server/sourcing/seeds.js';
 import { loadSettings, repoRoot } from '../server/config.js';
 import { matchJob } from '../server/matching/engine.js';
@@ -43,11 +44,12 @@ export function smoke({ from, work, previous = null }) {
   fs.mkdirSync(work, { recursive: true });
   const copy = path.join(work, 'sourcing.db');
   let before = {};
+  let shapeBefore = null;
   if (from && fs.existsSync(from)) {
     const live = new DatabaseSync(from, { readOnly: true });
     try { live.prepare('VACUUM INTO ?').run(copy); } finally { live.close(); }
     const raw = new DatabaseSync(copy, { readOnly: true });
-    try { before = tableCounts(raw); } finally { raw.close(); }
+    try { before = tableCounts(raw); shapeBefore = schemaShape(raw); } finally { raw.close(); }
     const settings = path.join(path.dirname(from), 'settings.json');
     if (fs.existsSync(settings)) fs.copyFileSync(settings, path.join(work, 'settings.json'));
   }
@@ -62,6 +64,12 @@ export function smoke({ from, work, previous = null }) {
     for (const [table, n] of Object.entries(before)) {
       if (after[table] === undefined) throw new Error(`table ${table} disappeared`);
       if (after[table] < n) throw new Error(`table ${table} lost rows: ${n} -> ${after[table]}`);
+    }
+    // Destructive migrations that keep row counts (dropped or renamed columns, new NOT NULL or
+    // UNIQUE constraints on existing tables) would break the previous release: refuse them.
+    if (shapeBefore) {
+      const changes = schemaChanges(shapeBefore, schemaShape(store.db));
+      if (changes.length) throw new Error(`migration is not additive: ${changes.join('; ')}`);
     }
     const { rejectRules } = loadSettings({ dir: work });
     loadSeeds(path.join(repoRoot, 'data', 'seeds', 'dfw-employers.json'));
