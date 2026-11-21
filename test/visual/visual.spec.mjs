@@ -135,6 +135,8 @@ test('motion: press, decisions, failure recovery, counts, other pages', async ({
   await page.waitForTimeout(250);
 
   // A decision: the card flies out; the fixture refuses the save, so it must come back.
+  // Start from a clean toast so a stale message cannot satisfy the failure check.
+  await page.evaluate(() => { document.getElementById('toast-msg').textContent = ''; document.getElementById('toast').hidden = true; });
   await page.click('section.job:not([hidden]) [data-act="applied"]');
   const flying = await page.evaluate(() => document.querySelector('section.job:not([hidden])').getAnimations({ subtree: false }).length);
   if (!flying) problems.push('a decision does not animate the card out');
@@ -153,10 +155,11 @@ test('motion: press, decisions, failure recovery, counts, other pages', async ({
   if (!(final > 0 && early < final)) problems.push(`counts do not tick (${early} -> ${final})`);
 
   // The other pages animate in and settle.
-  for (const path of ['/done', '/filtered', '/settings']) {
+  for (const [path, own] of [['/done', '.board .lane'], ['/filtered', '.reasons'], ['/settings', '.settings-grid > *']]) {
     await page.goto(path);
     const anims = await page.evaluate(() => document.getAnimations().map((a) => a.effect.getTiming()));
-    if (!anims.length) problems.push(`${path}: no entrance animation`);
+    // The page's own content must animate in, not just the shared header and run card.
+    if (!(await page.evaluate((sel) => [...document.querySelectorAll(sel)].some((e) => e.getAnimations({ subtree: false }).length), own))) problems.push(`${path}: ${own} has no entrance animation`);
     for (const t of anims) if (t.duration + (t.delay || 0) > 560) problems.push(`${path}: entrance too long (${t.duration}+${t.delay}ms)`);
     await page.waitForTimeout(800);
     if (await page.evaluate(() => document.getAnimations().some((a) => a.playState === 'running'))) problems.push(`${path}: animations still running after 800 ms`);

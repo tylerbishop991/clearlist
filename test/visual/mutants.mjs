@@ -17,6 +17,7 @@ const MUTANTS = [
   ['sluggish motion', (s) => s.replace("{ duration: 240, easing: EASE }", "{ duration: 900, easing: EASE }"), /next-job animation too long/],
   ['press hidden by hover', (s) => s.replace('  .b:not(:disabled):not([aria-disabled="true"]):hover:active { transform:scale(.96); transition-duration:.08s; }', ''), /press does not shrink the button/],
   ['card lost after a failed save', (s) => s.replace('undoAnim: () => { if (anim) anim.cancel();', 'undoAnim: () => { if (false) anim.cancel();'), /after a failed save the card is not restored/],
+  ['board lanes do not animate in', (s) => s.replace('.focus, .board .lane, .reasons', '.focus, .reasons'), /done: .board .lane has no entrance animation/],
   // Pixel-only: passes every strict check, so only the screenshot comparison can catch it (Linux).
   ['subtle colour shift', (s) => s.replace('--surface:#ffffff;', '--surface:#f1f1f1;'), /pixels \(ratio/, 'desktop-light', true],
   ['rounder corners', (s) => s.replace('section.job { background:var(--surface); border:1px solid var(--line); border-radius:22px;', 'section.job { background:var(--surface); border:1px solid var(--line); border-radius:8px;'), /pixels \(ratio/, 'desktop-light', true],

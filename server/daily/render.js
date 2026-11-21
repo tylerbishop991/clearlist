@@ -334,8 +334,8 @@ section.job .meta { padding:0 26px 20px; }
 .howto p { margin:8px 18px 16px; font-size:14px; color:var(--ink-2); line-height:1.55; }
 .settings-side .savebar { margin:0; }
 /* ---- Motion (docs/DESIGN.md "Motion"): timings measured on Linear, Raycast, Superhuman and
-   Levels.fyi. Hover 120-200 ms; movement 160-320 ms on a strong ease-out; nothing over 400 ms
-   except the one-off ring draw. Everything is off under prefers-reduced-motion. ---- */
+   Levels.fyi. Hover 120-200 ms; movement 160-320 ms on a strong ease-out; entrances under 560 ms;
+   the progress bar and count tick take 450-500 ms. Everything is off under prefers-reduced-motion. ---- */
 :root { --ease-out:cubic-bezier(0.23, 1, 0.32, 1); --ease:cubic-bezier(0.25, 0.46, 0.45, 0.94); interpolate-size:allow-keywords; }
 .b { transition:transform .16s var(--ease-out), background-color .16s var(--ease), border-color .16s var(--ease), box-shadow .2s var(--ease), color .16s var(--ease), filter .16s var(--ease); }
 .b:active { transform:scale(.96); transition-duration:.08s; }
