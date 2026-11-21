@@ -8,7 +8,7 @@ import { runMatching, groupLabel, localDate } from '../matching/run.js';
 import { summarize } from '../matching/summary.js';
 import { ACTIONS } from '../sourcing/store.js';
 import { runStatus } from './status.js';
-import { renderToday, renderFiltered, renderSettings, NOT_FOR_ME_REASONS } from './render.js';
+import { renderToday, renderDone, renderFiltered, renderSettings, NOT_FOR_ME_REASONS } from './render.js';
 
 const ALL_LOCATIONS = ['dfw', 'remote_us', 'texas', 'us_other', 'remote_other', 'non_us', 'unknown'];
 const LEVELS = ['senior', 'lead', 'staff', 'principal'];
@@ -89,7 +89,8 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     // Saved jobs stay in the list, after the ones not yet looked at.
     shown.sort((a, b) => (a.action ? 1 : 0) - (b.action ? 1 : 0) || b.score - a.score);
     const hidden = results.length - results.filter((r) => r.status === 'shown').length;
-    return { shown, done, counts: results.length ? { total: results.length, hidden, decidedEarlier } : null };
+    const saved = shown.filter((r) => r.action?.action === 'saved').length;
+    return { shown, done, decidedEarlier, counts: results.length ? { total: results.length, hidden, decidedEarlier } : null, nav: { today: shown.length - saved, done: done.length + saved, hidden } };
   }
 
   function filteredModel() {
@@ -99,7 +100,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
       if (r.status !== 'hidden') continue;
       total += 1;
       const id = r.reason_group || 'other';
-      if (!groups.has(id)) groups.set(id, { label: groupLabel(id) || 'Other', rows: [] });
+      if (!groups.has(id)) groups.set(id, { id, label: groupLabel(id) || 'Other', rows: [] });
       groups.get(id).rows.push(r);
     }
     return { total, groups: [...groups.values()].sort((a, b) => b.rows.length - a.rows.length) };
@@ -162,8 +163,13 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
       if (req.method !== 'GET') return send(res, 405, 'text/plain', 'method not allowed');
       const nonce = crypto.randomBytes(16).toString('base64');
       const status = runStatus({ dir, now: now() });
-      if (url.pathname === '/') return send(res, 200, 'text/html; charset=utf-8', renderToday({ status, now: now(), nonce, ...todayModel() }), nonce);
-      if (url.pathname === '/filtered') return send(res, 200, 'text/html; charset=utf-8', renderFiltered({ status, nonce, ...filteredModel() }), nonce);
+      const html = (body) => send(res, 200, 'text/html; charset=utf-8', body, nonce);
+      const t = now();
+      const today = todayModel();
+      const page = { status, nonce, now: t, nav: today.nav };
+      if (url.pathname === '/') return html(renderToday({ ...page, ...today }));
+      if (url.pathname === '/done') return html(renderDone({ ...page, done: today.done, saved: today.shown.filter((r) => r.action?.action === 'saved'), decidedEarlier: today.decidedEarlier }));
+      if (url.pathname === '/filtered') return html(renderFiltered({ ...page, ...filteredModel() }));
       if (url.pathname === '/settings') {
         // A broken settings.json must not take down the page: show the problem and the defaults.
         // Saving is refused until the file is fixed or deleted (it may hold settings we cannot see).
@@ -176,7 +182,8 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
           settings = settingsFrom({}, {});
           profileProblem = `settings.json could not be read, so defaults are shown and saving is refused until it is fixed or deleted: ${err.message}`;
         }
-        return send(res, 200, 'text/html; charset=utf-8', renderSettings({ status, nonce, rules: settings.rejectRules, showAt: settings.matching.showAt, levels: LEVELS, profileProblem }), nonce);
+        const hiddenBy = Object.fromEntries(filteredModel().groups.filter((g) => g.id.startsWith('rule:')).map((g) => [g.id.slice(5), g.rows.length]));
+        return html(renderSettings({ ...page, rules: settings.rejectRules, showAt: settings.matching.showAt, levels: LEVELS, profileProblem, hiddenBy }));
       }
       if (url.pathname === '/api/status') return json(res, 200, status);
       return send(res, 404, 'text/plain', 'not found');

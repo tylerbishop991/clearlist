@@ -1,0 +1,84 @@
+# Daily page design
+
+## Goal
+
+Clearlist's page is a calm daily triage tool. Within ten seconds of opening it you know how many jobs are new and which one is best. Each decision takes one key or one click. Every number on the page can explain itself: why a job is shown, why it was hidden, and what a filter does.
+
+It should look like a finished product that a hiring manager would take seriously in a portfolio. That means dense but readable, quiet colour, and no stock-dashboard look.
+
+## Principles
+
+1. **List and detail.** Scannable rows on the left and the selected job on the right. On a phone, the list and the job are separate full pages.
+2. **Evidence first.** "Why it's a match" pairs what the posting asks for with what you have. Watch-outs are amber, and nothing uses red unless something is wrong.
+3. **One-key decisions with Undo.** `a`, `s` and `n` (then `1` to `7`), and `u` to undo. A toast confirms each decision and offers Undo.
+4. **No urgency patterns.** No applicant counts, streaks, badges or promoted slots.
+5. **Local and strict.** No external fonts, scripts or images. The Content-Security-Policy stays nonce-only, so there are no `style=""` attributes; geometry lives in SVG attributes or classes.
+6. **Themes and widths.** Light and dark themes come from the same tokens. The page works from 360 px wide, with 44 px touch targets on phones, and respects reduced motion.
+
+## Tokens
+
+| Token | Light | Dark | Use |
+| --- | --- | --- | --- |
+| `--bg` | `#f7f6f2` | `#121211` | page |
+| `--surface` | `#ffffff` | `#1c1c1a` | cards, rows |
+| `--ink` / `--muted` | `#1a1a17` / `#5f5e58` | `#edece7` / `#a3a29b` | text |
+| `--line` | `#e2e0d9` | `#33322e` | borders |
+| `--accent` (+ `-soft`) | `#2450c8` | `#8ab4ff` | selection, links, primary |
+| `--good` / `--warn` / `--bad` (+ `-soft`) | green / amber / red | lighter | applied, watch-outs, errors |
+
+The type is the system UI stack: 15 px body, 28 px page title, 22 px job title and 12 px uppercase section labels. Numbers use tabular figures. Corners are 10 px on rows and buttons and 14 px on panels.
+
+## Screens
+
+**Header**
+- A sticky header holds the wordmark, the views (each with a count) and when the data was updated, in local time.
+- A banner shows when the daily run has a problem.
+
+**Today**
+- The lead line reads "14 worth a look · 563 checked · 549 filtered out".
+- Each row is about 56 px high:
+  - a score ring with its number;
+  - the title, then one facts line (company · pay · setup · age), with pay in ink and missing pay muted;
+  - a glyph on the right for saved, watch-out or limited details.
+- Saved jobs sit under a "Saved" label after the open ones.
+- The detail panel shows, in order:
+  - the title as a link, the company and the place;
+  - a large ring with its band (Strong, Good or Fair);
+  - a facts strip: setup, pay, years, degree and posted;
+  - a sticky action bar: Open posting, Applied, Save, Not for me;
+  - Why it's a match: a label plus evidence, which expands to the posting's wording;
+  - Watch out, including reposts;
+  - They ask for;
+  - Skills, with the ones you have marked.
+- "Not for me" opens a small popover. It has the reasons numbered 1 to 7 and an optional note.
+- When nothing is left to review, a caught-up panel shows today's counts and links to Done and Filtered out.
+- A shortcut hint strip sits under the list on wide screens, and `?` opens the full key list.
+
+**Done**
+- Today's decisions, newest first.
+- Each one has a status pill (Applied, Not for me · reason, or Saved) and Undo.
+- Click a reason pill to change the reason.
+
+**Filtered out**
+- Groups, largest first, each with its count and a link to the rule in Settings.
+- Each row shows the title, the company and the exact reason.
+
+**Settings**
+- Cards for "Hide before scoring":
+  - a switch for each rule, with how many jobs it hides today;
+  - toggle pills for the seniority levels;
+  - a stepper for the years limit.
+- A "Show line" card with a slider and its number.
+- A "Save and re-check" button, which reports how many jobs now show.
+
+## Behaviour
+
+- Decisions post to `/api/action` and then reload, so the page always shows the stored truth.
+- The toast and your place in the list survive the reload in `sessionStorage`.
+- Undo posts `cleared` for that job.
+- Changing a reason on Done records a new `not_for_me` action with the new reason. The newest action wins.
+
+## Not in this version
+
+- "Show on Today anyway" for a filtered job. It needs an override that matching respects, so it is tracked separately.
+- A command palette and company logos. Logos would be external fetches.

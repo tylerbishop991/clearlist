@@ -8,7 +8,7 @@ import { openStore } from '../../server/sourcing/store.js';
 import { makeJob } from '../../server/sourcing/normalize.js';
 import { createApp, rematch } from '../../server/daily/app.js';
 import { runStatus } from '../../server/daily/status.js';
-import { esc, safeUrl } from '../../server/daily/render.js';
+import { esc, safeUrl, evidence, reasonText, when } from '../../server/daily/render.js';
 import { loadSettings } from '../../server/config.js';
 
 const PROFILE = {
@@ -73,13 +73,19 @@ test('Today lists shown jobs with reasons and buttons, escaped, with a strict CS
   assert.doesNotMatch(r.text, /<script>alert/);
   assert.doesNotMatch(r.text, /href="javascript:/);
   assert.doesNotMatch(r.text, /Senior Application Support Analyst/);
+  // The CSP allows only the nonced <style>: no style="" attribute may appear on any page.
+  for (const page of ['/', '/done', '/filtered', '/settings']) assert.doesNotMatch((await call('GET', page)).text, /\sstyle="/, page);
+  assert.match(r.text, /role="listbox"[\s\S]*role="option"/);
+  assert.match(r.text, /<section class="job" id="job-0"[^>]*>/);
+  assert.match(r.text, /href="\/filtered">Filtered<span class="wide"> out<\/span> <span class="pill num">2<\/span>/);
 });
 
 test('Filtered out puts every hidden job under one group with its reason', async () => {
   const r = await call('GET', '/filtered');
   assert.equal(r.status, 200);
-  assert.match(r.text, /Seniority <span>1<\/span>/);
-  assert.match(r.text, /Location <span>1<\/span>/);
+  assert.match(r.text, /Seniority <span class="pill num">1<\/span><a href="\/settings#rule-seniority">/);
+  assert.match(r.text, /Location <span class="pill num">1<\/span><\/summary>/);
+  assert.match((await call('GET', '/settings')).text, /id="rule-seniority"[\s\S]*?Hides 1 today/);
   assert.match(r.text, /Seniority: title says &quot;Senior&quot;/);
 });
 
@@ -104,11 +110,15 @@ test('actions: validated, recorded, move the job to Done, and Undo brings it bac
   assert.equal(a.action, 'not_for_me');
   assert.equal(a.reason, 'pay');
   assert.ok(a.score > 0 && a.job_id);
-  let page = (await call('GET', '/')).text;
-  assert.match(page, /<h2>Done<\/h2>[\s\S]*Not for me · pay/);
+  let page = (await call('GET', '/done')).text;
+  assert.match(page, /data-chg="[^"]+"[^>]*>Not for me · Pay ▾/);
+  // Changing the reason on Done is a new not_for_me action; the newest one wins.
+  assert.equal((await post('/api/action', { key, action: 'not_for_me', reason: 'company' })).status, 200);
+  assert.match((await call('GET', '/done')).text, /Not for me · Company ▾/);
   assert.equal((await post('/api/action', { key, action: 'cleared' })).status, 200);
-  page = (await call('GET', '/')).text;
-  assert.doesNotMatch(page, /<h2>Done<\/h2>/);
+  page = (await call('GET', '/done')).text;
+  assert.doesNotMatch(page, /Not for me ·/);
+  assert.match(page, /Nothing decided yet today/);
 });
 
 test('settings: a valid change saves and re-checks at once; a bad one changes nothing', async () => {
@@ -163,11 +173,12 @@ test('review cases: bad bodies, hidden jobs, Unsave, Done is today only, warning
   assert.equal((await post('/api/action', { key, action: 'saved', note: { x: 1 } })).status, 400);
   await post('/api/action', { key, action: 'saved' });
   assert.match((await call('GET', '/')).text, /data-act="cleared"[^>]*>Unsave/);
+  assert.match((await call('GET', '/done')).text, /<span class="status sv">Saved<\/span>/);
   await post('/api/action', { key, action: 'cleared' });
   // A decision from an earlier day is not listed under Done.
   store.recordAction({ dedupeKey: key, jobId: results.find((r) => r.dedupe_key === key).job_id, action: 'applied', at: '2020-01-01T12:00:00Z' });
-  const page = (await call('GET', '/')).text;
-  assert.doesNotMatch(page, /<h2>Done<\/h2>/);
+  const page = (await call('GET', '/done')).text;
+  assert.doesNotMatch(page, /<span class="status ap">/);
   store.recordAction({ dedupeKey: key, action: 'cleared' });
   // Missing profile: saved, with a warning instead of a count.
   const file = path.join(dir, 'settings.json');
@@ -193,9 +204,8 @@ test('status API, unknown paths and methods, and the earlier-decisions count', a
   assert.equal((await post('/api/nope', {})).status, 404);
   const key = store.matchResults().find((r) => r.status === 'shown').dedupe_key;
   store.recordAction({ dedupeKey: key, action: 'applied', at: '2020-01-01T12:00:00Z' });
-  const page = (await call('GET', '/')).text;
-  assert.match(page, /1 you decided on before today is not listed/);
-  assert.match(page, /<kbd>u<\/kbd> undo/);
+  assert.match((await call('GET', '/done')).text, /1 you decided on before today is not listed/);
+  assert.match((await call('GET', '/')).text, /<kbd>u<\/kbd> undo/);
   store.recordAction({ dedupeKey: key, action: 'cleared' });
 });
 
@@ -217,4 +227,18 @@ test('escaping helpers', () => {
   assert.equal(esc('<a href="x">\'&'), '&lt;a href=&quot;x&quot;&gt;&#39;&amp;');
   assert.equal(safeUrl('javascript:alert(1)'), '#');
   assert.equal(safeUrl('https://ok.example/a?b=1'), 'https://ok.example/a?b=1');
+});
+
+test('display helpers: evidence labels, readable reasons, local times', () => {
+  const e = evidence('3+ years of experience with SQL and data analysis: you have SQL validation at Verizon');
+  assert.equal(e.label, 'SQL data analysis · 3+ yrs');
+  assert.equal(e.ev, 'SQL validation at Verizon');
+  assert.match(e.ask, /^3\+ years of experience with SQL/);
+  assert.deepEqual(evidence('Remote role in the US'), { label: null, ev: 'Remote role in the US', ask: 'Remote role in the US' });
+  assert.equal(reasonText('location: Toronto (non_us)'), 'Toronto (outside the US)');
+  assert.equal(reasonText('Seniority: title says "Senior"'), 'Seniority: title says "Senior"');
+  assert.equal(reasonText(undefined), '');
+  assert.equal(when(null, NOW), '');
+  assert.match(when(NOW, NOW), /^\d{1,2}:\d{2} [AP]M$/);
+  assert.match(when('2020-01-01T12:00:00Z', NOW), /^(Jan|Dec) \d{1,2}, /);
 });

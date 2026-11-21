@@ -4,15 +4,22 @@
 
 ## Views
 
-- **Today**: the jobs worth a look, best match first. Each card shows:
-  - the posting link, company, location, pay, match score and posting age;
-  - how often the posting was taken down and reposted;
-  - why it was shown and what to watch out for;
-  - the must-have requirements and the skills asked for.
+The design goals, tokens and screen layout are in [DESIGN.md](DESIGN.md).
 
-  **Applied** and **Not for me** (with a reason and an optional note) move a job to *Done*, where **Undo** brings it back. **Save** keeps it in the list. Every click is stored in `user_actions` and later tunes the scores.
-- **Filtered out**: every hidden job, under exactly one group (location, a reject rule, low score and so on), each with its reason.
-- **Settings**: switch each reject rule on or off, set the years limit and the seniority levels, and set the show line (0 to 100). Saving writes `settings.json` and re-checks today's jobs straight away. A bad value is refused and the file is left as it was.
+- **Today**: the jobs worth a look, best match first, as a list beside the selected job.
+  - Each row shows the score, the title, and the company, pay, setup and age.
+  - The job panel shows why it matches (what the posting asks for next to what you have), what to watch out for (including reposts), what they ask for, and the skills, with yours marked.
+  - **Applied** and **Not for me** (pick a reason 1 to 7, with an optional note) move a job to *Done*. **Save** keeps it on Today under *Saved*.
+  - A toast confirms each decision and offers **Undo**. Every click is stored in `user_actions` and will later tune the scores.
+  - On a phone, the list and the job are separate pages, and the job has a fixed action bar.
+- **Done**: today's decisions, newest first, plus your saved jobs.
+  - **Undo** puts a job back on Today.
+  - Click a "Not for me" reason to change it.
+- **Filtered out**: every hidden job, under exactly one group (location, a reject rule, low score and so on), each with its reason in plain words. Groups that come from a rule link to it in Settings.
+- **Settings**: switch each reject rule on or off, and see how many jobs each hides today.
+  - Set the years limit and the seniority levels.
+  - Set the show line (0 to 100).
+  - Saving writes `settings.json` and re-checks today's jobs straight away. A bad value is refused and the file is left as it was.
 
 A banner appears when:
 
@@ -29,7 +36,10 @@ A banner appears when:
 | `a` | applied |
 | `s` | save |
 | `n` | not for me |
-| `u` | undo the latest decision in Done |
+| `1`–`7` | pick the "not for me" reason |
+| `u` | undo your latest decision |
+| `?` | show all keys |
+| `Esc` | close, or go back to the list on a phone |
 
 ## Setup
 
