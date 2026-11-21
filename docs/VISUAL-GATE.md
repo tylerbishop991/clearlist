@@ -28,7 +28,7 @@ Each scene runs in 4 projects: desktop 1440×900 and phone 390×844, each in lig
 | Overlaps | Two controls that are on top overlap by more than 2 px. A popover or dialog floating over the page is allowed. |
 | Names | A control has no accessible name |
 | Focus | One of the first 25 Tab stops has no visible focus outline |
-| Pixels | The full-page screenshot differs from the approved one by more than 0.1% of pixels |
+| Pixels | The screenshot differs from the approved one in more than 25 pixels. Renders on the pinned runner image are deterministic, and a cosmetic change such as rounder corners must fail. |
 
 A failure lists every problem in the scene at once, naming each element. CI uploads the HTML report, with side-by-side image diffs, as the `visual-report` artifact.
 

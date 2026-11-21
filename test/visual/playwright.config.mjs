@@ -15,8 +15,9 @@ export default defineConfig({
   retries: 0,
   reporter: [['list'], ['html', { outputFolder: '../../.visual/report', open: 'never' }]],
   expect: {
-    // Strict: at most 0.1% of pixels may differ, and only by small amounts (anti-aliasing).
-    toHaveScreenshot: { maxDiffPixelRatio: 0.001, threshold: 0.15, animations: 'disabled', caret: 'hide', scale: 'css' },
+    // Strict: renders on the pinned CI image are deterministic, so at most 25 pixels may differ
+    // per screenshot (a ratio let a 14px-to-6px corner change on every row slip through).
+    toHaveScreenshot: { maxDiffPixels: 25, threshold: 0.1, animations: 'disabled', caret: 'hide', scale: 'css' },
   },
   use: {
     baseURL: `http://127.0.0.1:${PORT}`,
