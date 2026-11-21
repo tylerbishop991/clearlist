@@ -1,6 +1,7 @@
-// Server-side HTML for the daily page. Pure functions of a model; every value from the store or
-// the network goes through esc() (text) or safeUrl() (links). One small inline script, allowed by
-// a per-response nonce in the Content-Security-Policy.
+// Server-side HTML for the daily page (design: docs/DESIGN.md). Pure functions of a model; every
+// value from the store or the network goes through esc() (text) or safeUrl() (links). One inline
+// <style> and one inline <script>, both allowed by a per-response nonce in the CSP, so nothing on
+// the page may use a style="" attribute: geometry lives in SVG attributes or classes.
 
 export function esc(v) {
   return String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -20,196 +21,552 @@ export const NOT_FOR_ME_REASONS = [
   ['too-senior', 'Too senior'], ['wrong-work', 'Wrong kind of work'], ['pay', 'Pay'], ['location', 'Location or commute'],
   ['company', 'Company'], ['applied-elsewhere', 'Already applied elsewhere'], ['other', 'Other'],
 ];
+const REASON_LABEL = Object.fromEntries(NOT_FOR_ME_REASONS);
+
+const TOKENS_LIGHT = '--bg:#f7f6f2; --surface:#ffffff; --raised:#ffffff; --ink:#1a1a17; --muted:#5f5e58; --line:#e2e0d9; --accent:#2450c8; --accent-soft:#e8edfb; --good:#1b7347; --good-soft:#e3f3ea; --warn:#8a5300; --warn-soft:#fbf0db; --bad:#a8322d; --bad-soft:#fbe9e7; --shadow:0 1px 2px rgba(0,0,0,.06); --pop:0 8px 24px rgba(0,0,0,.14);';
+const TOKENS_DARK = '--bg:#121211; --surface:#1c1c1a; --raised:#252522; --ink:#edece7; --muted:#a3a29b; --line:#33322e; --accent:#8ab4ff; --accent-soft:#1d2a47; --good:#5fcb97; --good-soft:#173326; --warn:#e6b05a; --warn-soft:#3a2c12; --bad:#f0766e; --bad-soft:#3d1c1a; --shadow:none; --pop:0 8px 24px rgba(0,0,0,.5); color-scheme:dark;';
 
 const CSS = `
-:root { --bg:#f6f6f3; --card:#fff; --ink:#1b1b19; --muted:#66655f; --line:#e1e0da; --accent:#1f5fbf; --good:#1f7a4d; --warn:#9a5b00; --bad:#a8322d; --chip:#efeee9; }
-@media (prefers-color-scheme: dark) { :root { --bg:#141413; --card:#1e1e1c; --ink:#ecebe6; --muted:#9b9a94; --line:#34332f; --accent:#7fb0ff; --good:#55c48f; --warn:#e3a94a; --bad:#ec6b63; --chip:#2a2a27; } }
+:root { ${TOKENS_LIGHT} --font:"Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,Roboto,sans-serif; }
+@media (prefers-color-scheme: dark) { :root { ${TOKENS_DARK} } }
 * { box-sizing:border-box; }
-body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; }
+body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.45 var(--font); }
 a { color:var(--accent); }
 :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
-header.top { position:sticky; top:0; z-index:2; background:var(--bg); border-bottom:1px solid var(--line); }
-header.top .in { max-width:860px; margin:0 auto; padding:12px 16px; display:flex; gap:16px; align-items:center; flex-wrap:wrap; }
-.brand { font-weight:700; letter-spacing:.01em; }
-nav a { color:var(--muted); text-decoration:none; padding:6px 10px; border-radius:8px; }
-nav a.on { color:var(--ink); background:var(--chip); }
-.meta { margin-left:auto; color:var(--muted); font-size:13px; }
-main { max-width:860px; margin:0 auto; padding:16px 16px 96px; }
-.banner { border:1px solid var(--warn); color:var(--warn); border-radius:10px; padding:10px 14px; margin-bottom:16px; }
-.banner p { margin:2px 0; }
-h1 { font-size:20px; margin:8px 0 4px; } h2 { font-size:15px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:28px 0 8px; }
-.lead { color:var(--muted); margin:0 0 16px; }
-.card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; margin:12px 0; }
-.card.sel { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent); }
-.card h3 { margin:0 0 4px; font-size:18px; line-height:1.3; }
-.card h3 a { color:var(--ink); text-decoration:none; } .card h3 a:hover { text-decoration:underline; }
-.sub { color:var(--muted); font-size:14px; }
-.chips { display:flex; flex-wrap:wrap; gap:6px; margin:10px 0; padding:0; list-style:none; }
-.chips li { font-size:12.5px; background:var(--chip); border-radius:999px; padding:3px 10px; }
-.chips li.score { font-weight:700; } .chips li.warn { color:var(--warn); } .chips li.good { color:var(--good); }
-.cols { display:grid; grid-template-columns:1fr 1fr; gap:12px 20px; }
-.cols h4 { margin:8px 0 4px; font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); }
-.cols ul { margin:0; padding-left:18px; font-size:14.5px; } .cols li { margin:2px 0; }
-.acts { display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; }
-button { font:inherit; font-size:14px; border:1px solid var(--line); background:var(--card); color:var(--ink); border-radius:8px; padding:8px 14px; min-height:40px; cursor:pointer; }
-button.applied { color:var(--good); border-color:var(--good); } button.nfm { color:var(--bad); } button.primary { background:var(--accent); color:var(--card); border-color:var(--accent); }
-details.group { background:var(--card); border:1px solid var(--line); border-radius:12px; margin:10px 0; }
-details.group summary { cursor:pointer; padding:12px 16px; font-weight:600; }
-details.group summary span { color:var(--muted); font-weight:400; }
-table.hidden { width:100%; border-collapse:collapse; font-size:14px; } table.hidden td { padding:6px 16px; border-top:1px solid var(--line); vertical-align:top; } table.hidden td.why { color:var(--muted); }
-.done li { margin:6px 0; } .done .tag { font-size:12px; border-radius:999px; padding:2px 8px; background:var(--chip); margin-right:6px; }
-form.settings fieldset { border:1px solid var(--line); border-radius:12px; padding:12px 16px; margin:12px 0; background:var(--card); }
-form.settings legend { font-weight:600; padding:0 6px; } form.settings label { display:block; margin:6px 0; }
-form.settings input[type=number] { width:80px; font:inherit; padding:4px 6px; }
+.wrap { max-width:1280px; margin:0 auto; padding:0 16px; }
+.num { font-variant-numeric:tabular-nums; }
+.label { font-size:12px; font-weight:600; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); }
+.note { font-size:13px; color:var(--muted); }
+.vh { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+header.top { position:sticky; top:0; z-index:5; background:var(--surface); border-bottom:1px solid var(--line); }
+header.top .wrap { min-height:56px; display:flex; align-items:center; gap:24px; }
+.brand { display:flex; align-items:center; gap:8px; font-size:17px; font-weight:700; letter-spacing:-.01em; white-space:nowrap; color:var(--ink); text-decoration:none; flex:none; }
+.brand .wm { color:var(--accent); }
+nav { display:flex; gap:4px; overflow-x:auto; scrollbar-width:none; }
+nav a { display:flex; align-items:center; gap:6px; padding:6px 10px; border-radius:8px; color:var(--muted); text-decoration:none; font-size:14px; white-space:nowrap; }
+nav a:hover { color:var(--ink); }
+nav a.on { background:var(--accent-soft); color:var(--ink); font-weight:600; }
+nav .pill { font-size:12px; border-radius:999px; padding:0 7px; background:var(--bg); border:1px solid var(--line); color:var(--muted); font-weight:400; }
+.fresh { margin-left:auto; display:flex; align-items:center; gap:6px; font-size:13px; color:var(--muted); white-space:nowrap; }
+.fresh i { width:8px; height:8px; border-radius:50%; background:var(--good); display:inline-block; }
+.fresh.stale i { background:var(--warn); }
+.banner { background:var(--warn-soft); border-left:3px solid var(--warn); padding:10px 14px; border-radius:0 10px 10px 0; margin:16px 0 0; font-size:14px; display:flex; gap:10px; }
+.banner svg { flex:none; color:var(--warn); margin-top:2px; } .banner p { margin:0; }
+main { padding:20px 0 96px; }
+.head h1 { font-size:28px; line-height:1.25; margin:0; }
+.head p { margin:4px 0 20px; color:var(--muted); } .head p b { color:var(--ink); }
+.today { display:grid; grid-template-columns:minmax(340px,420px) 1fr; gap:24px; align-items:start; }
+.col { min-width:0; display:flex; flex-direction:column; gap:8px; }
+.list, .list > [role=group] { display:flex; flex-direction:column; gap:4px; min-width:0; }
+.row { display:grid; grid-template-columns:32px 1fr auto; gap:10px; align-items:center; padding:8px 12px; border-radius:10px; background:var(--surface); border:1px solid var(--line); cursor:pointer; text-align:left; font:inherit; color:inherit; width:100%; transition:background .12s ease-out, border-color .12s ease-out; }
+.row:hover { border-color:var(--muted); }
+.row[aria-selected="true"] { background:var(--accent-soft); border-color:var(--accent); box-shadow:inset 3px 0 0 var(--accent); }
+.row > div { min-width:0; }
+.row .t { font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.row .f { font-size:13px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.row .pay { color:var(--ink); font-weight:600; } .row .pay.none { color:var(--muted); font-weight:400; }
+.dot { margin:0 5px; }
+.glyph { color:var(--muted); display:flex; } .glyph.warn { color:var(--warn); } .glyph.saved { color:var(--accent); }
+.sub { margin:14px 0 2px; }
+.hints { font-size:12px; color:var(--muted); margin:4px 2px 0; }
+.caught { background:var(--surface); border:1px solid var(--line); border-radius:14px; padding:16px 18px; }
+.caught h2 { margin:0 0 4px; font-size:17px; } .caught p { margin:0 0 10px; color:var(--muted); font-size:14px; }
+.caught a { margin-right:16px; font-size:14px; }
+.ring circle { fill:none; stroke-width:3.5; }
+.ring .track { stroke:var(--line); } .ring.limited .track { stroke-dasharray:2 3; }
+.ring .val { stroke-linecap:round; transform:rotate(-90deg); transform-origin:50% 50%; }
+.ring text { font-size:11px; font-weight:700; fill:var(--ink); font-family:var(--font); }
+.ring.strong .val { stroke:var(--good); } .ring.good .val { stroke:var(--accent); } .ring.fair .val { stroke:var(--muted); }
+.detail { position:sticky; top:72px; max-height:calc(100vh - 88px); overflow:auto; background:var(--surface); border:1px solid var(--line); border-radius:14px; box-shadow:var(--shadow); min-width:0; }
+.dh { padding:20px 24px 12px; display:grid; grid-template-columns:1fr 56px; gap:16px; }
+.dh h2 { font-size:22px; line-height:1.25; margin:0; font-weight:650; }
+.dh h2 a { color:var(--ink); text-decoration:none; } .dh h2 a:hover { text-decoration:underline; }
+.dh .c { color:var(--muted); margin-top:4px; }
+.band { font-size:12px; font-weight:600; text-align:center; color:var(--muted); margin-top:2px; }
+.facts { display:grid; grid-template-columns:repeat(5, minmax(0,1fr)); gap:1px; background:var(--line); border-block:1px solid var(--line); margin:0; }
+.facts div { background:var(--surface); padding:10px 12px; min-width:0; }
+.facts dt { font-size:12px; color:var(--muted); } .facts dd { margin:0; font-weight:600; font-size:14px; overflow-wrap:anywhere; }
+.facts dd.none { color:var(--muted); font-weight:400; }
+.actions { position:sticky; top:0; z-index:1; display:flex; gap:8px; flex-wrap:wrap; padding:12px 24px; background:var(--surface); border-bottom:1px solid var(--line); }
+.b { font:inherit; font-size:14px; border-radius:10px; padding:8px 14px; min-height:40px; border:1px solid var(--line); background:var(--surface); color:var(--ink); cursor:pointer; display:inline-flex; align-items:center; gap:8px; text-decoration:none; }
+.b:hover { border-color:var(--muted); }
+.b.primary { background:var(--accent); border-color:var(--accent); color:var(--surface); }
+.b.applied { border-color:var(--good); color:var(--good); }
+.b.nfm { border-color:transparent; color:var(--muted); } .b.nfm:hover { background:var(--bg); color:var(--ink); border-color:var(--line); }
+.b.sm { min-height:32px; padding:4px 10px; font-size:13px; }
+.b.back { display:none; }
+.b:disabled { opacity:.6; cursor:default; }
+kbd { font:11px var(--font); color:inherit; opacity:.75; border:1px solid currentColor; border-radius:5px; padding:0 4px; }
+.sec { padding:16px 24px; border-bottom:1px solid var(--line); } .sec:last-child { border-bottom:0; }
+.sec .label { margin-bottom:8px; }
+.ev { padding:3px 0; }
+.ev summary, .ev .line { display:flex; gap:8px; align-items:baseline; list-style:none; }
+.ev summary { cursor:pointer; } .ev summary::-webkit-details-marker { display:none; }
+.ev svg { flex:none; color:var(--good); transform:translateY(2px); }
+.ev b { font-weight:600; font-size:14px; white-space:nowrap; }
+.ev span { color:var(--muted); font-size:14px; }
+.ev .orig { font-size:13px; color:var(--muted); margin:4px 0 4px 24px; padding-left:10px; border-left:2px solid var(--line); }
+.warnline { display:flex; gap:8px; color:var(--warn); font-size:14px; padding:3px 0; } .warnline svg { flex:none; margin-top:3px; }
+ul.asks { margin:0; padding-left:18px; font-size:14px; } ul.asks li { margin:3px 0; }
+.chips { display:flex; flex-wrap:wrap; gap:6px; }
+.chip { font-size:12.5px; border-radius:6px; padding:2px 8px; background:var(--bg); border:1px solid var(--line); }
+.chip.have { background:var(--good-soft); border-color:transparent; color:var(--good); font-weight:600; }
+.pop { position:absolute; z-index:6; background:var(--raised); border:1px solid var(--line); border-radius:12px; box-shadow:var(--pop); padding:12px; width:310px; max-width:calc(100vw - 16px); }
+.pop p { margin:0 0 8px; font-size:13px; color:var(--muted); }
+.pop .chips button { font:inherit; font-size:13px; border:1px solid var(--line); background:var(--surface); color:var(--ink); border-radius:999px; padding:5px 10px; cursor:pointer; }
+.pop .chips button:hover { border-color:var(--accent); background:var(--accent-soft); }
+.pop input { width:100%; margin-top:10px; font:inherit; font-size:13px; padding:6px 8px; border:1px solid var(--line); border-radius:8px; background:var(--surface); color:var(--ink); }
+.toast { position:fixed; left:50%; bottom:20px; transform:translateX(-50%); background:var(--ink); color:var(--bg); padding:10px 14px; border-radius:10px; box-shadow:var(--pop); display:flex; gap:14px; align-items:center; font-size:14px; z-index:9; white-space:nowrap; max-width:calc(100vw - 32px); }
+.toast span { overflow:hidden; text-overflow:ellipsis; }
+.toast button { font:inherit; font-weight:700; color:var(--bg); background:none; border:0; cursor:pointer; text-decoration:underline; padding:0; }
+.toast[hidden] { display:none; }
+dialog.keys { border:1px solid var(--line); border-radius:14px; background:var(--raised); color:var(--ink); box-shadow:var(--pop); padding:16px 18px; width:min(380px, calc(100vw - 32px)); }
+dialog.keys::backdrop { background:rgba(0,0,0,.3); }
+dialog.keys h2 { margin:0; font-size:16px; }
+dialog.keys dl { display:grid; grid-template-columns:auto 1fr; gap:6px 14px; margin:10px 0 14px; font-size:14px; } dialog.keys dt { text-align:right; } dialog.keys dd { margin:0; }
+.page-h h1 { font-size:28px; margin:0; } .page-h p { color:var(--muted); margin:4px 0 16px; }
+.narrow { max-width:820px; }
+.done-row { display:grid; grid-template-columns:auto 1fr auto auto; gap:12px; align-items:center; background:var(--surface); border:1px solid var(--line); border-radius:10px; padding:10px 14px; margin:6px 0; }
+.done-row .t { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .done-row .t a { color:var(--ink); font-weight:600; text-decoration:none; } .done-row .t a:hover { text-decoration:underline; }
+.done-row .when { color:var(--muted); font-size:13px; }
+.status { font-size:12px; font-weight:600; border-radius:999px; padding:2px 10px; white-space:nowrap; border:1px solid transparent; }
+.status.ap { background:var(--good-soft); color:var(--good); } .status.no { background:var(--bg); border-color:var(--line); color:var(--muted); } .status.sv { background:var(--accent-soft); color:var(--accent); }
+button.status { font:inherit; font-size:12px; font-weight:600; cursor:pointer; } button.status:hover { border-color:var(--muted); color:var(--ink); }
+details.group { background:var(--surface); border:1px solid var(--line); border-radius:14px; margin:8px 0; }
+details.group > summary { padding:12px 16px; cursor:pointer; display:flex; gap:10px; align-items:center; font-weight:600; }
+details.group > summary .pill { font-size:12px; border-radius:999px; padding:0 8px; background:var(--bg); border:1px solid var(--line); color:var(--muted); }
+details.group > summary a { margin-left:auto; font-weight:400; font-size:13px; }
+.hrow { display:grid; grid-template-columns:1fr minmax(0,44%); gap:16px; padding:8px 16px; border-top:1px solid var(--line); font-size:14px; }
+.hrow .t { min-width:0; } .hrow .t a { color:var(--ink); text-decoration:none; } .hrow .t a:hover { text-decoration:underline; } .hrow .t div { color:var(--muted); font-size:13px; }
+.reason { font-size:12.5px; background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:2px 8px; align-self:start; justify-self:start; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.more { padding:8px 16px 12px; border-top:1px solid var(--line); }
+.empty { color:var(--muted); padding:16px 0; }
+.card { background:var(--surface); border:1px solid var(--line); border-radius:14px; margin:12px 0; }
+.card > .label { padding:14px 18px 0; display:block; }
+.rule { display:grid; grid-template-columns:1fr auto; gap:6px 16px; padding:14px 18px; border-top:1px solid var(--line); align-items:start; }
+.card > .label + .rule { border-top:0; }
+.rule .n { font-weight:600; } .rule .d { color:var(--muted); font-size:13px; } .rule .hides { font-size:12.5px; color:var(--muted); margin-top:2px; }
+.rule .extra { grid-column:1 / -1; display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+.switch { appearance:none; width:44px; height:24px; border-radius:999px; background:var(--line); position:relative; cursor:pointer; transition:background .12s; margin:0; }
+.switch::after { content:""; position:absolute; top:3px; left:3px; width:18px; height:18px; border-radius:50%; background:var(--surface); box-shadow:0 1px 2px rgba(0,0,0,.3); transition:transform .12s; }
+.switch:checked { background:var(--accent); } .switch:checked::after { transform:translateX(20px); }
+.tog { position:relative; }
+.tog input { position:absolute; opacity:0; inset:0; margin:0; cursor:pointer; }
+.tog span { display:inline-block; font-size:13px; border:1px solid var(--line); background:var(--surface); color:var(--muted); border-radius:999px; padding:4px 12px; }
+.tog input:checked + span { background:var(--accent-soft); color:var(--ink); border-color:var(--accent); font-weight:600; }
+.tog input:focus-visible + span { outline:2px solid var(--accent); outline-offset:2px; }
+.stepper { display:inline-flex; align-items:center; border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+.stepper button { width:32px; height:32px; border:0; background:var(--bg); color:var(--ink); font:inherit; font-size:16px; cursor:pointer; }
+.stepper input { width:44px; border:0; text-align:center; font:inherit; font-weight:600; background:var(--surface); color:var(--ink); -moz-appearance:textfield; }
+.stepper input::-webkit-outer-spin-button, .stepper input::-webkit-inner-spin-button { -webkit-appearance:none; margin:0; }
+.range { display:flex; gap:12px; align-items:center; padding:0 18px 16px; } .range input[type=range] { flex:1; accent-color:var(--accent); }
+.showat { width:56px; font:inherit; font-weight:600; text-align:center; border:1px solid var(--line); border-radius:8px; padding:4px; background:var(--surface); color:var(--ink); }
+.savebar { display:flex; gap:12px; align-items:center; margin-top:12px; flex-wrap:wrap; }
 .err { color:var(--bad); } .ok { color:var(--good); }
-dialog { border:1px solid var(--line); border-radius:12px; background:var(--card); color:var(--ink); max-width:420px; width:calc(100% - 32px); }
-dialog label { display:block; margin:4px 0; } dialog textarea { width:100%; font:inherit; min-height:60px; }
-kbd { font-size:12px; border:1px solid var(--line); border-radius:4px; padding:0 4px; color:var(--muted); }
-.empty { color:var(--muted); padding:24px 0; } .more { padding:8px 16px; }
-@media (max-width:600px) { .cols { grid-template-columns:1fr; } .meta { margin-left:0; width:100%; } button { min-height:44px; } }
+p.err { background:var(--bad-soft); padding:10px 14px; border-radius:10px; }
+@media (max-width:959px) {
+  .today { grid-template-columns:1fr; }
+  .today:not(.reading) .detail { display:none; }
+  .today.reading .col { display:none; }
+  .detail { position:static; max-height:none; padding-bottom:76px; }
+  .facts { grid-template-columns:repeat(2, minmax(0,1fr)); } .facts div:last-child:nth-child(odd) { grid-column:1 / -1; }
+  .b.back { display:inline-flex; margin:12px 16px 0; }
+  .today.reading .actions { position:fixed; left:0; right:0; bottom:0; top:auto; z-index:4; border-top:1px solid var(--line); border-bottom:0; padding:10px 16px; flex-wrap:nowrap; }
+  .actions .b { min-height:44px; flex:1 1 auto; justify-content:center; padding:8px 10px; white-space:nowrap; gap:6px; }
+  .actions kbd, .actions .wide { display:none; }
+  .row, .done-row .b { min-height:52px; }
+  .pop .chips button, button.status { min-height:44px; padding:6px 12px; }
+  .hints { display:none; }
+  .toast { bottom:84px; }
+}
+@media (max-width:560px) {
+  header.top .wrap { flex-wrap:wrap; gap:0 12px; min-height:0; padding-top:8px; }
+  nav { order:3; width:100%; margin:6px -8px 4px; gap:2px; } nav a { padding:6px 8px; } nav .wide { display:none; }
+  .done-row .b { grid-column:3; justify-self:end; }
+  .hrow { grid-template-columns:1fr; gap:6px; }
+  .done-row { grid-template-columns:auto 1fr auto; row-gap:6px; } .done-row .when { display:none; }
+  .done-row .t { grid-column:1 / -1; grid-row:1; white-space:normal; }
+  .dh { padding:16px; } .sec, .actions { padding-left:16px; padding-right:16px; }
+  .ev summary, .ev .line { flex-wrap:wrap; row-gap:0; } .ev summary span, .ev .line span { flex-basis:100%; padding-left:24px; }
+}
+@media (max-width:389px) { nav a { padding:6px 6px; font-size:13px; } nav .pill { padding:0 5px; } }
+@media (prefers-reduced-motion: reduce) { * { transition-duration:.01ms !important; animation-duration:.01ms !important; } }
 `;
 
-function layout({ title, active, status, body, nonce, script = '' }) {
-  const nav = [['/', 'Today'], ['/filtered', 'Filtered out'], ['/settings', 'Settings']]
-    .map(([href, label]) => `<a href="${href}"${active === href ? ' class="on" aria-current="page"' : ''}>${label}</a>`).join('');
-  const banner = status.problems.length
-    ? `<div class="banner" role="alert">${status.problems.map((p) => `<p>${esc(p)}</p>`).join('')}</div>` : '';
-  const last = status.lastMatchAt || status.lastRunAt;
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${esc(title)} · Clearlist</title><style nonce="${nonce}">${CSS}</style></head><body>
-<header class="top"><div class="in"><span class="brand">Clearlist</span><nav>${nav}</nav>
-<span class="meta">${last ? `Updated ${esc(last.slice(0, 16).replace('T', ' '))} UTC` : 'No run yet'}${status.update?.current ? ` · ${esc(status.update.current)}` : ''}</span></div></header>
-<main>${banner}${body}</main>${script ? `<script nonce="${nonce}">${script}</script>` : ''}</body></html>`;
+const SVG = {
+  check: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 8.5l3 3 7-7"/></svg>',
+  dot: '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="8" cy="8" r="4"/></svg>',
+  saved: '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4 2h8v12l-4-3-4 3z"/></svg>',
+  open: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 3H3v10h10v-3M9 3h4v4M13 3L7 9"/></svg>',
+  alert: '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 1l7 13H1L8 1zm0 4.5a.9.9 0 0 0-.9.9v3.2a.9.9 0 1 0 1.8 0V6.4A.9.9 0 0 0 8 5.5zm0 6.1a1 1 0 1 0 0 2 1 1 0 0 0 0-2z"/></svg>',
+  logo: '<svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke-linecap="round" stroke-width="2.5" aria-hidden="true"><path d="M2 5.5l2.2 2.2L9 3" stroke="var(--accent)"/><path d="M2 11h16M2 16.5h10" stroke="var(--ink)"/></svg>',
+};
+
+const band = (s) => (s >= 80 ? ['strong', 'Strong'] : s >= 65 ? ['good', 'Good'] : ['fair', 'Fair']);
+function ring(score, limited, size) {
+  const n = Math.max(0, Math.min(100, Math.round(Number(score) || 0)));
+  return `<svg class="ring ${band(n)[0]}${limited ? ' limited' : ''}" width="${size}" height="${size}" viewBox="0 0 36 36" role="img" aria-label="Match ${n} of 100"><circle class="track" cx="18" cy="18" r="15.9"/><circle class="val" cx="18" cy="18" r="15.9" stroke-dasharray="${n} 100"/><text x="18" y="22" text-anchor="middle" class="num">${n}</text></svg>`;
 }
 
-// Long requirement lines read as walls of text on a card; the posting has the full wording.
-// "why shown" lines are "<ask>: you have <evidence>", so the ask is cut and the evidence kept.
-function shorten(s, max = 150) {
-  const t = String(s).replace(/\s+/g, ' ').trim();
-  const m = t.match(/^(.*?): (you have .*)$/);
-  if (m && t.length > max) {
-    const ask = m[1].length > 70 ? `${m[1].slice(0, 69).replace(/\s+\S*$/, '')}…` : m[1];
-    return `${ask}: ${m[2]}`.slice(0, max * 1.5);
-  }
-  return t.length > max ? `${t.slice(0, max - 1).replace(/\s+\S*$/, '')}…` : t;
+/** Local clock time ("8:02 AM") or, if not today, a short date. */
+export function when(iso, now) {
+  if (!iso) return '';
+  const d = new Date(iso), n = new Date(now);
+  const time = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  return d.toDateString() === n.toDateString() ? time : `${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}, ${time}`;
 }
 
 const daysAgo = (iso, now) => (iso ? Math.max(0, Math.floor((Date.parse(now) - Date.parse(iso)) / 86400000)) : null);
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+// "Troy, MI; Allen, TX; ..." becomes "Troy, MI and 9 more places".
+function places(loc) {
+  const p = String(loc || '').split(/;\s*/).filter(Boolean);
+  if (!p.length) return 'Location not listed';
+  return p.length > 2 ? `${p[0]} and ${p.length - 1} more places` : p.join('; ');
+}
+const LOC_SHORT = { dfw: 'DFW', remote_us: 'Remote', texas: 'Texas' };
 
-function card(r, i, now) {
+// "<what the posting asks>: you have <evidence>" becomes a short label for the ask (its subject
+// and years) plus the evidence; the full ask is kept for the expandable line.
+const FILL = /\b(years?|yrs|of|experience|hands-on|knowledge|familiarity|proficiency|proficient|understanding|ability|to|with|in|and|or|both|the|a|an|across|using|developing|supporting|working|basic|strong|solid|deep|including|such|as|other|related|demonstrated|professional)\b/gi;
+export function evidence(line) {
+  const s = String(line).replace(/\s+/g, ' ').trim();
+  const i = s.indexOf(': you have ');
+  if (i < 0) return { label: null, ev: s, ask: s };
+  const ask = s.slice(0, i).replace(/\.$/, ''), ev = s.slice(i + 11);
+  const yrs = ask.match(/(\d{1,2})\s*\+?\s*(?:years?|yrs)/i);
+  const subject = ask.replace(/\d{1,2}\s*\+?\s*(years?|yrs)/gi, ' ').replace(FILL, ' ').replace(/[^\w/#+.-]+/g, ' ').trim().split(/\s+/).slice(0, 4).join(' ');
+  let label = (subject || ask).replace(/[.,;:]+$/, '');
+  if (label.length > 34) label = `${label.slice(0, 33).replace(/\s+\S*$/, '')}…`;
+  label = label.charAt(0).toUpperCase() + label.slice(1) + (yrs ? ` · ${yrs[1]}+ yrs` : '');
+  return { label, ev: ev.length > 90 ? `${ev.slice(0, 89).replace(/\s+\S*$/, '')}…` : ev, ask };
+}
+
+function shorten(s, max = 160) {
+  const t = String(s).replace(/\s+/g, ' ').trim();
+  return t.length > max ? `${t.slice(0, max - 1).replace(/\s+\S*$/, '')}…` : t;
+}
+
+function layout({ title, active, status, nav, now, body, nonce, script = '' }) {
+  const links = [['/', 'Today', nav?.today], ['/done', 'Done', nav?.done], ['/filtered', 'Filtered<span class="wide"> out</span>', nav?.hidden], ['/settings', 'Settings']]
+    .map(([href, label, n]) => `<a href="${href}"${active === href ? ' class="on" aria-current="page"' : ''}>${label}${n != null ? ` <span class="pill num">${n}</span>` : ''}</a>`).join('');
+  const banner = status.problems.length
+    ? `<div class="banner" role="alert">${SVG.alert}<div>${status.problems.map((p) => `<p>${esc(p)}</p>`).join('')}</div></div>` : '';
+  const last = status.lastMatchAt || status.lastRunAt;
+  const fresh = last ? `<div class="fresh${status.problems.length ? ' stale' : ''}" title="${esc(status.update?.current || '')}"><i></i><span>Updated ${esc(when(last, now))}</span></div>` : '<div class="fresh stale"><i></i><span>No run yet</span></div>';
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${esc(title)} · Clearlist</title><style nonce="${nonce}">${CSS}</style></head><body>
+<header class="top"><div class="wrap"><a class="brand" href="/" aria-label="Clearlist">${SVG.logo}<span>clear<span class="wm">list</span></span></a><nav aria-label="Views">${links}</nav>${fresh}</div></header>
+<div class="wrap">${banner}<main>${body}</main></div>
+<div class="toast" id="toast" role="status" hidden><span id="toast-msg"></span><button type="button" id="toast-undo">Undo</button></div>
+${script ? `<script nonce="${nonce}">${POST}\n${TOAST_JS}\n${script}</script>` : ''}</body></html>`;
+}
+
+function row(r, i, sel, now) {
   const s = r.summary;
   const age = daysAgo(r.posted_at || r.first_seen_at, now);
-  const chips = [
-    `<li class="score" title="Match score">${esc(r.score)}</li>`,
-    r.confidence === 'limited' ? '<li class="warn">Limited details</li>' : '',
-    s.setup ? `<li>${esc(s.setup)}</li>` : '',
-    `<li>${s.pay ? esc(s.pay) : 'Pay not listed'}</li>`,
-    age !== null ? `<li>${age === 0 ? 'Posted today' : `Posted ${age} day${age === 1 ? '' : 's'} ago`}</li>` : '',
-    r.reposts ? `<li class="warn" title="Closed and posted again">Reposted ${r.reposts}x in 90 days</li>` : '',
-    ...s.flags.map((f) => `<li class="warn">${esc(f)}</li>`),
-    r.action?.action === 'saved' ? '<li class="good">Saved</li>' : '',
-  ].join('');
-  const list = (title, items) => (items.length ? `<div><h4>${title}</h4><ul>${items.map((x) => `<li>${esc(shorten(x))}</li>`).join('')}</ul></div>` : '');
-  return `<article class="card" data-key="${esc(r.dedupe_key)}" data-i="${i}" tabindex="-1">
-<h3><a href="${esc(safeUrl(r.url))}" target="_blank" rel="noopener noreferrer">${esc(r.title)}</a></h3>
-<div class="sub">${esc(r.company)} · ${esc(r.location || 'Location not listed')}</div>
-<ul class="chips">${chips}</ul>
-<div class="cols">${list('Why it is shown', r.shown_because)}${list('Watch out', r.watch_out)}${list('Must have', s.mustHave.slice(0, 3))}${s.skills.length ? list('Skills asked for', [s.skills.join(', ')]) : ''}</div>
-<div class="acts"><button class="applied" data-act="applied">Applied <kbd>a</kbd></button>${r.action?.action === 'saved' ? '<button data-act="cleared" title="Remove from saved">Unsave <kbd>s</kbd></button>' : '<button data-act="saved">Save <kbd>s</kbd></button>'}<button class="nfm" data-act="not_for_me">Not for me <kbd>n</kbd></button></div>
-</article>`;
+  const saved = r.action?.action === 'saved';
+  const watch = r.watch_out.length || s.flags.length || r.reposts;
+  const glyph = saved ? `<span class="glyph saved" title="Saved">${SVG.saved}</span>`
+    : watch ? `<span class="glyph warn" title="Something to watch">${SVG.dot}</span>`
+      : r.confidence === 'limited' ? '<span class="glyph" title="Limited details">·</span>' : '';
+  const facts = [
+    esc(r.company),
+    s.pay ? `<span class="pay num">${esc(s.pay)}</span>` : '<span class="pay none">Pay not listed</span>',
+    esc(s.setup || LOC_SHORT[r.loc_class] || ''),
+    age !== null ? `<span class="num">${age === 0 ? 'today' : `${age}d`}</span>` : '',
+  ].filter(Boolean).join('<span class="dot" aria-hidden="true">·</span>');
+  return `<button type="button" class="row" role="option" id="row-${i}" aria-selected="${i === sel}" aria-controls="job-${i}" data-i="${i}">${ring(r.score, r.confidence === 'limited', 32)}<div><div class="t">${esc(r.title)}</div><div class="f">${facts}</div></div>${glyph}</button>`;
 }
 
-const ACTION_LABEL = { applied: 'Applied', not_for_me: 'Not for me', saved: 'Saved' };
-
-export function renderToday({ status, shown, done, counts, now, nonce }) {
-  const body = `<h1>Today</h1><p class="lead">${shown.length ? `${shown.length} job${shown.length === 1 ? '' : 's'} worth a look` : 'Nothing new to review'}${counts ? `, out of ${counts.total} checked. ${counts.hidden} were filtered out with a reason${counts.decidedEarlier ? `, and ${counts.decidedEarlier} you decided on before today ${counts.decidedEarlier === 1 ? 'is' : 'are'} not listed` : ''}.` : '.'}</p>
-${shown.length ? shown.map((r, i) => card(r, i, now)).join('') : '<p class="empty">You are all caught up. Filtered-out jobs are one click away if you want to double-check.</p>'}
-${done.length ? `<h2>Done</h2><ul class="done">${[...done].sort((a, b) => b.action.id - a.action.id).map((r) => `<li><span class="tag">${esc(ACTION_LABEL[r.action.action] || r.action.action)}${r.action.reason ? ` · ${esc(r.action.reason)}` : ''}</span><a href="${esc(safeUrl(r.url))}" target="_blank" rel="noopener noreferrer">${esc(r.title)}</a> <span class="sub">${esc(r.company)}</span> <button data-undo="${esc(r.dedupe_key)}">Undo</button></li>`).join('')}</ul>` : ''}
-<dialog id="nfm"><form method="dialog"><p><strong>Why not?</strong> This helps tune what you see.</p>
-${NOT_FOR_ME_REASONS.map(([v, l], i) => `<label><input type="radio" name="reason" value="${v}"${i === 0 ? ' checked' : ''}> ${l}</label>`).join('')}
-<label>Note (optional)<textarea name="note" maxlength="500"></textarea></label>
-<div class="acts"><button class="primary" value="ok">Save</button><button value="cancel">Cancel</button></div></form></dialog>
-<p class="sub"><kbd>j</kbd>/<kbd>k</kbd> move · <kbd>o</kbd> open · <kbd>a</kbd> applied · <kbd>s</kbd> save · <kbd>n</kbd> not for me · <kbd>u</kbd> undo the latest decision</p>`;
-  return layout({ title: 'Today', active: '/', status, body, nonce, script: TODAY_JS });
+function detail(r, i, sel, now) {
+  const s = r.summary;
+  const url = esc(safeUrl(r.url));
+  const age = daysAgo(r.posted_at || r.first_seen_at, now);
+  const saved = r.action?.action === 'saved';
+  const fact = (k, v) => `<div><dt>${k}</dt><dd class="${v ? '' : 'none'}">${v ? esc(v) : 'Not listed'}</dd></div>`;
+  const evs = r.shown_because.map(evidence);
+  // A skill is marked as yours when "why it's a match" names it (the evidence came from your profile).
+  const why = r.shown_because.join(' ').toLowerCase();
+  const hasSkill = (k) => k.toLowerCase().split('/').some((part) => part.length > 1 && why.includes(part.trim()));
+  const warns = [...r.watch_out, ...s.flags, ...(r.reposts ? [`Reposted ${r.reposts}x in 90 days (closed and posted again)`] : [])];
+  return `<section class="job" id="job-${i}" data-i="${i}" data-key="${esc(r.dedupe_key)}" aria-label="${esc(r.title)}"${i === sel ? '' : ' hidden'}>
+<button class="b back" type="button" data-back>← Back to list</button>
+<div class="dh"><div><h2><a href="${url}" target="_blank" rel="noopener noreferrer">${esc(r.title)}</a></h2><div class="c" title="${esc(r.location || '')}">${esc(r.company)} · ${esc(places(r.location))}</div></div>
+<div>${ring(r.score, r.confidence === 'limited', 56)}<div class="band">${r.confidence === 'limited' ? 'Limited details' : band(r.score)[1]}</div></div></div>
+<dl class="facts">${fact('Setup', s.setup)}${fact('Pay', s.pay)}${fact('Years', s.years ? `${s.years}+` : null)}${fact('Degree', s.degree)}${fact('Posted', age === null ? null : age === 0 ? 'Today' : `${plural(age, 'day')} ago`)}</dl>
+<div class="actions"><a class="b primary" href="${url}" target="_blank" rel="noopener noreferrer"><span>Open<span class="wide"> posting</span></span>${SVG.open}</a>
+<button type="button" class="b applied" data-act="applied">Applied <kbd>a</kbd></button>${saved ? '<button type="button" class="b" data-act="cleared" title="Remove from saved">Unsave <kbd>s</kbd></button>' : '<button type="button" class="b" data-act="saved">Save <kbd>s</kbd></button>'}<button type="button" class="b nfm" data-act="not_for_me">Not for me <kbd>n</kbd></button></div>
+${evs.length ? `<div class="sec"><div class="label">Why it's a match</div>${evs.map((e) => (e.label
+    ? `<details class="ev"><summary>${SVG.check}<b>${esc(e.label)}</b><span>${esc(e.ev)}</span></summary><div class="orig">Posting asks: ${esc(shorten(e.ask, 300))}</div></details>`
+    : `<div class="ev"><div class="line">${SVG.check}<span>${esc(shorten(e.ev))}</span></div></div>`)).join('')}</div>` : ''}
+${warns.length ? `<div class="sec"><div class="label">Watch out</div>${warns.map((w) => `<div class="warnline">${SVG.dot}<span>${esc(shorten(w))}</span></div>`).join('')}</div>` : ''}
+${s.mustHave.length ? `<div class="sec"><div class="label">They ask for</div><ul class="asks">${s.mustHave.slice(0, 6).map((m) => `<li>${esc(shorten(m))}</li>`).join('')}</ul></div>` : ''}
+${s.skills.length ? `<div class="sec"><div class="label">Skills</div><div class="chips">${s.skills.map((k) => { const h = hasSkill(k); return `<span class="chip${h ? ' have' : ''}">${h ? '✓ ' : ''}${esc(k)}</span>`; }).join('')}</div></div>` : ''}
+</section>`;
 }
 
-export function renderFiltered({ status, groups, total, nonce }) {
-  const body = `<h1>Filtered out</h1><p class="lead">${total} job${total === 1 ? '' : 's'} hidden, each with the reason. If a group looks wrong, change it in Settings.</p>
-${groups.map((g) => `<details class="group"><summary>${esc(g.label)} <span>${g.rows.length}</span></summary><table class="hidden">${g.rows.slice(0, 200).map((r) => `<tr><td><a href="${esc(safeUrl(r.url))}" target="_blank" rel="noopener noreferrer">${esc(r.title)}</a><div class="sub">${esc(r.company)} · ${esc(r.location || '')}</div></td><td class="why">${esc(r.reasons[0] || '')}</td></tr>`).join('')}</table>${g.rows.length > 200 ? `<p class="sub more">and ${g.rows.length - 200} more</p>` : ''}</details>`).join('') || '<p class="empty">Nothing was filtered out.</p>'}`;
-  return layout({ title: 'Filtered out', active: '/filtered', status, body, nonce });
+const REASON_POP = `<div class="pop" id="pop" role="dialog" aria-label="Why not?" hidden><p>Why not? Pick one (or press 1 to 7).</p><div class="chips">${NOT_FOR_ME_REASONS.map(([v, l], i) => `<button type="button" data-r="${v}">${i + 1} · ${l}</button>`).join('')}</div><input id="pop-note" maxlength="500" placeholder="Note (optional), then pick a reason" aria-label="Note (optional)"></div>`;
+
+const KEYS = `<dialog class="keys" id="keys" aria-labelledby="keys-h"><h2 id="keys-h">Keyboard shortcuts</h2><dl>
+<dt><kbd>j</kbd> <kbd>k</kbd></dt><dd>Next / previous job</dd><dt><kbd>o</kbd></dt><dd>Open the posting (on a phone: open the job)</dd>
+<dt><kbd>a</kbd></dt><dd>Applied</dd><dt><kbd>s</kbd></dt><dd>Save / unsave</dd><dt><kbd>n</kbd></dt><dd>Not for me, then <kbd>1</kbd>–<kbd>7</kbd> for the reason</dd>
+<dt><kbd>u</kbd></dt><dd>Undo the last decision</dd><dt><kbd>Esc</kbd></dt><dd>Close, or back to the list</dd><dt><kbd>?</kbd></dt><dd>This list</dd></dl>
+<form method="dialog"><button class="b">Close</button></form></dialog>`;
+
+export function renderToday({ status, shown, done, counts, now, nonce, nav }) {
+  const open = shown.filter((r) => r.action?.action !== 'saved');
+  const saved = shown.filter((r) => r.action?.action === 'saved');
+  const ordered = [...open, ...saved];
+  const sel = 0;
+  const count = (a) => done.filter((r) => r.action.action === a).length;
+  const lead = counts
+    ? `<b class="num">${open.length}</b> worth a look${saved.length ? ` · <span class="num">${saved.length}</span> saved` : ''} · <span class="num">${counts.total}</span> checked · <a href="/filtered"><span class="num">${counts.hidden}</span> filtered out</a>`
+    : 'No results yet. The daily run fills this page each morning.';
+  const caught = counts && !open.length ? `<div class="caught"><h2>All caught up for today</h2>
+<p><span class="num">${done.length}</span> decided today · <span class="num">${count('applied')}</span> applied · <span class="num">${saved.length}</span> saved · <span class="num">${count('not_for_me')}</span> not for me</p>
+<a href="/done">See what you decided</a><a href="/filtered">Look through filtered out</a></div>` : '';
+  const rows = (open.length ? `<div role="group" aria-label="To review">${open.map((r, i) => row(r, i, sel, now)).join('')}</div>` : '')
+    + (saved.length ? `<div role="group" aria-labelledby="saved-l"><div class="label sub" id="saved-l">Saved</div>${saved.map((r, j) => row(r, open.length + j, sel, now)).join('')}</div>` : '');
+  const body = `<div class="head"><h1>Today</h1><p>${lead}</p></div>
+${ordered.length || caught ? `<div class="today" id="today">
+<div class="col">${caught}${ordered.length ? `<div class="list" role="listbox" aria-label="Jobs worth a look" id="list">${rows}</div>
+<p class="hints"><kbd>j</kbd>/<kbd>k</kbd> move · <kbd>o</kbd> open · <kbd>a</kbd> applied · <kbd>s</kbd> save · <kbd>n</kbd> not for me · <kbd>u</kbd> undo · <kbd>?</kbd> all keys</p>` : ''}</div>
+${ordered.length ? `<aside class="detail" id="detail" aria-label="Selected job">${ordered.map((r, i) => detail(r, i, sel, now)).join('')}</aside>` : ''}
+</div>` : ''}
+${REASON_POP}${KEYS}`;
+  return layout({ title: 'Today', active: '/', status, nav, now, body, nonce, script: TODAY_JS });
 }
 
-export function renderSettings({ status, rules, showAt, levels, nonce, profileProblem }) {
-  const rule = (id, name, extra = '') => `<fieldset><legend>${esc(name)}</legend><label><input type="checkbox" name="${id}.enabled"${rules[id].enabled ? ' checked' : ''}> Hide these jobs</label>${extra}</fieldset>`;
-  const body = `<h1>Settings</h1><p class="lead">Filters hide a job before it is scored, and every hidden job shows which filter hid it. Saving re-checks today's jobs straight away.</p>
+export function renderDone({ status, done, saved, decidedEarlier, now, nonce, nav }) {
+  const sorted = [...done].sort((a, b) => b.action.id - a.action.id);
+  const title = (r) => `<span class="t"><a href="${esc(safeUrl(r.url))}" target="_blank" rel="noopener noreferrer">${esc(r.title)}</a> · ${esc(r.company)}</span>`;
+  const rows = sorted.map((r) => {
+    const a = r.action;
+    const pill = a.action === 'applied' ? '<span class="status ap">Applied</span>'
+      : `<button type="button" class="status no" data-chg="${esc(r.dedupe_key)}" title="Change the reason">Not for me${a.reason ? ` · ${esc(REASON_LABEL[a.reason] || a.reason)}` : ''} ▾</button>`;
+    return `<div class="done-row">${pill}${title(r)}<span class="when num">${esc(when(a.at, now))}</span><button type="button" class="b sm" data-undo="${esc(r.dedupe_key)}">Undo</button></div>`;
+  }).concat(saved.map((r) => `<div class="done-row"><span class="status sv">Saved</span>${title(r)}<span class="when">On Today</span><button type="button" class="b sm" data-undo="${esc(r.dedupe_key)}">Unsave</button></div>`));
+  const body = `<div class="narrow"><div class="page-h"><h1>Done</h1><p>Today's decisions, newest first. Undo puts a job back on Today. Click a "Not for me" reason to change it.</p></div>
+${rows.join('') || '<p class="empty">Nothing decided yet today.</p>'}
+${decidedEarlier ? `<p class="note">${decidedEarlier} you decided on before today ${decidedEarlier === 1 ? 'is' : 'are'} not listed.</p>` : ''}</div>${REASON_POP}`;
+  return layout({ title: 'Done', active: '/done', status, nav, now, body, nonce, script: DONE_JS });
+}
+
+// Stored reasons carry location class ids ("location: Toronto (non_us)"); show them in words.
+const LOC_WORDS = { non_us: 'outside the US', unknown: 'place unclear', remote_other: 'remote, not US', us_other: 'elsewhere in the US', texas: 'Texas, outside DFW', dfw: 'DFW', remote_us: 'remote, US' };
+export function reasonText(s) {
+  return String(s || '').replace(/^location:\s*/i, '').replace(/\((non_us|unknown|remote_other|us_other|texas|dfw|remote_us)\)/g, (_, id) => `(${LOC_WORDS[id]})`);
+}
+
+export function renderFiltered({ status, groups, total, now, nonce, nav }) {
+  const ruleOf = (g) => (g.id?.startsWith('rule:') ? `#rule-${esc(encodeURIComponent(g.id.slice(5)))}` : '');
+  const body = `<div class="narrow"><div class="page-h"><h1>Filtered out</h1><p>${plural(total, 'job')} hidden today, each with the reason. Biggest groups first. If a group looks wrong, change it in Settings.</p></div>
+${groups.map((g) => `<details class="group"><summary>${esc(g.label)} <span class="pill num">${g.rows.length}</span>${ruleOf(g) ? `<a href="/settings${ruleOf(g)}">Change this rule →</a>` : ''}</summary>${g.rows.slice(0, 200).map((r) => `<div class="hrow"><div class="t"><a href="${esc(safeUrl(r.url))}" target="_blank" rel="noopener noreferrer">${esc(r.title)}</a><div>${esc(r.company)}${r.location ? ` · ${esc(places(r.location))}` : ''}</div></div><span class="reason" title="${esc(reasonText(r.reasons[0]))}">${esc(reasonText(r.reasons[0]))}</span></div>`).join('')}${g.rows.length > 200 ? `<p class="note more">and ${g.rows.length - 200} more</p>` : ''}</details>`).join('') || '<p class="empty">Nothing was filtered out.</p>'}</div>`;
+  return layout({ title: 'Filtered out', active: '/filtered', status, nav, now, body, nonce });
+}
+
+const RULES = [
+  ['seniority', 'Seniority', 'Titles above your level.'],
+  ['yearsAbove', 'Years of experience', 'Postings that require more years than you set.'],
+  ['secondLanguage', 'A second language', 'Roles that require speaking another language.'],
+  ['chipHardware', 'Chip or hardware engineering', 'RTL, FPGA, ASIC and similar design work.'],
+  ['mainframe', 'Mainframe', 'COBOL, JCL and z/OS roles.'],
+];
+
+export function renderSettings({ status, rules, showAt, levels, nonce, profileProblem, hiddenBy = {}, now, nav }) {
+  const extra = {
+    seniority: `<div class="extra" role="group" aria-label="Levels to hide">${levels.map((l) => `<label class="tog"><input type="checkbox" name="seniority.level" value="${l}"${rules.seniority.levels.includes(l) ? ' checked' : ''}><span>${l[0].toUpperCase()}${l.slice(1)}</span></label>`).join('')}</div>`,
+    yearsAbove: `<div class="extra"><span class="note" id="yrs-l">Hide when more than</span><span class="stepper"><button type="button" data-step="-1" aria-label="Fewer years">−</button><input type="number" name="yearsAbove.max" min="0" max="40" value="${esc(rules.yearsAbove.max)}" aria-labelledby="yrs-l yrs-r" class="num"><button type="button" data-step="1" aria-label="More years">+</button></span><span class="note" id="yrs-r">years are required</span></div>`,
+  };
+  const rule = ([id, name, desc]) => `<div class="rule" id="rule-${id}"><div><div class="n" id="rn-${id}">${esc(name)}</div><div class="d">${esc(desc)}</div><div class="hides">${hiddenBy[id] != null ? `Hides ${hiddenBy[id]} today` : 'Hides 0 today'}</div></div><input type="checkbox" class="switch" role="switch" name="${id}.enabled" aria-labelledby="rn-${id}"${rules[id].enabled ? ' checked' : ''}>${extra[id] || ''}</div>`;
+  const body = `<div class="narrow"><div class="page-h"><h1>Settings</h1><p>Filters hide a job before it is scored, and every hidden job shows which filter hid it. Saving re-checks today's jobs straight away.</p></div>
 ${profileProblem ? `<p class="err">${esc(profileProblem)}</p>` : ''}
 <form class="settings" id="settings">
-${rule('seniority', 'Seniority', `<div>${levels.map((l) => `<label><input type="checkbox" name="seniority.level" value="${l}"${rules.seniority.levels.includes(l) ? ' checked' : ''}> ${l[0].toUpperCase()}${l.slice(1)}</label>`).join('')}</div>`)}
-${rule('chipHardware', 'Chip or hardware engineering')}
-${rule('yearsAbove', 'Years of experience asked', `<label>Hide when more than <input type="number" name="yearsAbove.max" min="0" max="40" value="${esc(rules.yearsAbove.max)}"> years are required</label>`)}
-${rule('secondLanguage', 'A second language required')}
-${rule('mainframe', 'Mainframe roles')}
-<fieldset><legend>Show line</legend><label>Show jobs scoring at least <input type="number" name="showAt" min="0" max="100" value="${esc(showAt)}"> out of 100</label></fieldset>
-<div class="acts"><button class="primary" type="submit">Save and re-check</button> <span id="msg" role="status"></span></div></form>`;
-  return layout({ title: 'Settings', active: '/settings', status, body, nonce, script: SETTINGS_JS });
+<div class="card"><span class="label">Hide before scoring</span>${RULES.map(rule).join('')}</div>
+<div class="card"><span class="label">Show line</span><div class="rule"><div><div class="n" id="sa-l">Show jobs scoring at least</div><div class="d">Lower it to see more jobs; raise it to see fewer.</div></div><input type="number" class="showat num" name="showAt" min="0" max="100" value="${esc(showAt)}" aria-labelledby="sa-l"></div>
+<div class="range"><span class="note num">0</span><input type="range" id="showAt-range" min="0" max="100" value="${esc(showAt)}" aria-labelledby="sa-l"><span class="note num">100</span></div></div>
+<div class="savebar"><button class="b primary" type="submit">Save and re-check</button><span id="msg" role="status" class="note"></span></div></form></div>`;
+  return layout({ title: 'Settings', active: '/settings', status, nav, now, body, nonce, script: SETTINGS_JS });
 }
 
-// Client script: JSON posts to our own origin, then reload. No external code.
+// Client script: JSON posts to our own origin, then reload so the page shows what was stored.
 const POST = `async function post(url, body) {
   const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(data.error || ('HTTP ' + r.status));
   return data;
+}
+const store = { get(k) { try { const v = JSON.parse(sessionStorage.getItem(k)); sessionStorage.removeItem(k); return v; } catch { return null; } }, set(k, v) { try { sessionStorage.setItem(k, JSON.stringify(v)); } catch {} } };`;
+
+// Toast that survives the reload: { msg, undo: { key, prev } | null }. Paused while hovered or
+// focused. A decision's undo target is stored only after the server has recorded it.
+const TOAST_JS = `const toastEl = document.getElementById('toast'), toastUndo = document.getElementById('toast-undo');
+let tt = null, tLeft = 0, tStart = 0, tPaused = false, undoTarget = null, busy = false;
+function arm(ms) { clearTimeout(tt); tLeft = ms; tStart = Date.now(); tt = setTimeout(() => { toastEl.hidden = true; undoTarget = null; }, ms); }
+function pause() { if (tPaused || toastEl.hidden) return; tPaused = true; clearTimeout(tt); tLeft -= Date.now() - tStart; }
+function resume() { if (!tPaused) return; tPaused = false; arm(Math.max(1500, tLeft)); }
+toastEl.addEventListener('mouseenter', pause); toastEl.addEventListener('focusin', pause);
+toastEl.addEventListener('mouseleave', resume); toastEl.addEventListener('focusout', resume);
+function toast(msg, target) { document.getElementById('toast-msg').textContent = msg; undoTarget = target || null; toastUndo.hidden = !undoTarget; toastEl.hidden = false; tPaused = false; arm(6000); }
+// The latest decision in this tab, for u: { key, prev } where prev is 'saved' if the job was saved before.
+const today = new Date().toDateString();
+function readLast() { try { const v = JSON.parse(sessionStorage.getItem('clearlist.last')); return v && v.day === today ? v : null; } catch { return null; } }
+function writeLast(v) { try { if (v) sessionStorage.setItem('clearlist.last', JSON.stringify({ ...v, day: today })); else sessionStorage.removeItem('clearlist.last'); } catch {} }
+// opts: { last (undefined = leave as is, null = forget), place, toast }. Nothing is remembered unless the POST succeeded.
+async function send(body, opts = {}) {
+  if (busy) return; busy = true;
+  try { await post('/api/action', body); }
+  catch (e) { busy = false; toast('Could not save: ' + e.message); return; }
+  if (opts.last !== undefined) writeLast(opts.last);
+  if (opts.place) store.set('clearlist.place', opts.place);
+  if (opts.toast) store.set('clearlist.toast', opts.toast);
+  // Leaving the phone job view: step back out of its history entry first, so Back never goes nowhere.
+  if (history.state && history.state.reading) { addEventListener('popstate', () => location.reload(), { once: true }); history.back(); }
+  else location.reload();
+}
+function undo() {
+  const t = undoTarget || readLast();
+  if (!t) return toast('Nothing to undo');
+  // Undo restores what was there before: a job that was saved goes back to Saved.
+  send({ key: t.key, action: t.prev === 'saved' ? 'saved' : 'cleared' }, { last: null, place: t.place, toast: { msg: 'Undone' } });
+}
+toastUndo.addEventListener('click', undo);
+const pending = store.get('clearlist.toast'); if (pending) toast(pending.msg, pending.undo);
+const pop = document.getElementById('pop');
+let popDone = null, popFrom = null;
+function openPop(btn, done) {
+  if (!pop || !btn) return;
+  popDone = done; popFrom = btn; pop.hidden = false; document.getElementById('pop-note').value = '';
+  const r = btn.getBoundingClientRect(), h = pop.offsetHeight;
+  // Below the button, or above it when there is no room (the phone action bar sits at the bottom).
+  const top = r.bottom + 6 + h > innerHeight ? r.top - h - 6 : r.bottom + 6;
+  pop.style.left = Math.max(8, Math.min(r.left + scrollX, scrollX + innerWidth - pop.offsetWidth - 8)) + 'px';
+  pop.style.top = Math.max(scrollY + 8, top + scrollY) + 'px';
+  pop.querySelector('button').focus({ preventScroll: true });
+}
+function closePop() {
+  if (!pop || pop.hidden) return;
+  pop.hidden = true; popDone = null;
+  if (popFrom && popFrom.isConnected) popFrom.focus({ preventScroll: true });
+  popFrom = null;
+}
+if (pop) pop.addEventListener('click', (e) => { const b = e.target.closest('[data-r]'); if (b) { const done = popDone; const note = document.getElementById('pop-note').value || null; closePop(); done(b.dataset.r, note); } });
+document.addEventListener('click', (e) => { if (pop && !pop.hidden && !e.target.closest('#pop, [data-act="not_for_me"], [data-chg]')) closePop(); });
+const REASONS = ${JSON.stringify(NOT_FOR_ME_REASONS)};
+const REASON_NAMES = Object.fromEntries(REASONS);
+// While the reason popover is open it owns the keyboard: Esc closes, 1 to 7 pick, everything else
+// (j, k, a, s...) is ignored so a decision can never land on another job.
+function popKeys(e) {
+  if (!pop || pop.hidden) return false;
+  if (e.key === 'Escape') { e.preventDefault(); closePop(); }
+  else if (/^[1-7]$/.test(e.key) && !e.target.closest('input')) {
+    e.preventDefault();
+    const done = popDone, note = document.getElementById('pop-note').value || null;
+    closePop(); done(REASONS[Number(e.key) - 1][0], note);
+  }
+  return true;
 }`;
 
-const TODAY_JS = `${POST}
-const cards = [...document.querySelectorAll('article.card')];
-let sel = 0, busy = false;
-function remember() { try { sessionStorage.setItem('clearlist.place', JSON.stringify({ sel, y: scrollY })); } catch {} }
-function select(i) { if (!cards.length) return; sel = Math.max(0, Math.min(cards.length - 1, i)); cards.forEach((c, j) => c.classList.toggle('sel', j === sel)); cards[sel].focus({ preventScroll: true }); cards[sel].scrollIntoView({ block: 'nearest' }); }
-async function act(card, action) {
-  if (busy || !card) return;
-  const key = card.dataset.key;
-  let reason = null, note = null;
-  if (action === 'not_for_me') {
-    const d = document.getElementById('nfm');
-    d.querySelector('form').reset();
-    d.returnValue = '';
-    d.showModal();
-    const v = await new Promise((res) => d.addEventListener('close', () => res(d.returnValue), { once: true }));
-    if (v !== 'ok') return;
-    reason = d.querySelector('input[name=reason]:checked').value;
-    note = d.querySelector('textarea').value || null;
-  }
-  busy = true;
-  try { await post('/api/action', { key, action, reason, note }); remember(); location.reload(); }
-  catch (e) { busy = false; alert('Could not save: ' + e.message); }
+const TODAY_JS = `const home = document.getElementById('today'), list = document.getElementById('list');
+const rows = [...document.querySelectorAll('.row')], jobs = [...document.querySelectorAll('section.job')];
+const narrow = matchMedia('(max-width: 959px)');
+let sel = 0;
+const isReading = () => !!home && home.classList.contains('reading');
+function select(i, focus = true) {
+  if (!rows.length) return;
+  sel = Math.max(0, Math.min(rows.length - 1, i));
+  rows.forEach((r, j) => r.setAttribute('aria-selected', String(j === sel)));
+  jobs.forEach((s, j) => { s.hidden = j !== sel; });
+  const d = document.getElementById('detail'); if (d) d.scrollTop = 0;
+  if (isReading()) scrollTo(0, home.getBoundingClientRect().top + scrollY - 64);
+  else if (focus) { rows[sel].focus({ preventScroll: true }); rows[sel].scrollIntoView({ block: 'nearest' }); }
 }
+// Phone: the job is its own page. It is a history entry, so the phone's Back button returns to the list.
+function reading(on, fromHistory = false) {
+  if (!home || !narrow.matches || on === isReading()) return;
+  home.classList.toggle('reading', on);
+  if (on) {
+    if (!fromHistory && !(history.state && history.state.reading)) history.pushState({ reading: true }, '');
+    scrollTo(0, home.getBoundingClientRect().top + scrollY - 64);
+    jobs[sel].querySelector('[data-back]').focus({ preventScroll: true });
+  } else {
+    if (!fromHistory && history.state && history.state.reading) history.back();
+    select(sel);
+  }
+}
+addEventListener('popstate', () => { closePop(); if (isReading()) reading(false, true); });
+if (history.state && history.state.reading) history.replaceState(null, '');
+narrow.addEventListener('change', () => { if (home) home.classList.remove('reading'); select(sel, false); });
+const job = () => jobs[sel];
+function decide(action, reason, note, s = job()) {
+  if (busy || !s) return;
+  const key = s.dataset.key, wasSaved = !!s.querySelector('[data-act="cleared"]');
+  const title = s.querySelector('.dh h2 a').textContent;
+  const msg = action === 'applied' ? 'Marked applied' : action === 'saved' ? 'Saved for later' : action === 'cleared' ? 'Removed from saved' : 'Not for me · ' + REASON_NAMES[reason];
+  // What Undo puts back: unsaving is undone by saving again; anything else by restoring the saved state (or none).
+  const place = { sel: jobs.indexOf(s), y: scrollY };
+  const last = { key, place, prev: action === 'cleared' ? 'saved' : action === 'saved' ? null : wasSaved ? 'saved' : null };
+  send({ key, action, reason: reason || null, note: note || null }, { last, place, toast: { msg: msg + ' · ' + title, undo: last } });
+}
+function askWhy(s) {
+  if (!s) return;
+  if (narrow.matches) reading(true);
+  openPop(s.querySelector('[data-act="not_for_me"]'), (r, n) => decide('not_for_me', r, n, s));
+}
+if (list) list.addEventListener('click', (e) => { const r = e.target.closest('.row'); if (!r) return; select(Number(r.dataset.i)); reading(true); });
 document.addEventListener('click', (e) => {
-  const b = e.target.closest('button[data-act]');
-  if (b) { sel = Number(b.closest('article.card').dataset.i); act(b.closest('article.card'), b.dataset.act); }
-  const u = e.target.closest('button[data-undo]');
-  if (u && !busy) { busy = true; post('/api/action', { key: u.dataset.undo, action: 'cleared' }).then(() => { remember(); location.reload(); }, (err) => { busy = false; alert(err.message); }); }
+  if (e.target.closest('[data-back]')) return reading(false);
+  const b = e.target.closest('[data-act]'); if (!b) return;
+  const s = b.closest('section.job');
+  if (b.dataset.act === 'not_for_me') askWhy(s); else decide(b.dataset.act, null, null, s);
 });
+const keys = document.getElementById('keys');
 document.addEventListener('keydown', (e) => {
-  if (e.repeat || e.target.closest('dialog, input, textarea') || e.ctrlKey || e.metaKey || e.altKey) return;
-  const c = cards[sel];
-  if (e.key === 'j') select(sel + 1); else if (e.key === 'k') select(sel - 1);
-  else if (c && e.key === 'o') { const a = c.querySelector('h3 a'); if (a.getAttribute('href') !== '#') window.open(a.href, '_blank', 'noopener'); }
-  else if (c && e.key === 'a') act(c, 'applied');
-  else if (c && e.key === 's') act(c, c.querySelector('button[data-act="cleared"]') ? 'cleared' : 'saved');
-  else if (c && e.key === 'n') act(c, 'not_for_me');
-  else if (e.key === 'u') { const u = document.querySelector('button[data-undo]'); if (u) u.click(); }
+  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || keys.open) return;
+  if (popKeys(e)) return;
+  if (e.target.closest('input, textarea')) return;
+  const onPage = e.target === document.body || e.target.closest('.row, section.job');
+  if (e.key === '?') { e.preventDefault(); keys.showModal(); }
+  else if (e.key === 'Escape') reading(false);
+  else if (e.key === 'u') undo();
+  else if (!jobs.length) return;
+  else if (e.key === 'j' || (e.key === 'ArrowDown' && onPage)) { e.preventDefault(); select(sel + 1); }
+  else if (e.key === 'k' || (e.key === 'ArrowUp' && onPage)) { e.preventDefault(); select(sel - 1); }
+  else if (e.key === 'a') decide('applied');
+  else if (e.key === 's') decide(job().querySelector('[data-act="cleared"]') ? 'cleared' : 'saved');
+  else if (e.key === 'n') askWhy(job());
+  else if (e.key === 'o' && onPage) {
+    if (narrow.matches && !isReading()) return reading(true);
+    const a = job().querySelector('.dh h2 a'); if (a.getAttribute('href') !== '#') window.open(a.href, '_blank', 'noopener');
+  }
 });
-let place = null;
-try { place = JSON.parse(sessionStorage.getItem('clearlist.place')); sessionStorage.removeItem('clearlist.place'); } catch {}
-if (place && cards.length) { scrollTo(0, place.y); select(Math.min(place.sel, cards.length - 1)); }
-else if (cards.length) cards[0].classList.add('sel');`;
+const place = store.get('clearlist.place');
+if (place && rows.length) { select(Math.min(place.sel, rows.length - 1), false); scrollTo(0, place.y); }`;
 
-const SETTINGS_JS = `${POST}
-document.getElementById('settings').addEventListener('submit', async (e) => {
+const DONE_JS = `document.addEventListener('click', (e) => {
+  const u = e.target.closest('[data-undo]');
+  if (u) {
+    // Undoing here also retires it as the target of u on Today, so it cannot be undone twice.
+    const k = u.dataset.undo, l = readLast();
+    return send({ key: k, action: 'cleared' }, { last: l && l.key === k ? null : undefined, toast: { msg: u.textContent === 'Unsave' ? 'Removed from saved' : 'Back on Today' } });
+  }
+  const c = e.target.closest('[data-chg]');
+  if (c) openPop(c, (r, n) => send({ key: c.dataset.chg, action: 'not_for_me', reason: r, note: n }, { toast: { msg: 'Reason changed to ' + REASON_NAMES[r] } }));
+});
+document.addEventListener('keydown', (e) => { if (!e.ctrlKey && !e.metaKey && !e.altKey) popKeys(e); });`;
+
+const SETTINGS_JS = `const f = document.getElementById('settings'), msg = document.getElementById('msg');
+const range = document.getElementById('showAt-range');
+range.addEventListener('input', () => { f.elements.showAt.value = range.value; });
+f.elements.showAt.addEventListener('input', () => { range.value = f.elements.showAt.value; });
+f.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-step]'); if (!b) return;
+  const n = f.elements['yearsAbove.max'];
+  n.value = Math.max(0, Math.min(40, (Number(n.value) || 0) + Number(b.dataset.step)));
+});
+f.addEventListener('submit', async (e) => {
   e.preventDefault();
-  const f = e.target, msg = document.getElementById('msg');
   const on = (id) => f.elements[id + '.enabled'].checked;
   const levels = [...f.querySelectorAll('input[name="seniority.level"]:checked')].map((x) => x.value);
   const body = {
@@ -223,7 +580,7 @@ document.getElementById('settings').addEventListener('submit', async (e) => {
     },
     showAt: Number(f.elements.showAt.value),
   };
-  msg.className = ''; msg.textContent = 'Saving...';
+  msg.className = 'note'; msg.textContent = 'Saving...';
   try {
     const r = await post('/api/settings', body);
     msg.className = r.warning ? 'err' : 'ok';
