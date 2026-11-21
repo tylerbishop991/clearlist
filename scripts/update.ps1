@@ -234,10 +234,10 @@ try {
   $step = 'page'
   try {
     $pages = @(Get-CimInstance Win32_Process -Filter "Name='node.exe'" -ErrorAction SilentlyContinue |
-      Where-Object { $_.CommandLine -and $_.CommandLine -match 'daily-server\.mjs' })
+      Where-Object { $_.CommandLine -and $_.CommandLine -match 'daily-server\.mjs' -and $_.CommandLine -match [regex]::Escape($Root) })
     if ($pages.Count) {
       $pages | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-      Start-Sleep -Milliseconds 500
+      foreach ($p in $pages) { Wait-Process -Id $p.ProcessId -Timeout 10 -ErrorAction SilentlyContinue }
       $starter = Join-Path $current 'scripts\deploy\start-page.ps1'
       if (Test-Path $starter) {
         # Detached: the page server must not inherit (and hold open) this script's output pipe.

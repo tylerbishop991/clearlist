@@ -11,14 +11,16 @@ import { localDate } from '../server/matching/run.js';
 // Exit codes that are not failures: an update that was deferred, or a step that did not run.
 const NOTES = {
   update: { 0: null, 2: 'deferred until the next run', skipped: 'not run' },
-  match: { 2: 'no profile configured: set "profilePath" in settings.json' },
+  sourcing: { running: 'still running, or stopped before it finished' },
+  backup: { running: 'still running, or stopped before it finished' },
+  match: { 2: 'no profile configured: set "profilePath" in settings.json', running: 'still running, or stopped before it finished' },
 };
 
 export function summarize(steps, at = new Date().toISOString()) {
   return {
     at,
     steps: steps.map(([name, raw]) => {
-      const exit = /^\d+$/.test(raw) ? Number(raw) : raw;
+      const exit = /^-?\d+$/.test(raw) ? Number(raw) : raw;
       const note = NOTES[name]?.[raw] ?? (exit === 0 ? null : `exited with ${raw}`);
       const ok = exit === 0 || (name === 'update' && (exit === 2 || raw === 'skipped'));
       return { name, exit, ok, note };

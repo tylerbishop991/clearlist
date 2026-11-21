@@ -9,6 +9,9 @@ set "NODE=%~1"
 if "%NODE%"=="" set "NODE=node"
 if "%RC_UPDATE%"=="" set "RC_UPDATE=skipped"
 
+REM Mark the run as started, so a run that dies before the end does not leave yesterday's "ok".
+"%NODE%" "%HERE%\scripts\daily-summary.mjs" --step update=%RC_UPDATE% --step sourcing=running --step backup=running --step match=running
+
 echo [clearlist] %DATE% %TIME% sourcing
 "%NODE%" "%HERE%\server\sourcing\cli.js" --quiet --max-minutes 40
 set "RC_SOURCING=%ERRORLEVEL%"

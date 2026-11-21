@@ -47,6 +47,7 @@ export function runStatus({ dir, now = new Date().toISOString() }) {
   const daily = newestFile(logs, /^daily-run-.*\.json$/);
   const lastDaily = daily ? readJson(daily.f) : null;
   for (const s of lastDaily?.steps || []) {
+    if (s.name === 'update' && update?.result === 'failed') continue; // said below, with the reason
     if (!s.ok) problems.push(`In the last daily run, the ${s.name} step did not finish: ${s.note}. See logs in ${logs}.`);
   }
   if (update?.result === 'failed') problems.push(`The last update failed at "${update.failedStep}": ${update.error}. Still on ${update.current || 'the previous version'}.`);

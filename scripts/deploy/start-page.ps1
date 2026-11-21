@@ -12,7 +12,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $server = Join-Path $Root 'current\scripts\daily-server.mjs'
 $running = @(Get-CimInstance Win32_Process -Filter "Name='node.exe'" -ErrorAction SilentlyContinue |
-  Where-Object { $_.CommandLine -and $_.CommandLine -match 'daily-server\.mjs' })
+  Where-Object { $_.CommandLine -and $_.CommandLine -match 'daily-server\.mjs' -and $_.CommandLine -match [regex]::Escape($Root) })
 if ($running.Count) { Write-Host "page already running (pid $($running[0].ProcessId))"; exit 0 }
 if (-not (Test-Path $server)) { Write-Host "no release installed at $server"; exit 1 }
 $env:CLEARLIST_DATA = $DataDir

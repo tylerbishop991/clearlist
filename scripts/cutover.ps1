@@ -79,12 +79,16 @@ if ($Rollback) {
   Get-CimInstance Win32_Process -Filter "Name='node.exe'" -ErrorAction SilentlyContinue |
     Where-Object { $_.CommandLine -and $_.CommandLine -match 'daily-server\.mjs' -and $_.CommandLine -match [regex]::Escape($Root) } |
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue; Write-Host "  stopped the daily page (pid $($_.ProcessId))" }
-  foreach ($p in @($manifest.startupEntry, $manifest.startMenuLink)) {
+  foreach ($p in @('startupEntry', 'startMenuLink' | ForEach-Object { if ($manifest.PSObject.Properties[$_]) { $manifest.$_ } })) {
     if ($p -and (Test-Path -LiteralPath $p)) { Remove-Item -LiteralPath $p -Force; Write-Host "  removed $p" }
   }
-  if ($manifest.profilePathSet) {
-    Invoke-Node @((Join-Path $current 'scripts\deploy\set-profile.mjs'), $DataDir, 'clear') | Out-Null
-    Write-Host '  profilePath cleared (cutover had set it)'
+  if ($manifest.PSObject.Properties['profilePathSet'] -and $manifest.profilePathSet) {
+    try {
+      Invoke-Node @((Join-Path $current 'scripts\deploy\set-profile.mjs'), $DataDir, 'clear') | Out-Null
+      Write-Host '  profilePath cleared (cutover had set it)'
+    } catch {
+      Write-Host "  warning: could not clear profilePath ($($_.Exception.Message)); edit $DataDir\settings.json by hand" -ForegroundColor Yellow
+    }
   }
   if ($manifest.linkTarget) { Set-Junction $link $manifest.linkTarget; Write-Host "  $link -> $($manifest.linkTarget)" }
   if (-not $SkipUserEnv) {
@@ -151,7 +155,8 @@ if ($task) {
     DisallowStartIfOnBatteries = $task.Settings.DisallowStartIfOnBatteries; StopIfGoingOnBatteries = $task.Settings.StopIfGoingOnBatteries }
   Export-ScheduledTask -TaskName $TaskName | Set-Content (Join-Path $mdir 'task.xml') -Encoding Unicode
 }
-$manifest | ConvertTo-Json -Depth 4 | Set-Content (Join-Path $mdir 'manifest.json') -Encoding UTF8
+function Save-Manifest { $manifest | ConvertTo-Json -Depth 4 | Set-Content (Join-Path $mdir 'manifest.json') -Encoding UTF8 }
+Save-Manifest
 Write-Host "Saved the current setup to $mdir"
 
 try {
@@ -159,6 +164,7 @@ try {
   if (-not (Test-Path $liveDb)) {
     $out = Invoke-Node @((Join-Path $current 'scripts\deploy\copy-store.mjs'), (Join-Path $SourceDataDir 'sourcing.db'), $liveDb)
     $manifest.storeCopied = $true
+    Save-Manifest
     Write-Host "  store copied, row counts equal: $($out | Select-Object -Last 1)"
   }
   foreach ($name in 'settings.json', 'labels') {
@@ -189,6 +195,7 @@ try {
   if (Test-Path $ProfilePath) {
     $r = Invoke-Node @((Join-Path $current 'scripts\deploy\set-profile.mjs'), $DataDir, 'set', $ProfilePath) | Select-Object -Last 1
     $manifest.profilePathSet = ($r -eq 'set')
+    Save-Manifest
     Write-Host "  profilePath: $r"
   } else {
     Write-Host "  warning: no profile at $ProfilePath; set profilePath in $DataDir\settings.json to see matches" -ForegroundColor Yellow
@@ -201,18 +208,19 @@ try {
     "powershell -NoProfile -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File `"$starter`" -Root `"$Root`" -DataDir `"$DataDir`" -Node `"$Node`"`r`n"
   [IO.File]::WriteAllText($entry, $cmd, [Text.Encoding]::ASCII)
   $manifest.startupEntry = $entry
-  $link = Join-Path $StartMenuDir 'Clearlist.url'
-  [IO.File]::WriteAllText($link, "[InternetShortcut]`r`nURL=http://127.0.0.1:4318/`r`n", [Text.Encoding]::ASCII)
-  $manifest.startMenuLink = $link
+  Save-Manifest
+  $menuLink = Join-Path $StartMenuDir 'Clearlist.url'
+  [IO.File]::WriteAllText($menuLink, "[InternetShortcut]`r`nURL=http://127.0.0.1:4318/`r`n", [Text.Encoding]::ASCII)
+  $manifest.startMenuLink = $menuLink
+  Save-Manifest
   Write-Host "  page starts at logon ($entry); Start menu link: Clearlist"
+  Invoke-Node @((Join-Path $current 'scripts\smoke.mjs'), '--verify-live', $liveDb) | Out-Null
+  Write-Host '  new store verified'
   if (-not $NoStart) {
     # Detached, for the same reason as in update.ps1: never hold the page server on our pipe.
     Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'RemoteSigned', '-File', "`"$starter`"", '-Root', "`"$Root`"", '-DataDir', "`"$DataDir`"", '-Node', "`"$Node`"") | Out-Null
     Write-Host '  daily page starting: http://127.0.0.1:4318'
   }
-
-  Invoke-Node @((Join-Path $current 'scripts\smoke.mjs'), '--verify-live', $liveDb) | Out-Null
-  Write-Host '  new store verified'
   $manifest | ConvertTo-Json -Depth 4 | Set-Content (Join-Path $mdir 'manifest.json') -Encoding UTF8
   Write-Host "Cutover done. To undo: powershell -NoProfile -File `"$PSCommandPath`" -Rollback `"$mdir`""
   exit 0
