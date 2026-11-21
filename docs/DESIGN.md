@@ -82,3 +82,12 @@ The type is the system UI stack: 15 px body, 28 px page title, 22 px job title a
 
 - "Show on Today anyway" for a filtered job. It needs an override that matching respects, so it is tracked separately.
 - A command palette and company logos. Logos would be external fetches.
+
+## Look (v0.3)
+
+- **Depth:** a soft accent glow behind the header area, a frosted sticky header, and elevated cards with layered shadows. The selected row gets an accent ring.
+- **Identity:** each company gets a monogram avatar in a stable colour (a hash of its name picks one of 8 hues), with solid fills and white initials. The same avatar appears on Today, in the job header and on Done.
+- **Hierarchy:** the hero pairs the date and counts with four stat tiles: worth a look, strong matches, DFW or remote, and pay listed. Scores are coloured badges (Strong green, Good blue, Fair grey) that carry the band word, not colour alone.
+- **Facts as chips:** pay is a green chip when listed and a dashed "Pay not listed" chip when not. Setup and age are neutral chips. The job's facts are a chip row instead of a grid.
+- **Sections:** sections are tinted cards: green for "Why it's a match", amber for "Watch out", and neutral for the rest.
+- **Type:** headings use Segoe UI Variable Display with tight tracking, and the body uses Segoe UI Variable Text.

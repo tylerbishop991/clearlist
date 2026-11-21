@@ -1,6 +1,6 @@
 {
   "name": "clearlist",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "description": "Finds IT jobs straight from Dallas-Fort Worth employers' own job systems, politely (robots.txt, rate limits), with tests and run metrics.",
@@ -14,7 +14,12 @@
     "source:report": "node scripts/coverage-report.mjs",
     "scan:secrets": "node scripts/scan-secrets.mjs --tree .",
     "match": "node scripts/match-run.mjs",
-    "daily": "node scripts/daily-server.mjs"
+    "daily": "node scripts/daily-server.mjs",
+    "test:visual": "playwright test -c test/visual/playwright.config.mjs",
+    "test:visual:mutants": "node test/visual/mutants.mjs"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "devDependencies": {
+    "@playwright/test": "1.65.1"
+  }
 }

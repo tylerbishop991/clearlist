@@ -8,3 +8,4 @@ data/*
 *.log
 data/logs/
 data/cache/
+.visual/

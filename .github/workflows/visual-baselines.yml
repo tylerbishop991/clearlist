@@ -1,0 +1,53 @@
+# Re-approve the visual gate's screenshots: add the "update-visual-baselines" label to the PR (or
+# Actions -> Visual baselines -> Run workflow on the branch, once this file is on main). It renders
+# every scene in the same pinned container the gate uses and commits the PNGs to
+# test/visual/baselines/linux on that branch, so the change shows as image diffs in the PR for
+# review. The strict checks still have to pass; nothing is approved if they fail.
+# The bot's commit does not start CI by itself: remove the label afterwards, which re-runs CI.
+name: Visual baselines
+
+on:
+  workflow_dispatch: {}
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: visual-baselines-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  baselines:
+    if: github.event_name == 'workflow_dispatch' || (github.event.label.name == 'update-visual-baselines' && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.1-noble # must match the "visual" job in ci.yml
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    env:
+      BRANCH: ${{ github.head_ref || github.ref_name }}
+    steps:
+      - name: Git for the commit
+        run: apt-get update -qq && apt-get install -y -qq git
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BRANCH }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --no-audit --no-fund
+      - name: Render and approve
+        run: npm run test:visual -- --update-snapshots
+      - name: Commit the screenshots to this branch
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add test/visual/baselines/linux
+          if git diff --cached --quiet; then echo "screenshots unchanged"; exit 0; fi
+          git commit -m "test(visual): approve screenshots for ${GITHUB_SHA::7}"
+          git push origin "HEAD:refs/heads/$BRANCH"
