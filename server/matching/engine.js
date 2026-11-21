@@ -7,7 +7,7 @@
 //     skills: { sql: { level: 'intermediate', years: 4, evidence: '...' }, ... },
 //     gaps: ['selenium', ...],                         // never claimed
 //     totalYears: 4, hasDegree: true, hasClearance: false,
-//     eligibleLocations: ['dfw', 'remote_us'], seniorityCeiling: 'senior',
+//     eligibleLocations: ['dfw', 'remote_us'],        // seniority is a reject rule now (reject-rules.js)
 //     dealBreakers: ['24/7 on-call'], maxAgeDays: 45 }
 import { extractRequirements } from './requirements.js';
 import { classifyRole } from '../sourcing/classify.js';

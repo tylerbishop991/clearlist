@@ -6,7 +6,7 @@ import { findSkills } from './skills.js';
 import { decodeEntities } from '../sourcing/normalize.js';
 
 const REQUIRED_HEADING = /\b(requirements?|required|qualifications?|must[- ]haves?|what you('ll| will)? (need|bring|have)|you bring|you have|minimum|basic qualifications|(what|who) we('re| are) looking for|who you are|ideal candidate|skills|certifications|experience|education)\b/i;
-const PREFERRED_HEADING = /\b(preferred|nice[- ]to[- ]haves?|bonus|desired|pluses|a plus|good to have)\b/i;
+const PREFERRED_HEADING = /\b(preferred|nice[- ]to[- ]haves?|bonus|desired|pluses|a plus|good to have|ideally)\b/i;
 // Duties, not asks: bullets under these headings are skipped until the next requirement heading.
 const DUTIES_HEADING = /^about\b|\b(responsibilit(y|ies|es)|accountabilities|essential functions|what you('ll| will)( be)? (do|doing)|won'?t be doing|duties|day[- ]to[- ]day|the role|overview|how we work|we are|who we are|things we care about|benefits|perks|what we offer)\b/i;
 const ASK_START = /^(\d|experience (with|in|using)|knowledge|familiar|proficien|ability|able|strong|solid|deep|excellent|working|hands-on|must|bachelor|associate|master|degree|certified|\w+ (skills|experience) (required|preferred))/i;

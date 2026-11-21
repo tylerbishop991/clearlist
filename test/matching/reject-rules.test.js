@@ -71,7 +71,7 @@ test('years: the highest required years above the limit hides; preferred and com
 
 test('years: injected requirements are honoured', () => {
   const j = job();
-  const injected = [{ text: '10 years', required: true, type: 'years', skills: [], years: 10 }];
+  const injected = [{ text: '10+ years of experience in IT', required: true, type: 'years', skills: [], years: 10 }];
   assert.deepEqual(rejectReasons(j, injected, DEFAULT_REJECT_RULES).map((r) => r.id), ['yearsAbove']);
 });
 
@@ -100,6 +100,40 @@ test('every rule can be switched off, and matchJob reports which rules hid a job
   assert.ok(m.reasons.includes('Seniority: title says "Senior"'));
   const allOff = Object.fromEntries(REJECT_RULES.map((r) => [r.id, { ...DEFAULT_REJECT_RULES[r.id], enabled: false }]));
   assert.deepEqual(matchJob(bad, profile, { now: NOW, rejectRules: allOff }).rejectedBy, []);
+});
+
+test('review cases: words after a dash, comma or bracket in a title are not the role', () => {
+  for (const t of [
+    'IT Staff Augmentation Analyst', 'Staff Accountant Systems Analyst',
+    'IT Support Specialist - Senior Living Community', 'SRE - Senior Care Platform', 'Application Support - Sr Living',
+    'QA Analyst - Principal Financial Group', 'Service Desk Analyst, Lead the Way Program',
+    'Desktop Support Technician - Silicon Valley', 'Help Desk Technician (Embedded IT Team)', 'IT Support (EDA tools)', 'Firmware QA Test Technician',
+    'Support Engineer - French Polynesia', 'QA Tester - Spanish Fork, UT', 'IT Support - Japanese Bank',
+  ]) assert.deepEqual(ids(job({ title: t })), [], t);
+  assert.deepEqual(fired(job({ title: 'Staff Software Engineer in Test' })), [{ id: 'seniority', reason: 'Seniority: title says "Staff"' }]);
+  assert.deepEqual(ids(job({ title: 'Technical Support Specialist - German Fluency' })), ['secondLanguage']);
+});
+
+test('review cases: optional or welcoming language asks, mainframe exits and non-experience years are kept', () => {
+  for (const extra of [
+    ['- Fluent in English; Spanish is a strong plus'], ['- Bilingual candidates encouraged to apply'],
+    ['- Spanish speakers welcome'], ['- Bilingual (Spanish) highly valued'],
+    ['Ideally you also have:', '- COBOL or mainframe exposure'], ['- Support our migration off the mainframe to AWS'],
+    ['- For over 10 years, Acme has delivered great software and experience'], ['- 401k match after 7 years of service'],
+    ['Ideally you have:', '- 8+ years experience in QA'], ['- 7 years of total IT experience OR 3 years experience with a degree'],
+  ]) assert.deepEqual(ids(job({ extra })), [], extra.join(' / '));
+  assert.deepEqual(ids(job({ extra: ['- 8+ years in QA automation'] })), ['yearsAbove']);
+});
+
+test('defaults cannot be changed through resolved settings, and partial rules keep the rest on', () => {
+  const r = resolveRejectRules({});
+  r.seniority.levels.push('x');
+  assert.deepEqual(DEFAULT_REJECT_RULES.seniority.levels, ['senior', 'lead', 'staff', 'principal']);
+  assert.ok(Object.isFrozen(DEFAULT_REJECT_RULES.seniority.levels));
+  assert.deepEqual(ids(job({ title: 'Senior QA Engineer' }), { mainframe: { enabled: true } }), ['seniority']);
+  assert.match(rejectRuleProblems({ seniority: { levels: ['toString'] } }).join(), /levels must be/);
+  assert.match(rejectRuleProblems({ seniority: { hasOwnProperty: 1 } }).join(), /not a setting/);
+  assert.match(rejectRuleProblems(null).join(), /must be an object/);
 });
 
 test('settings: defaults, per-rule merge and named problems', () => {
