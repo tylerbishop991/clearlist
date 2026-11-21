@@ -333,6 +333,46 @@ section.job .meta { padding:0 26px 20px; }
 .settings-side { display:grid; gap:16px; }
 .howto p { margin:8px 18px 16px; font-size:14px; color:var(--ink-2); line-height:1.55; }
 .settings-side .savebar { margin:0; }
+/* ---- Motion (docs/DESIGN.md "Motion"): timings measured on Linear, Raycast, Superhuman and
+   Levels.fyi. Hover 120-200 ms; movement 160-320 ms on a strong ease-out; entrances under 560 ms;
+   the progress bar and count tick take 450-500 ms. Everything is off under prefers-reduced-motion. ---- */
+:root { --ease-out:cubic-bezier(0.23, 1, 0.32, 1); --ease:cubic-bezier(0.25, 0.46, 0.45, 0.94); interpolate-size:allow-keywords; }
+.b { transition:transform .16s var(--ease-out), background-color .16s var(--ease), border-color .16s var(--ease), box-shadow .2s var(--ease), color .16s var(--ease), filter .16s var(--ease); }
+.b:active { transform:scale(.96); transition-duration:.08s; }
+.b.primary:hover { filter:brightness(1.07) saturate(1.06); }
+.row { transition:transform .18s var(--ease-out), border-color .16s var(--ease), box-shadow .2s var(--ease), background-color .16s var(--ease); }
+.row:active { transform:scale(.98); }
+@media (hover:hover) {
+  .b:not(:disabled):not([aria-disabled="true"]):hover { transform:translateY(-1px); box-shadow:var(--shadow-md); }
+  .b:not(:disabled):not([aria-disabled="true"]):hover:active { transform:scale(.96); transition-duration:.08s; }
+  .row:hover { transform:translateY(-2px); }
+  .row:hover:active { transform:scale(.98); transition-duration:.08s; }
+  .ditem, .rbar { transition:transform .18s var(--ease-out), box-shadow .2s var(--ease), background-color .16s var(--ease); }
+  .ditem:hover { transform:translateY(-2px); box-shadow:var(--shadow-md); }
+}
+.side nav a, .tag, .chip, .switch, .switch::after, .tog span { transition:background-color .16s var(--ease), color .16s var(--ease), border-color .16s var(--ease), transform .18s var(--ease-out); }
+.queue { scroll-behavior:smooth; }
+svg.bar .fil { transform-box:fill-box; transform-origin:left center; }
+details.group > summary { transition:background-color .16s var(--ease); border-radius:14px; }
+details.group > summary:hover { background:var(--chip); }
+@keyframes rise { from { opacity:0; transform:translateY(10px); } }
+@keyframes pop { from { opacity:0; transform:scale(.96); } }
+@keyframes toastIn { from { opacity:0; transform:translate(-50%, 14px); } to { opacity:1; transform:translate(-50%, 0); } }
+@keyframes draw { from { stroke-dasharray:0 100; } }
+@media (prefers-reduced-motion: no-preference) {
+  .todayhead, .page-h, .runcard { animation:rise .32s var(--ease-out) both; }
+  .queue .row { animation:rise .3s var(--ease-out) both; }
+  .queue .row:nth-child(2) { animation-delay:30ms; } .queue .row:nth-child(3) { animation-delay:60ms; } .queue .row:nth-child(4) { animation-delay:90ms; }
+  .queue .row:nth-child(5) { animation-delay:120ms; } .queue .row:nth-child(n+6) { animation-delay:150ms; }
+  .focus, .board .lane, .reasons, .groups, .settings-grid > * { animation:rise .34s var(--ease-out) 80ms both; }
+  .board .lane:nth-child(2), .settings-grid > :nth-child(2) { animation-delay:130ms; } .board .lane:nth-child(3) { animation-delay:180ms; }
+  section.job .dial .ring .val { animation:draw .4s var(--ease-out) both; }
+  .pop:not([hidden]) { animation:pop .14s var(--ease-out); transform-origin:top left; }
+  dialog.keys[open] { animation:pop .16s var(--ease-out); }
+  .toast:not([hidden]) { animation:toastIn .22s var(--ease-out); }
+  .caught { animation:pop .3s var(--ease-out) both; }
+  details.group[open] > .hrow, details.group[open] > .more { animation:rise .24s var(--ease-out) both; }
+}
 @media (max-width:959px) {
   .shell { grid-template-columns:1fr; }
   .side { height:auto; flex-direction:row; flex-wrap:wrap; align-items:center; gap:4px 12px; padding:8px 16px 4px; border-right:0; border-bottom:1px solid var(--line); background:color-mix(in oklab, var(--surface) 88%, transparent); }
@@ -365,7 +405,7 @@ section.job .meta { padding:0 26px 20px; }
   .ev summary, .ev .line { flex-wrap:wrap; row-gap:0; } .ev summary span, .ev .line span { flex-basis:100%; padding-left:24px; }
 }
 @media (max-width:389px) { .side nav a { padding:6px 7px; font-size:13px; } .side nav .pill { padding:0 5px; } }
-@media (prefers-reduced-motion: reduce) { * { transition-duration:.01ms !important; animation-duration:.01ms !important; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration:.01ms !important; animation-duration:.01ms !important; animation-delay:0s !important; } .queue { scroll-behavior:auto; } }
 `;
 
 const SVG = {
@@ -439,8 +479,8 @@ function layout({ title, active, status, nav, now, body, nonce, script = '' }) {
   const last = status.lastMatchAt || status.lastRunAt;
   const fresh = last ? `<div class="fresh${status.problems.length ? ' stale' : ''}" title="${esc(status.update?.current || '')}"><i></i><span>Updated ${esc(when(last, now))}</span></div>` : '<div class="fresh stale"><i></i><span>No run yet</span></div>';
   const run = nav && nav.total != null ? `<div class="runcard"><span class="label">Today's run</span><dl>
-<div><dt>Checked</dt><dd class="num">${nav.total}</dd></div><div><dt>Worth a look</dt><dd class="num">${nav.today}</dd></div>
-<div><dt>Filtered out</dt><dd class="num">${nav.hidden}</dd></div><div><dt>Decided</dt><dd class="num">${nav.decided}</dd></div></dl></div>` : '';
+<div><dt>Checked</dt><dd class="num" data-count="total">${nav.total}</dd></div><div><dt>Worth a look</dt><dd class="num" data-count="today">${nav.today}</dd></div>
+<div><dt>Filtered out</dt><dd class="num" data-count="hidden">${nav.hidden}</dd></div><div><dt>Decided</dt><dd class="num" data-count="decided">${nav.decided}</dd></div></dl></div>` : '';
   const keyline = active === '/' ? '<p class="keyline"><kbd>j</kbd>/<kbd>k</kbd> move · <kbd>a</kbd> applied · <kbd>s</kbd> save · <kbd>n</kbd> not for me · <kbd>u</kbd> undo · <kbd>?</kbd> all keys</p>' : '';
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)} · Clearlist</title><style nonce="${nonce}">${CSS}</style></head><body>
@@ -625,10 +665,28 @@ const today = new Date().toDateString();
 function readLast() { try { const v = JSON.parse(sessionStorage.getItem('clearlist.last')); return v && v.day === today ? v : null; } catch { return null; } }
 function writeLast(v) { try { if (v) sessionStorage.setItem('clearlist.last', JSON.stringify({ ...v, day: today })); else sessionStorage.removeItem('clearlist.last'); } catch {} }
 // opts: { last (undefined = leave as is, null = forget), place, toast }. Nothing is remembered unless the POST succeeded.
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const EASE = 'cubic-bezier(0.23, 1, 0.32, 1)';
+// Numbers tick from what this tab last showed to the new value (450 ms).
+(function tick() {
+  let seen = {}; try { seen = JSON.parse(sessionStorage.getItem('clearlist.counts')) || {}; } catch {}
+  const now = {};
+  document.querySelectorAll('[data-count]').forEach((el) => {
+    const to = Number(el.textContent); const k = el.dataset.count; now[k] = to;
+    const from = seen[k];
+    if (calm.matches || typeof from !== 'number' || from === to) return;
+    const t0 = performance.now();
+    const step = (t) => { const f = Math.min(1, (t - t0) / 450); el.textContent = String(Math.round(from + (to - from) * (1 - (1 - f) ** 3))); if (f < 1) requestAnimationFrame(step); };
+    el.textContent = String(from); requestAnimationFrame(step);
+  });
+  try { sessionStorage.setItem('clearlist.counts', JSON.stringify(now)); } catch {}
+})();
+// opts.wait: a leaving animation to finish before the reload; opts.undoAnim: put the card back on failure.
 async function send(body, opts = {}) {
   if (busy) return; busy = true;
   try { await post('/api/action', body); }
-  catch (e) { busy = false; toast('Could not save: ' + e.message); return; }
+  catch (e) { busy = false; if (opts.undoAnim) opts.undoAnim(); toast('Could not save: ' + e.message); return; }
+  if (opts.wait) { try { await opts.wait; } catch {} }
   if (opts.last !== undefined) writeLast(opts.last);
   if (opts.place) store.set('clearlist.place', opts.place);
   if (opts.toast) store.set('clearlist.toast', opts.toast);
@@ -684,10 +742,16 @@ let sel = 0;
 // One job at a time: the strip marks it, the focus card shows it.
 function select(i, { focus = true, toCard = false } = {}) {
   if (!rows.length) return;
+  const was = sel;
   sel = Math.max(0, Math.min(rows.length - 1, i));
   rows.forEach((r, j) => r.setAttribute('aria-selected', String(j === sel)));
   jobs.forEach((s, j) => { s.hidden = j !== sel; });
   ends();
+  if (sel !== was && !calm.matches) {
+    const dir = sel > was ? 1 : -1;
+    jobs[sel].animate([{ opacity: 0, transform: 'translateX(' + (dir * 28) + 'px)' }, { opacity: 1, transform: 'none' }], { duration: 240, easing: EASE });
+    rows[sel].animate([{ transform: 'scale(.96)' }, { transform: 'scale(1.02)', offset: 0.6 }, { transform: 'scale(1)' }], { duration: 220, easing: EASE });
+  }
   rows[sel].scrollIntoView({ block: 'nearest', inline: 'nearest' });
   if (focus) rows[sel].focus({ preventScroll: true });
   // On a phone the card sits under the strip: bring its top into view, below the top bar.
@@ -704,7 +768,14 @@ function decide(action, reason, note, s = job()) {
   // What Undo puts back: unsaving is undone by saving again; anything else by restoring the saved state (or none).
   const place = { sel: jobs.indexOf(s), y: scrollY };
   const last = { key, place, prev: action === 'cleared' ? 'saved' : action === 'saved' ? null : wasSaved ? 'saved' : null };
-  send({ key, action, reason: reason || null, note: note || null }, { last, place, toast: { msg: msg + ' · ' + title, undo: last } });
+  // The card leaves the way the decision points: Applied to the right, Not for me to the left, Save up.
+  const out = { applied: [36, 0], not_for_me: [-36, 0], saved: [0, -18], cleared: [0, 18] }[action] || [0, 0];
+  let anim = null;
+  if (!calm.matches) {
+    anim = s.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translate(' + out[0] + 'px,' + out[1] + 'px) scale(.98)' }], { duration: 220, easing: 'cubic-bezier(0.4, 0, 1, 1)', fill: 'forwards' });
+    store.set('clearlist.enter', out[0] ? 1 : 0);
+  }
+  send({ key, action, reason: reason || null, note: note || null }, { last, place, wait: anim && anim.finished, undoAnim: () => { if (anim) anim.cancel(); try { sessionStorage.removeItem('clearlist.enter'); } catch {} }, toast: { msg: msg + ' · ' + title, undo: last } });
 }
 function askWhy(s) { if (s) openPop(s.querySelector('[data-act="not_for_me"]'), (r, n) => decide('not_for_me', r, n, s)); }
 if (list) list.addEventListener('click', (e) => { const r = e.target.closest('.row'); if (r) select(Number(r.dataset.i), { toCard: true }); });
@@ -734,7 +805,15 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === 'o' && onPage) { const a = job().querySelector('.dh h2 a'); if (a.getAttribute('href') !== '#') window.open(a.href, '_blank', 'noopener'); }
 });
 const place = store.get('clearlist.place');
-if (place && rows.length) { select(Math.min(place.sel, rows.length - 1), { focus: false }); scrollTo(0, place.y); }`;
+if (place && rows.length) { select(Math.min(place.sel, rows.length - 1), { focus: false }); scrollTo(0, place.y); }
+// After a decision the next job arrives from the right; the progress bar grows from where it was.
+const enter = store.get('clearlist.enter');
+if (enter && jobs[sel] && !calm.matches) jobs[sel].animate([{ opacity: 0, transform: 'translateX(32px)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: EASE });
+const fil = document.querySelector('.progress svg.bar .fil');
+let prog = null; try { prog = JSON.parse(sessionStorage.getItem('clearlist.prog')); } catch {}
+const pw = fil ? Number(fil.getAttribute('width')) : 0;
+if (fil && !calm.matches) fil.animate([{ transform: 'scaleX(' + (prog && pw ? Math.min(1, prog / pw) : 0) + ')' }, { transform: 'scaleX(1)' }], { duration: 500, easing: EASE });
+try { sessionStorage.setItem('clearlist.prog', JSON.stringify(pw)); } catch {}`;
 
 const FILTERED_JS = `function openTarget() { const d = location.hash && document.getElementById(location.hash.slice(1)); if (d && d.tagName === 'DETAILS') { d.open = true; d.querySelector('summary').focus({ preventScroll: true }); } }
 addEventListener('hashchange', openTarget); openTarget();`;

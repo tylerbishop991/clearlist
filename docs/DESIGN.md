@@ -105,3 +105,28 @@ This supersedes the earlier "Today: list + detail" layout. The look tokens above
 - **Done:** a board with three lanes (Applied, Not for me, Saved), each with a count and its cards.
 - **Filtered out:** a "Why jobs were hidden" overview of groups with proportional bars, which link to the groups beside it.
 - **Settings:** the filters card on the left. The show line, how-it-works and save sit on the right.
+
+## Motion (v0.5)
+
+The timings were measured in a browser on Linear, Raycast, Superhuman and Levels.fyi:
+- hovers take 100–200 ms;
+- movement takes 160–300 ms on a strong ease-out (`cubic-bezier(0.23, 1, 0.32, 1)`);
+- entrances fade and slide up;
+- progress animates.
+
+What Clearlist does:
+- **Buttons:** they lift 1 px on hover with a shadow (160 ms) and press to 96% on click. The primary button brightens.
+- **Strip chips:** they lift on hover and press on click. The chosen chip pops (220 ms) and the strip glides to it.
+- **Next and previous:** the new job card slides in from the direction of travel (240 ms).
+- **Decisions:** the card leaves the way the decision points while the save is in flight (220 ms): Applied to the right, Not for me to the left, Save upward. After Applied or Not for me, the next job arrives from the right once the page reloads. If the save fails, the card comes back and nothing is remembered.
+- **Entrances:** the header, the cards in the strip (staggered 30 ms) and the card fade and rise on load. On Done, Filtered out and Settings the lanes, panels and columns do the same. The score ring draws in (400 ms).
+- **Progress and counts:** the progress bar grows from the last value this tab saw, and the sidebar numbers tick to their new values (450–500 ms).
+- **Overlays:** the toast slides up. The popover and the keys dialog scale in. Opened groups' rows fade up.
+- **Reduced motion:** with "reduce motion" set, none of this runs. CSS durations collapse, and the script checks the setting before every animation.
+
+The motion check in the visual gate fails if:
+- moving between jobs doesn't animate the card and the chip;
+- any movement takes more than 400 ms or an entrance more than 560 ms;
+- anything is still moving after 1 s;
+- a hover response is slower than 200 ms;
+- anything animates under reduced motion.

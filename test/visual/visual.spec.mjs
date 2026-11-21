@@ -65,3 +65,113 @@ for (const scene of SCENES) {
     expect.soft(problems, `${problems.length} visual problem(s) on ${scene.name} (${info.project.name}):\n  ${problems.join('\n  ')}`).toEqual([]);
   });
 }
+
+// Motion gate (desktop-light only): with motion allowed, moving between jobs must animate, every
+// animation must be short (<= 400 ms) and settle; hovers must respond in
+// <= 200 ms; with reduced motion nothing may animate.
+test('motion: runs, stays short, settles, and respects reduced motion', async ({ browser }, info) => {
+  test.skip(info.project.name !== 'desktop-light', 'one project is enough');
+  const base = info.project.use.baseURL;
+  const running = (page) => page.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running').map((a) => ({ name: a.animationName || a.constructor.name, d: a.effect.getTiming().duration, delay: a.effect.getTiming().delay || 0 })));
+  const problems = [];
+
+  const live = await browser.newContext({ baseURL: base, viewport: { width: 1440, height: 900 }, reducedMotion: 'no-preference', timezoneId: 'America/Chicago', locale: 'en-US' });
+  const page = await live.newPage();
+  await page.goto('/');
+  const entrance = await running(page);
+  if (!entrance.length) problems.push('no entrance animation on load');
+  for (const a of entrance) if (a.d + a.delay > 560) problems.push(`entrance too long: ${a.name} ${a.d}ms + ${a.delay}ms`);
+  await page.waitForTimeout(1000);
+  const settled = await running(page);
+  if (settled.length) problems.push(`animations still running 1s after load: ${settled.map((a) => a.name).join(', ')}`);
+  await page.keyboard.press('j');
+  const move = await running(page);
+  // The card itself must slide in, and the chosen chip must respond (not just the ring redrawing).
+  const own = await page.evaluate(() => ({ card: document.querySelector('section.job:not([hidden])').getAnimations({ subtree: false }).length, chip: document.querySelector('.row[aria-selected="true"]').getAnimations({ subtree: false }).length }));
+  if (!own.card) problems.push('moving to the next job does not animate the card');
+  if (!own.chip) problems.push('moving to the next job does not animate the chosen chip');
+  for (const a of move) if (a.d > 400) problems.push(`next-job animation too long: ${a.d}ms`);
+  await page.waitForTimeout(450);
+  if ((await running(page)).length) problems.push('next-job animation does not settle within 450 ms');
+  const hover = await page.evaluate(() => { const b = document.querySelector('section.job:not([hidden]) [data-act="saved"]'); return parseFloat(getComputedStyle(b).transitionDuration) * 1000; });
+  if (!(hover > 0 && hover <= 200)) problems.push(`button hover transition ${hover}ms (want 1-200)`);
+  await live.close();
+
+  const still = await browser.newContext({ baseURL: base, viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+  const calm = await still.newPage();
+  await calm.goto('/');
+  await calm.keyboard.press('j');
+  const moving = (await running(calm)).filter((a) => a.d > 20);
+  if (moving.length) problems.push(`reduced motion still animates: ${moving.map((a) => `${a.name} ${a.d}ms`).join(', ')}`);
+  await still.close();
+
+  expect(problems, problems.join('\n')).toEqual([]);
+});
+
+// Motion gate, part 2 (desktop-light): the interactions themselves. Hover lifts and press shrinks a
+// button; a decision flies the card out and, when saving fails (the fixture refuses POSTs), brings
+// it back and forgets the slide-in; counts tick; the other pages animate in and settle; and under
+// reduced motion a decision does not animate at all.
+test('motion: press, decisions, failure recovery, counts, other pages', async ({ browser }, info) => {
+  test.skip(info.project.name !== 'desktop-light', 'one project is enough');
+  const base = info.project.use.baseURL;
+  const problems = [];
+  const ctx = await browser.newContext({ baseURL: base, viewport: { width: 1440, height: 900 }, reducedMotion: 'no-preference', timezoneId: 'America/Chicago', locale: 'en-US' });
+  const page = await ctx.newPage();
+  await page.goto('/');
+  await page.waitForTimeout(900);
+  const matrix = (sel) => page.evaluate((s) => { const m = new DOMMatrixReadOnly(getComputedStyle(document.querySelector(s)).transform); return { a: m.a, f: m.f }; }, sel);
+  const save = 'section.job:not([hidden]) [data-act="saved"]';
+  await page.hover(save);
+  await page.waitForTimeout(250);
+  const hovered = await matrix(save);
+  if (!(hovered.f < -0.5)) problems.push(`hover does not lift the button (translateY ${hovered.f})`);
+  await page.mouse.down();
+  await page.waitForTimeout(150);
+  const pressed = await matrix(save);
+  if (!(pressed.a < 0.99)) problems.push(`press does not shrink the button (scale ${pressed.a})`);
+  await page.mouse.up();
+  await page.mouse.move(0, 0);
+  await page.waitForTimeout(250);
+
+  // A decision: the card flies out; the fixture refuses the save, so it must come back.
+  // Start from a clean toast so a stale message cannot satisfy the failure check.
+  await page.evaluate(() => { document.getElementById('toast-msg').textContent = ''; document.getElementById('toast').hidden = true; });
+  await page.click('section.job:not([hidden]) [data-act="applied"]');
+  const flying = await page.evaluate(() => document.querySelector('section.job:not([hidden])').getAnimations({ subtree: false }).length);
+  if (!flying) problems.push('a decision does not animate the card out');
+  await page.waitForTimeout(700);
+  const after = await page.evaluate(() => { const s = document.querySelector('section.job:not([hidden])'); return { opacity: getComputedStyle(s).opacity, anims: s.getAnimations({ subtree: false }).length, toast: document.getElementById('toast-msg').textContent, enter: sessionStorage.getItem('clearlist.enter') }; });
+  if (after.opacity !== '1' || after.anims) problems.push(`after a failed save the card is not restored (opacity ${after.opacity}, ${after.anims} animations)`);
+  if (!/Could not save/.test(after.toast)) problems.push(`a failed save is not reported (toast "${after.toast}")`);
+  if (after.enter !== null) problems.push('a failed save leaves the slide-in flag behind');
+
+  // Counts tick up from what the tab last saw.
+  await page.evaluate(() => sessionStorage.setItem('clearlist.counts', JSON.stringify({ total: 0, today: 0, hidden: 0, decided: 0 })));
+  await page.reload();
+  const early = Number(await page.textContent('[data-count="total"]'));
+  await page.waitForTimeout(700);
+  const final = Number(await page.textContent('[data-count="total"]'));
+  if (!(final > 0 && early < final)) problems.push(`counts do not tick (${early} -> ${final})`);
+
+  // The other pages animate in and settle.
+  for (const [path, own] of [['/done', '.board .lane'], ['/filtered', '.reasons'], ['/settings', '.settings-grid > *']]) {
+    await page.goto(path);
+    const anims = await page.evaluate(() => document.getAnimations().map((a) => a.effect.getTiming()));
+    // The page's own content must animate in, not just the shared header and run card.
+    if (!(await page.evaluate((sel) => [...document.querySelectorAll(sel)].some((e) => e.getAnimations({ subtree: false }).length), own))) problems.push(`${path}: ${own} has no entrance animation`);
+    for (const t of anims) if (t.duration + (t.delay || 0) > 560) problems.push(`${path}: entrance too long (${t.duration}+${t.delay}ms)`);
+    await page.waitForTimeout(800);
+    if (await page.evaluate(() => document.getAnimations().some((a) => a.playState === 'running'))) problems.push(`${path}: animations still running after 800 ms`);
+  }
+  await ctx.close();
+
+  const still = await browser.newContext({ baseURL: base, viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+  const calm = await still.newPage();
+  await calm.goto('/');
+  await calm.click('section.job:not([hidden]) [data-act="applied"]');
+  const calmAnims = await calm.evaluate(() => document.querySelector('section.job:not([hidden])').getAnimations({ subtree: false }).filter((a) => a.effect.getTiming().duration > 20).length);
+  if (calmAnims) problems.push('reduced motion: a decision still animates the card');
+  await still.close();
+  expect(problems, problems.join('\n')).toEqual([]);
+});
