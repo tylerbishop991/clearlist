@@ -107,6 +107,8 @@ const BASELINE = `
 /** Add new versions at the end. Additive only: see server/db/migrations.js. */
 // Both tables key on dedupe_key, not job id: a repost gets a new id but the same key, so a
 // "Not for me" (or an earlier result) follows the job instead of resurfacing.
+// job_id references sourced_jobs with foreign keys on: nothing deletes jobs today, but any future
+// pruning of sourced_jobs must clear these rows (or null job_id) first.
 const DECISIONS = `
   -- One row per job per local run date; a same-day re-run replaces that day. Kept 90 days.
   CREATE TABLE IF NOT EXISTS match_results (
@@ -329,13 +331,19 @@ export function openStore(file) {
     return db.prepare('SELECT MAX(run_date) d FROM match_results').get().d ?? null;
   }
 
-  /** A run's results joined to the job, best first for shown jobs. JSON columns are parsed. */
+  /**
+   * A run's results joined to the job, shown first, best score first. JSON columns are parsed.
+   * The job details come from the job's current open copy when there is one (a repost after the
+   * run has a new url), else from the copy the run matched.
+   */
   function matchResults(runDate = latestRunDate()) {
     if (!runDate) return [];
     return db.prepare(`
-      SELECT m.*, j.title, j.company, j.location, j.loc_class, j.url, j.posted_at, j.first_seen_at, j.description, j.is_remote
-      FROM match_results m JOIN sourced_jobs j ON j.id = m.job_id
-      WHERE m.run_date = ? ORDER BY m.status DESC, m.score DESC, j.posted_at DESC
+      SELECT m.*, j.title, j.company, j.location, j.loc_class, j.url, j.posted_at, j.first_seen_at, j.description, j.is_remote, j.closed_at
+      FROM match_results m
+      JOIN sourced_jobs j ON j.id = COALESCE(
+        (SELECT MIN(o.id) FROM sourced_jobs o WHERE o.dedupe_key = m.dedupe_key AND o.closed_at IS NULL), m.job_id)
+      WHERE m.run_date = ? ORDER BY CASE m.status WHEN 'shown' THEN 0 ELSE 1 END, m.score DESC, j.posted_at DESC
     `).all(runDate).map((r) => ({
       ...r,
       reasons: JSON.parse(r.reasons), rejected_by: JSON.parse(r.rejected_by),

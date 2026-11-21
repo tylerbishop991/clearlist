@@ -132,5 +132,42 @@ test('settings: showAt and profilePath validated; saveSettings never writes a ba
 });
 
 test('localDate is the local calendar date', () => {
-  assert.match(localDate(NOW), /^\d{4}-\d{2}-\d{2}$/);
+  const tz = process.env.TZ;
+  process.env.TZ = 'America/Chicago';
+  try {
+    assert.equal(localDate('2026-11-21T05:30:00Z'), '2026-11-20'); // 11:30 PM in Dallas
+    assert.equal(localDate('2026-11-21T06:30:00Z'), '2026-11-21');
+  } finally {
+    if (tz === undefined) delete process.env.TZ; else process.env.TZ = tz;
+  }
+});
+
+test('review cases: saveSettings validates the file without env overrides and merges per rule', () => {
+  const dir = tmp();
+  const file = path.join(dir, 'settings.json');
+  fs.writeFileSync(file, JSON.stringify({ rejectRules: { seniority: { enabled: false } } }));
+  const env = { CLEARLIST_PROFILE: 'C:/p.json', CLEARLIST_BACKUP_COPY: 'D:/b' };
+  assert.throws(() => saveSettings({ profilePath: '', backup: { copyTo: '' } }, { dir, env }), /profilePath|copyTo/);
+  const saved = saveSettings({ rejectRules: { seniority: { levels: ['lead'] } } }, { dir, env: {} });
+  assert.deepEqual(saved.rejectRules.seniority, { enabled: false, levels: ['lead'] });
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).rejectRules.seniority, { enabled: false, levels: ['lead'] });
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('review cases: empty action lists, unknown job ids, duplicate keys and a closed copy after the run', () => {
+  const { store, emp } = seeded();
+  assert.equal(store.latestActions([]).size, 0);
+  const key = allJobs(store)[0].dedupe_key;
+  assert.throws(() => store.recordAction({ dedupeKey: key, jobId: 99999, action: 'saved' }), /FOREIGN KEY/);
+  const jobs = allJobs(store);
+  const run = runMatching([...jobs, jobs[0]], PROFILE, { now: NOW });
+  assert.equal(run.rows.length, jobs.length);
+  store.saveMatchRun('2026-11-21', run.rows);
+  // The matched copy of job 1 closes and comes back under a new id: the page shows the open copy.
+  store.syncBoardJobs(emp, 'greenhouse', 'acme', [job('2', { title: 'Senior Application Support Analyst' }), job('3', { title: 'QA Analyst', location: 'Seattle, WA' })], '2026-11-22T00:00:00.000Z');
+  store.syncBoardJobs(emp, 'greenhouse', 'lever', [], '2026-11-22T00:00:00.000Z');
+  store.syncBoardJobs(emp, 'lever', 'acme', [makeJob({ ats: 'lever', boardKey: 'acme', externalId: 'x', company: 'Acme', title: 'Application Support Analyst', location: 'Dallas, TX', url: 'https://new/1', postedAt: '2026-11-22T00:00:00.000Z' })], '2026-11-22T00:00:00.000Z');
+  const row = store.matchResults('2026-11-21').find((r) => r.title === 'Application Support Analyst');
+  assert.equal(row.url, 'https://new/1');
+  store.close();
 });

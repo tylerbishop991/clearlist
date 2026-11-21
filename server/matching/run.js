@@ -20,7 +20,8 @@ const GROUPS = [
 export function reasonGroup(result) {
   if (result.status === 'shown') return null;
   const first = result.reasons[0] || '';
-  // Location and title are checked first by the engine; a reject rule only leads when they pass.
+  // Location and title lead. After them a reject rule outranks role family, age, agency and
+  // deal-breakers on purpose: the rule is the reason the person can act on (switch it off).
   for (const [id, label, re] of GROUPS.slice(0, 2)) if (re.test(first)) return { id, label };
   if (result.rejectedBy?.length) return { id: `rule:${result.rejectedBy[0]}`, label: RULE_LABEL[result.rejectedBy[0]] };
   for (const [id, label, re] of GROUPS) if (re.test(first)) return { id, label };
@@ -40,7 +41,10 @@ export function localDate(iso = new Date().toISOString()) {
 export function runMatching(jobs, profile, { now = new Date().toISOString(), rejectRules, showAt = SHOW_AT } = {}) {
   const rows = [];
   const byGroup = {};
+  const seen = new Set();
   for (const job of jobs) {
+    if (seen.has(job.dedupe_key)) continue; // one row per job: the stored run is keyed on it
+    seen.add(job.dedupe_key);
     const m = matchJob(job, profile, { now, rejectRules, showAt });
     const group = reasonGroup(m);
     if (group) byGroup[group.id] = (byGroup[group.id] || 0) + 1;

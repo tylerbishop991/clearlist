@@ -65,10 +65,20 @@ export function loadSettings({ dir = dataDir(), env = process.env } = {}) {
 export function saveSettings(patch, { dir = dataDir(), env = process.env } = {}) {
   const file = path.join(dir, 'settings.json');
   const raw = readRaw(file);
+  const isObj = (o) => o && typeof o === 'object' && !Array.isArray(o);
   const next = { ...raw };
   for (const [k, v] of Object.entries(patch)) {
-    next[k] = v && typeof v === 'object' && !Array.isArray(v) && raw[k] && typeof raw[k] === 'object' ? { ...raw[k], ...v } : v;
+    if (k === 'rejectRules' && isObj(v) && isObj(raw.rejectRules)) {
+      // Per rule: a patch for one setting of a rule keeps that rule's other stored settings.
+      next.rejectRules = { ...raw.rejectRules };
+      for (const [id, cfg] of Object.entries(v)) next.rejectRules[id] = isObj(cfg) && isObj(raw.rejectRules[id]) ? { ...raw.rejectRules[id], ...cfg } : cfg;
+    } else {
+      next[k] = isObj(v) && isObj(raw[k]) ? { ...raw[k], ...v } : v;
+    }
   }
+  // The file must be valid on its own, without environment overrides, or a later run without
+  // them would fail to load it.
+  settingsFrom(next, {}, file);
   const resolved = settingsFrom(next, env, file);
   fs.mkdirSync(dir, { recursive: true });
   const tmp = `${file}.tmp`;

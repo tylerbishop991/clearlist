@@ -20,22 +20,27 @@ try {
   profile = loadProfile(values.profile ? { profilePath: values.profile } : settings);
 } catch (err) {
   console.error(`match-run: ${err.message}`);
-  process.exit(/no profile/.test(err.message) ? 2 : 1);
+  process.exit(/no profile|profile not found/.test(err.message) ? 2 : 1);
 }
 
-const store = openStore(values.db);
+let store;
 try {
+  store = openStore(values.db);
   const now = new Date().toISOString();
   const jobs = store.openJobs({ locClasses: ALL_LOCATIONS, maxAgeDays: 90 });
   const run = runMatching(jobs, profile, { now, rejectRules: settings.rejectRules, showAt: settings.matching.showAt });
   const saved = store.saveMatchRun(run.runDate, run.rows, { at: now });
-  const summary = { runDate: run.runDate, at: now, jobs: jobs.length, ...run.counts, pruned: saved.pruned };
-  fs.mkdirSync(dataPath('logs'), { recursive: true });
-  fs.writeFileSync(dataPath('logs', `match-run-${run.runDate}.json`), JSON.stringify(summary, null, 2));
   console.log(`match-run ${run.runDate}: ${jobs.length} jobs, ${run.counts.shown} shown, ${run.counts.hidden} hidden`);
+  try {
+    const summary = { runDate: run.runDate, at: now, jobs: jobs.length, ...run.counts, pruned: saved.pruned };
+    fs.mkdirSync(dataPath('logs'), { recursive: true });
+    fs.writeFileSync(dataPath('logs', `match-run-${run.runDate}.json`), JSON.stringify(summary, null, 2));
+  } catch (err) {
+    console.warn(`match-run: results saved, but the log could not be written: ${err.message}`);
+  }
 } catch (err) {
   console.error(`match-run FAILED: ${err.message}`);
   process.exitCode = 1;
 } finally {
-  store.close();
+  store?.close();
 }
