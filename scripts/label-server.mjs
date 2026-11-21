@@ -11,6 +11,8 @@ import { parseArgs } from 'node:util';
 import { openStore } from '../server/sourcing/store.js';
 import { matchJob } from '../server/matching/engine.js';
 import { pickSample, LABELS } from '../server/matching/eval.js';
+import { summarize } from '../server/matching/summary.js';
+import { classifyRole } from '../server/sourcing/classify.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const { values } = parseArgs({
@@ -36,7 +38,9 @@ const readJson = (file, fallback) => (fs.existsSync(file) ? JSON.parse(fs.readFi
 
 // Candidates: jobs you could take (location and age), whatever the engine thinks of them.
 const store = openStore(values.db);
-const jobs = store.openJobs({ locClasses: profile.eligibleLocations, maxAgeDays: profile.maxAgeDays ?? 45 });
+// Titles today's classifier rejects (stored before a rule change) would only be easy "no"s.
+const jobs = store.openJobs({ locClasses: profile.eligibleLocations, maxAgeDays: profile.maxAgeDays ?? 45 })
+  .filter((j) => classifyRole(j.title).family);
 store.close();
 const byKey = new Map(jobs.map((j) => [j.dedupe_key, j]));
 
@@ -69,7 +73,7 @@ const server = http.createServer((req, res) => {
     const items = sample.keys.filter((k) => byKey.has(k)).map((k) => {
       const j = byKey.get(k);
       return { key: k, title: j.title, company: j.company, location: j.location, postedAt: j.posted_at || j.first_seen_at,
-        url: j.url, description: j.description || '', label: labels[k]?.label ?? null, note: labels[k]?.note ?? '' };
+        url: j.url, description: j.description || '', summary: summarize(j), label: labels[k]?.label ?? null, note: labels[k]?.note ?? '' };
     });
     return send(res, 200, 'application/json', JSON.stringify({ items }));
   }
@@ -114,7 +118,15 @@ const PAGE = `<!doctype html>
   h2 { font-size:22px; line-height:1.3; margin:0 0 6px; }
   .meta { color:var(--muted); font-size:14px; margin-bottom:16px; }
   .meta a { color:inherit; }
-  .desc { white-space: pre-wrap; font-size:15px; max-height: 55vh; overflow:auto; border-top:1px solid var(--line); padding-top:16px; }
+  .facts { display:flex; flex-wrap:wrap; gap:6px; margin:0 0 16px; padding:0; list-style:none; }
+  .facts li { font-size:13px; border:1px solid var(--line); border-radius:999px; padding:3px 10px; }
+  .facts li.flag { border-color: var(--maybe); color: var(--maybe); }
+  .tldr h3 { font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:16px 0 6px; }
+  .tldr ul { margin:0; padding-left:20px; } .tldr li { margin:2px 0; }
+  .tldr p { margin:0; }
+  details { border-top:1px solid var(--line); margin-top:20px; padding-top:12px; }
+  summary { cursor:pointer; color:var(--muted); font-size:14px; }
+  .desc { white-space: pre-wrap; font-size:15px; max-height: 55vh; overflow:auto; padding-top:12px; }
   .actions { position:fixed; left:0; right:0; bottom:0; background:var(--card); border-top:1px solid var(--line); padding:12px 16px; }
   .actions .inner { max-width:820px; margin:0 auto; display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
   button { font:inherit; border:1px solid var(--line); background:var(--card); color:var(--ink); border-radius:8px; padding:10px 16px; cursor:pointer; }
@@ -142,6 +154,26 @@ const PAGE = `<!doctype html>
 let items = [], i = 0;
 const $ = (id) => document.getElementById(id);
 function el(tag, text, attrs) { const e = document.createElement(tag); if (text != null) e.textContent = text; Object.assign(e, attrs || {}); return e; }
+function list(title, lines) {
+  const box = el('div'); if (!lines.length) return box;
+  const ul = el('ul'); lines.forEach((l) => ul.append(el('li', l)));
+  box.append(el('h3', title), ul); return box;
+}
+function tldr(s) {
+  const box = el('div', null, { className: 'tldr' });
+  const facts = el('ul', null, { className: 'facts' });
+  const add = (text, cls) => facts.append(el('li', text, cls ? { className: cls } : {}));
+  if (s.setup) add(s.setup);
+  add(s.pay ? 'Pay: ' + s.pay : 'Pay not listed');
+  if (s.years) add(s.years + '+ years');
+  if (s.degree) add('Degree ' + s.degree);
+  s.flags.forEach((f) => add(f, 'flag'));
+  box.append(facts);
+  if (s.skills.length) box.append(el('h3', 'Skills asked for'), el('p', s.skills.join(', ')));
+  box.append(list('Must have', s.mustHave), list('Nice to have', s.niceToHave));
+  if (!s.mustHave.length && !s.skills.length) box.append(el('p', 'No clear requirements found. Open the full posting below.'));
+  return box;
+}
 function render() {
   const done = items.filter((x) => x.label).length;
   $('progress').textContent = done + ' of ' + items.length + ' marked';
@@ -157,7 +189,9 @@ function render() {
   const meta = el('div', null, { className: 'meta' });
   meta.append((i + 1) + ' / ' + items.length + ' · ' + [it.company, it.location, it.postedAt ? 'posted ' + it.postedAt.slice(0, 10) : ''].filter(Boolean).join(' · ') + ' · ');
   meta.append(el('a', 'original posting', { href: it.url, target: '_blank', rel: 'noopener noreferrer' }));
-  view.append(el('h2', it.title), meta, el('div', it.description || '(no description)', { className: 'desc' }));
+  view.append(el('h2', it.title), meta, tldr(it.summary));
+  const more = el('details'); more.append(el('summary', 'Full posting'), el('div', it.description || '(no description)', { className: 'desc' }));
+  view.append(more);
   document.querySelectorAll('button.label').forEach((b) => b.classList.toggle('on', b.dataset.l === it.label));
   $('note').value = it.note || '';
 }

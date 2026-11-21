@@ -2,14 +2,29 @@
 import crypto from 'node:crypto';
 import { classifyRole, classifyLocation, seniorityOf, rejectionFor } from './classify.js';
 
-const ENTITIES = { '&lt;': '<', '&gt;': '>', '&amp;': '&', '&quot;': '"', '&nbsp;': ' ' };
+const ENTITIES = {
+  '&lt;': '<', '&gt;': '>', '&amp;': '&', '&quot;': '"', '&nbsp;': ' ', '&apos;': "'", '&rsquo;': '’', '&lsquo;': '‘',
+  '&ldquo;': '“', '&rdquo;': '”', '&mdash;': '—', '&ndash;': '–', '&hellip;': '…', '&bull;': '•', '&middot;': '·',
+};
+
+/**
+ * UTF-8 text that was read as Latin-1 somewhere upstream ("youâ€™ll"). Re-decode it, but only
+ * when the result is clean, so genuine accented text is left alone.
+ */
+export function fixMojibake(s) {
+  // Repair each garbled run on its own: one real "—" elsewhere must not block the rest.
+  return s.replace(/[Â-ô][\u0080-¿]+/g, (run) => {
+    const fixed = Buffer.from(run, 'latin1').toString('utf8');
+    return fixed.includes('�') ? run : fixed;
+  });
+}
 
 /** Named entities above plus any numeric one (&#43; is how some ATSs write "+" in "3+ years"). */
 export function decodeEntities(s) {
-  return String(s || '')
+  return fixMojibake(String(s || ''))
     .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
     .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
-    .replace(/&(lt|gt|amp|quot|nbsp);/g, (m) => ENTITIES[m]);
+    .replace(/&(lt|gt|amp|quot|nbsp|apos|rsquo|lsquo|ldquo|rdquo|mdash|ndash|hellip|bull|middot);/g, (m) => ENTITIES[m]);
 }
 
 export function stripHtml(s) {

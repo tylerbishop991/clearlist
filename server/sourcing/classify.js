@@ -23,7 +23,7 @@ const EXCLUDE_TITLE = new RegExp([
   '\\b(hr|hris|human resources|payroll|finance|financial|accounting|benefits|tax|treasury|procurement|supply chain|clinical|ehr|epic|revenue cycle|actuarial)\\b[^,]*\\b(analyst|specialist|engineer|administrator)\\b',
   '\\b(sales|account executive|recruit(er|ing)|marketing|legal|attorney|paralegal)\\b',
   '\\b(nurse|rn|clinical|patient|pharmac\\w*|physician|therapist|medical assistant)\\b',
-  '\\b(driver|mechanic|warehouse|forklift|janitor|custodian|cook|bartender)\\b',
+  '\\b(driver|mechanic|warehouse|forklift|janitor|custodian|cook|bartender|expeditor|dishwasher|busser|restaurant)\\b',
   '\\b(customer service|call center|collections|billing|administrative support|admin support|sales support|order support)\\b',
   // Manufacturing / physical quality roles, not software QA.
   '\\b(quality (inspector|technician|control inspector|auditor)|inspector|food safety|supplier quality|laborator(y|ies)|lab qa|clinical lab)\\b',
