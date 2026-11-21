@@ -21,9 +21,9 @@ const SCENES = [
   // A decision's confirmation, as it shows after the reload.
   { name: 'today-toast', path: '/', init: () => sessionStorage.setItem('clearlist.toast', JSON.stringify({ msg: 'Not for me · Pay · Application Production Support Analyst II for Scheduling and Customer Portal Systems', undo: { key: 'x', prev: null } })), act: async (page) => { await page.locator('#toast').hover(); await expect(page.locator('#toast')).toBeVisible(); await page.mouse.move(0, 0); await page.locator('#toast').focus().catch(() => {}); } },
   // The saved job selected: its panel offers Unsave.
-  { name: 'today-saved', path: '/', act: async (page) => { await page.locator('[aria-labelledby=saved-l] .row').first().click(); await expect(page.locator('section.job:not([hidden]) [data-act=cleared]')).toBeVisible(); await page.evaluate(() => scrollTo(0, 0)); } },
+  { name: 'today-saved', path: '/', act: async (page) => { await page.locator('[aria-labelledby=saved-l] .row').first().click(); await expect(page.locator('[data-act=cleared]:visible').first()).toBeVisible(); await page.evaluate(() => scrollTo(0, 0)); } },
   // Phone job view scrolled to the end: the last section must clear the fixed action bar.
-  { name: 'today-job-end', path: '/', phoneOnly: true, viewportOnly: true, act: async (page) => { await page.locator('.row').nth(1).click(); await expect(page.locator('#job-1')).toBeVisible(); await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight)); }, check: async (page) => page.evaluate(() => { const bar = document.querySelector('section.job:not([hidden]) .actions').getBoundingClientRect(); const last = [...document.querySelectorAll('section.job:not([hidden]) .sec')].pop().getBoundingClientRect(); return last.bottom > bar.top + 1 ? [`content hidden under the action bar: last section ends at ${Math.round(last.bottom)}px, bar starts at ${Math.round(bar.top)}px`] : []; }) },
+  { name: 'today-job-end', path: '/', phoneOnly: true, viewportOnly: true, act: async (page) => { await page.locator('.row').nth(1).click(); await expect(page.locator('#job-1')).toBeVisible(); await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight)); }, check: async (page) => page.evaluate(() => { const bar = [...document.querySelectorAll('.actions')].find((e) => e.getBoundingClientRect().height > 0).getBoundingClientRect(); const last = [...document.querySelectorAll('section.job:not([hidden]) .sec')].pop().getBoundingClientRect(); return last.bottom > bar.top + 1 ? [`content hidden under the action bar: last section ends at ${Math.round(last.bottom)}px, bar starts at ${Math.round(bar.top)}px`] : []; }) },
   // The daily run has a problem: the banner.
   { name: 'today-banner', url: `${NO_RUN}/`, act: async (page) => { await expect(page.locator('.banner')).toBeVisible(); } },
   { name: 'done', path: '/done' },
@@ -50,6 +50,9 @@ for (const scene of SCENES) {
 
     const problems = [...errors, ...(await page.evaluate(() => window.__csp || [])).map((v) => `CSP violation: ${v}`)];
     problems.push(...(await page.evaluate(audit, { phone })));
+    // Exactly one decision bar is visible: the card's own on wide screens, the shared one on phones.
+    const bars = await page.evaluate(() => [...document.querySelectorAll('.actions')].filter((e) => getComputedStyle(e).display !== 'none' && !e.closest('[hidden]')).length);
+    if (scene.path === '/' && !scene.url && bars > 1) problems.push(`${bars} decision bars are visible at once`);
     if (scene.check) problems.push(...(await scene.check(page)));
 
     // Phone Today has a fixed dock: capture what the phone shows, not a stitched full page.
@@ -147,6 +150,26 @@ test('motion: press, decisions, failure recovery, counts, other pages', async ({
   if (after.opacity !== '1' || after.anims) problems.push(`after a failed save the card is not restored (opacity ${after.opacity}, ${after.anims} animations)`);
   if (!/Could not save/.test(after.toast)) problems.push(`a failed save is not reported (toast "${after.toast}")`);
   if (after.enter !== null) problems.push('a failed save leaves the slide-in flag behind');
+
+  // Drag: a small nudge never decides; a long drag right does (the fixture then refuses the save).
+  const box = await page.locator('section.job:not([hidden]) .score').boundingBox();
+  const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
+  await page.evaluate(() => { document.getElementById('toast-msg').textContent = ''; document.getElementById('toast').hidden = true; });
+  await page.mouse.move(cx, cy); await page.mouse.down(); await page.mouse.move(cx + 14, cy, { steps: 1 }); await page.mouse.up();
+  await page.waitForTimeout(400);
+  const nudge = await page.evaluate(() => ({ toast: document.getElementById('toast-msg').textContent, tf: document.querySelector('section.job:not([hidden])').style.transform }));
+  if (nudge.toast) problems.push(`a 14 px nudge made a decision (toast "${nudge.toast}")`);
+  if (nudge.tf) problems.push(`the card did not settle after a nudge (${nudge.tf})`);
+  await page.mouse.move(cx, cy); await page.mouse.down(); await page.mouse.move(cx + 80, cy, { steps: 6 });
+  const dragging = await page.evaluate(() => { const s = document.querySelector('section.job:not([hidden])'); return { tf: s.style.transform, stamp: getComputedStyle(s.querySelector('.stamp')).opacity, sel: String(getSelection()) }; });
+  if (!/rotate/.test(dragging.tf)) problems.push('dragging does not move and tilt the card');
+  if (!(Number(dragging.stamp) > 0.3)) problems.push(`the stamp does not fade in while dragging (opacity ${dragging.stamp})`);
+  if (dragging.sel) problems.push(`dragging selects text ("${dragging.sel.slice(0, 30)}")`);
+  await page.mouse.move(cx + 170, cy, { steps: 6 }); await page.mouse.up();
+  await page.waitForTimeout(700);
+  const dropped = await page.evaluate(() => ({ toast: document.getElementById('toast-msg').textContent, op: getComputedStyle(document.querySelector('section.job:not([hidden])')).opacity }));
+  if (!/Could not save/.test(dropped.toast)) problems.push('a long drag right does not decide');
+  if (dropped.op !== '1') problems.push('after a refused drag decision the card is not restored');
 
   // Counts tick up from what the tab last saw.
   await page.evaluate(() => sessionStorage.setItem('clearlist.counts', JSON.stringify({ today: 0, done: 0, hidden: 0 })));

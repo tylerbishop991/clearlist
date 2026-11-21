@@ -3,6 +3,9 @@
 // our own page (Origin), be JSON and be small. Reads the store on every request, so the daily run
 // needs no restart or signal to show fresh results.
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { loadSettings, saveSettings, settingsFrom, loadProfile as defaultLoadProfile } from '../config.js';
 import { runMatching, groupLabel, localDate } from '../matching/run.js';
 import { summarize } from '../matching/summary.js';
@@ -14,6 +17,10 @@ const ALL_LOCATIONS = ['dfw', 'remote_us', 'texas', 'us_other', 'remote_other', 
 const LEVELS = ['senior', 'lead', 'staff', 'principal'];
 const REASONS = new Set(NOT_FOR_ME_REASONS.map(([v]) => v));
 const MAX_BODY = 20 * 1024;
+// Self-hosted fonts (server/daily/fonts, OFL): an allow-list, read once, served immutable.
+const FONT_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fonts');
+const FONTS = new Map(['fraunces', 'geist', 'geist-mono'].map((n) => [`/fonts/${n}.woff2`, path.join(FONT_DIR, `${n}.woff2`)]));
+const fontCache = new Map();
 
 /** Re-run matching over the store with the current settings and save it as today's run. */
 export function rematch({ store, settings, profile, now }) {
@@ -35,7 +42,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     const headers = {
       'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff',
       'referrer-policy': 'no-referrer', 'x-frame-options': 'DENY',
-      'content-security-policy': `default-src 'none'; script-src 'nonce-${nonce || 'none'}'; style-src 'nonce-${nonce || 'none'}'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,
+      'content-security-policy': `default-src 'none'; script-src 'nonce-${nonce || 'none'}'; style-src 'nonce-${nonce || 'none'}'; font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,
     };
     res.writeHead(status, headers);
     res.end(body);
@@ -161,6 +168,11 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         return send(res, 404, 'text/plain', 'not found');
       }
       if (req.method !== 'GET') return send(res, 405, 'text/plain', 'method not allowed');
+      if (FONTS.has(url.pathname)) {
+        if (!fontCache.has(url.pathname)) fontCache.set(url.pathname, fs.readFileSync(FONTS.get(url.pathname)));
+        res.writeHead(200, { 'content-type': 'font/woff2', 'cache-control': 'public, max-age=31536000, immutable', 'x-content-type-options': 'nosniff' });
+        return res.end(fontCache.get(url.pathname));
+      }
       const nonce = crypto.randomBytes(16).toString('base64');
       const status = runStatus({ dir, now: now() });
       const html = (body) => send(res, 200, 'text/html; charset=utf-8', body, nonce);

@@ -19,6 +19,9 @@ const MUTANTS = [
   // Both safeguards removed: the stamp is not cancelled and the fly-out is not stopped.
   ['card lost after a failed save', (s) => s.replace("cancelled = true; if (fly) fly.cancel();\n    const st = s.querySelector('.stamp'); st.getAnimations().forEach((a) => a.cancel());", "const st = s.querySelector('.stamp');"), /after a failed save the card is not restored/],
   ['ledger does not animate in', (s) => s.replace('.ledger section, .shred details.group, .sheet {', '.shred details.group, .sheet {'), /done: .ledger section has no entrance animation/],
+  // The original bug: speed measured from the moment the drag activated, and no minimum distance.
+  ['nudge decides', (s) => s.replace('const v = Math.abs(d.dx - x0) / Math.max(16, performance.now() - t0);', 'const v = Math.abs(d.dx) / Math.max(1, performance.now() - t0);').replace('(v > 0.5 && Math.abs(d.dx) > 40)', '(v > 0.5)'), /nudge made a decision/],
+  ['phone bar on desktop', (s) => s.replace('.actions.phonebar { display:none; }', ''), /decision bars are visible at once/],
   // Pixel-only: passes every strict check, so only the screenshot comparison can catch it (Linux).
   ['subtle colour shift', (s) => s.replace('--paper:#FBF8F2;', '--paper:#F1EEE8;'), /pixels \(ratio/, 'desktop-light', true],
   ['rounder corners', (s) => s.replace('section.job { z-index:3; border-radius:16px;', 'section.job { z-index:3; border-radius:6px;'), /pixels \(ratio/, 'desktop-light', true],

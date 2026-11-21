@@ -23,13 +23,16 @@ export const NOT_FOR_ME_REASONS = [
 ];
 const REASON_LABEL = Object.fromEntries(NOT_FOR_ME_REASONS);
 
-const TOKENS_LIGHT = '--desk:#E4DCCD; --desk-2:#EDE7DA; --desk-ink:#1A1814; --desk-muted:#564F45; --desk-line:#CFC4B0; --paper:#FBF8F2; --paper-2:#F4EFE6; --ink:#1A1814; --muted:#5E574C; --rule:#E3DBCC; --verm:#B8321A; --green:#0F6B47; --blue:#23479E; --amber:#8A5A00; --green-soft:#E3EEE6; --amber-soft:#F5EAD3; --verm-soft:#F6E1DA; --card-shadow:0 24px 48px -20px rgba(60,45,20,.28), 0 2px 6px rgba(60,45,20,.12); --slip-shadow:0 1px 2px rgba(60,45,20,.10); --lamp:none; --focus:#1A1814;';
-const TOKENS_DARK = '--desk:#100F0D; --desk-2:#1A1815; --desk-ink:#EDE6D8; --desk-muted:#A69E90; --desk-line:#2E2A24; --paper:#F3EDE2; --paper-2:#EAE3D6; --rule:#D9D0C0; --card-shadow:inset 0 1px 0 #fff, 0 30px 60px -20px rgba(0,0,0,.7), 0 8px 16px rgba(0,0,0,.35); --slip-shadow:0 2px 8px rgba(0,0,0,.35); --lamp:radial-gradient(60% 50% at 50% 30%, rgba(255,214,150,.10), transparent); --focus:#F3EDE2; color-scheme:dark;';
+const TOKENS_LIGHT = '--desk:#E4DCCD; --desk-2:#EDE7DA; --desk-ink:#1A1814; --desk-muted:#564F45; --desk-line:#CFC4B0; --paper:#FBF8F2; --paper-2:#F4EFE6; --ink:#1A1814; --muted:#5E574C; --rule:#E3DBCC; --verm:#B8321A; --green:#0F6B47; --blue:#23479E; --amber:#8A5A00; --green-soft:#E3EEE6; --amber-soft:#F5EAD3; --verm-soft:#F6E1DA; --card-shadow:0 24px 48px -20px rgba(60,45,20,.28), 0 2px 6px rgba(60,45,20,.12); --slip-shadow:0 1px 2px rgba(60,45,20,.10); --lamp:none; --focus:#1A1814; --tick-ap:#0F6B47; --tick-no:#B8321A;';
+const TOKENS_DARK = '--desk:#100F0D; --desk-2:#1A1815; --desk-ink:#EDE6D8; --desk-muted:#A69E90; --desk-line:#2E2A24; --paper:#F3EDE2; --paper-2:#EAE3D6; --rule:#D9D0C0; --card-shadow:inset 0 1px 0 #fff, 0 30px 60px -20px rgba(0,0,0,.7), 0 8px 16px rgba(0,0,0,.35); --slip-shadow:0 2px 8px rgba(0,0,0,.35); --lamp:radial-gradient(60% 50% at 50% 30%, rgba(255,214,150,.10), transparent); --focus:#F3EDE2; --tick-ap:#3FB57E; --tick-no:#E0573B; color-scheme:dark;';
 
 // "The Docket" (docs/DESIGN.md): each job is a lit paper card on a desk, and you stamp it. The card
 // is paper in both themes; only the desk changes. Fraunces for display, Geist for text, Geist Mono
-// for labels, with local fallbacks until the font files ship.
+// for labels, self-hosted from server/daily/fonts (OFL), with local fallbacks.
 const CSS = `
+@font-face { font-family:"Fraunces"; src:url("/fonts/fraunces.woff2") format("woff2"); font-weight:100 900; font-display:swap; }
+@font-face { font-family:"Geist"; src:url("/fonts/geist.woff2") format("woff2"); font-weight:100 900; font-display:swap; }
+@font-face { font-family:"Geist Mono"; src:url("/fonts/geist-mono.woff2") format("woff2"); font-weight:100 900; font-display:swap; }
 :root { ${TOKENS_LIGHT} --serif:"Fraunces","Iowan Old Style","Palatino Linotype","Book Antiqua",Georgia,serif; --sans:"Geist","Segoe UI Variable Text","Segoe UI",system-ui,sans-serif; --mono:"Geist Mono","Cascadia Mono",Consolas,"DejaVu Sans Mono",monospace; --ease-out:cubic-bezier(0.23, 1, 0.32, 1); --ease:cubic-bezier(.2,.8,.2,1); }
 @media (prefers-color-scheme: dark) { :root { ${TOKENS_DARK} } }
 * { box-sizing:border-box; }
@@ -50,7 +53,7 @@ section.job { touch-action:pan-y; }
 .top .in { max-width:1200px; margin:0 auto; padding:0 24px; min-height:60px; display:flex; align-items:center; gap:24px; }
 .brand { display:flex; align-items:center; gap:10px; font:600 22px/1 var(--serif); letter-spacing:-.02em; color:var(--desk-ink); text-decoration:none; flex:none; }
 .tabs { margin:0 auto; display:flex; gap:2px; }
-.tabs a { display:flex; align-items:center; gap:7px; min-height:44px; padding:0 12px; color:var(--desk-muted); text-decoration:none; font:500 14px var(--sans); border-radius:8px; transition:color .16s var(--ease), background-color .16s var(--ease); }
+.tabs a { display:flex; align-items:center; gap:7px; white-space:nowrap; min-height:44px; padding:0 12px; color:var(--desk-muted); text-decoration:none; font:500 14px var(--sans); border-radius:8px; transition:color .16s var(--ease), background-color .16s var(--ease); }
 .tabs a:hover { color:var(--desk-ink); background:var(--desk-2); }
 .tabs a.on { color:var(--desk-ink); box-shadow:inset 0 -2px 0 var(--verm); border-radius:0; }
 .tabs .n { font:500 12px var(--mono); color:var(--desk-muted); }
@@ -70,7 +73,7 @@ main { max-width:1200px; margin:0 auto; padding:28px 24px 120px; }
 .ticks .label.sub { margin:0 6px 0 10px; color:var(--desk-muted); }
 .tick { display:inline-grid; place-items:center; width:24px; height:28px; }
 .tick i { display:block; width:14px; height:6px; border-radius:2px; background:var(--desk-line); }
-.tick.ap i { background:#2E9E6A; } .tick.no i { background:#C5482E; } .tick.sv i { background:#C38A1A; }
+.tick.ap i { background:var(--tick-ap); } .tick.no i { background:var(--tick-no); }
 button.tick { border:0; background:none; padding:0; cursor:pointer; border-radius:6px; }
 button.tick i { background:none; box-shadow:inset 0 0 0 1.5px var(--desk-muted); transition:background-color .16s var(--ease), transform .18s var(--ease-out); }
 button.tick:hover i { transform:scaleY(1.6); }
@@ -88,8 +91,7 @@ section.job[hidden] { display:none; }
 h2.title { font:500 40px/1.1 var(--serif); letter-spacing:-.02em; margin:0; font-optical-sizing:auto; }
 h2.title a { text-decoration:none; color:var(--ink); }
 h2.title a:hover { text-decoration:underline; text-decoration-thickness:2px; text-underline-offset:6px; }
-.facts { display:flex; flex-wrap:wrap; row-gap:6px; margin-top:16px; font:500 13px/1.5 var(--mono); color:var(--muted); }
-.facts span + span { border-left:1px solid var(--rule); padding-left:12px; margin-left:12px; }
+.facts { display:flex; flex-wrap:wrap; gap:6px 20px; margin-top:16px; font:500 13px/1.5 var(--mono); color:var(--muted); }
 .facts .pay { color:var(--green); } .facts b { font-weight:500; color:var(--ink); }
 .score { text-align:right; min-width:170px; }
 .score .big { display:block; font:600 128px/.82 var(--serif); letter-spacing:-.04em; font-variant-numeric:tabular-nums; }
@@ -113,6 +115,7 @@ ul.asks { margin:0; padding-left:20px; } ul.asks li { margin:5px 0; } ul.asks li
 .chip.have { color:var(--ink); text-decoration:underline; text-decoration-color:var(--green); text-decoration-thickness:2px; text-underline-offset:5px; }
 .actions { position:sticky; bottom:0; z-index:2; display:flex; align-items:center; gap:10px; padding:16px 36px 18px; border-top:1px solid var(--rule); background:var(--paper-2); border-radius:0 0 16px 16px; box-shadow:0 -10px 24px -18px rgba(40,30,10,.35); }
 .actions .spacer { flex:1; }
+.actions.phonebar { display:none; }
 .b { font:500 15px var(--sans); display:inline-flex; align-items:center; gap:8px; min-height:44px; padding:0 16px; border-radius:10px; border:1px solid var(--rule); background:var(--paper); color:var(--ink); cursor:pointer; text-decoration:none; transition:transform .16s var(--ease-out), background-color .16s var(--ease), border-color .16s var(--ease), box-shadow .2s var(--ease); }
 .b:active { transform:translateY(1px); transition-duration:.08s; }
 @media (hover:hover) { .b:not([aria-disabled="true"]):hover { border-color:var(--ink); } .b.primary:hover { background:#000; } }
@@ -123,11 +126,10 @@ ul.asks { margin:0; padding-left:20px; } ul.asks li { margin:5px 0; } ul.asks li
 .b.navb[aria-disabled="true"] { opacity:.4; cursor:default; }
 .b.sm { min-height:36px; padding:0 12px; font-size:14px; }
 kbd { font:500 11px var(--mono); border:1px solid currentColor; border-radius:4px; padding:0 4px; }
-.kbd-flash { animation:kbd .12s; }
-@keyframes kbd { 50% { background:var(--ink); color:var(--paper); } }
 .stamp { position:absolute; z-index:4; top:30px; right:40px; padding:6px 14px; border:4px solid currentColor; border-radius:8px; font:500 22px var(--mono); letter-spacing:.12em; text-transform:uppercase; opacity:0; pointer-events:none; filter:url(#rough); background:color-mix(in oklab, var(--paper) 70%, transparent); transform:rotate(-8deg); }
 .stamp.ap { color:var(--green); } .stamp.no { color:var(--verm); transform:rotate(6deg); } .stamp.sv { color:var(--amber); }
-section.job.dragging { cursor:grabbing; transition:none; }
+section.job.dragging { cursor:grabbing; transition:none; user-select:none; }
+body.dragging { user-select:none; }
 .caught { max-width:760px; margin:40px auto; text-align:center; }
 .caught h2 { font:500 72px/1 var(--serif); letter-spacing:-.03em; margin:0 0 16px; color:var(--desk-ink); }
 .caught p { font:500 13px var(--mono); letter-spacing:.08em; text-transform:uppercase; color:var(--desk-muted); margin:0 0 18px; }
@@ -147,6 +149,7 @@ section.job.dragging { cursor:grabbing; transition:none; }
 .toast span { overflow:hidden; text-overflow:ellipsis; }
 .toast button { font:600 14px var(--sans); color:var(--paper); background:none; border:1px solid color-mix(in oklab, var(--paper) 40%, transparent); border-radius:8px; min-height:32px; padding:0 10px; cursor:pointer; }
 .toast[hidden] { display:none; }
+.toast :focus-visible { outline-color:var(--paper); }
 dialog.keys { width:min(400px, calc(100vw - 32px)); padding:20px 22px; border-radius:16px; border:1px solid var(--rule); background:var(--paper); color:var(--ink); box-shadow:var(--card-shadow); }
 dialog.keys::backdrop { background:rgba(10,8,6,.45); }
 dialog.keys h2 { font:500 24px var(--serif); margin:0; }
@@ -216,7 +219,7 @@ p.err { max-width:640px; margin:0 auto 16px; padding:10px 14px; border-radius:10
 @keyframes peekIn { from { opacity:0; } }
 @media (prefers-reduced-motion: no-preference) {
   .dateline, .page-h, .lede { animation:rise .3s var(--ease-out) both; }
-  .deck section.job:not([hidden]) { animation:rise .34s var(--ease-out) 60ms both; }
+  .deck section.job.first:not([hidden]) { animation:rise .34s var(--ease-out) 60ms both; }
   .under { animation:peekIn .3s var(--ease) 140ms both; }
   .ledger section, .shred details.group, .sheet { animation:rise .32s var(--ease-out) 60ms both; }
   .ledger section:nth-child(2) { animation-delay:110ms; } .ledger section:nth-child(3) { animation-delay:160ms; }
@@ -244,7 +247,9 @@ p.err { max-width:640px; margin:0 auto 16px; padding:10px 14px; border-radius:10
   h2.title { font-size:30px; line-height:34px; }
   .sec { padding:18px 20px; }
   .stamp { top:20px; right:20px; font-size:18px; }
-  .actions { position:fixed; left:0; right:0; bottom:0; z-index:4; border-radius:0; padding:10px 12px calc(10px + env(safe-area-inset-bottom, 0px)); border-top:1px solid var(--rule); box-shadow:0 -8px 24px rgba(0,0,0,.18); }
+  section.job .actions { display:none; }
+  .actions.phonebar { display:flex; position:fixed; left:0; right:0; bottom:0; z-index:4; border-radius:0; padding:10px 12px calc(10px + env(safe-area-inset-bottom, 0px)); border-top:1px solid var(--rule); background:var(--paper-2); color:var(--ink); box-shadow:0 -8px 24px rgba(0,0,0,.18); }
+  .ev summary, .ev .line { flex-wrap:wrap; row-gap:2px; } .ev summary span, .ev .line span { flex-basis:100%; padding-left:26px; }
   .actions .b { flex:1 1 0; justify-content:center; min-height:56px; padding:0 8px; }
   .actions .navb, .actions .spacer, .actions kbd, .actions .wide { display:none; }
   .pop .chips button { min-height:48px; }
@@ -318,7 +323,7 @@ function shorten(s, max = 160) {
 
 // Shared inline SVG: the deck logo, paper grain and the stamp's rough edge (no image files).
 const LOGO = '<svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect x="6" y="5" width="18" height="5" rx="2.5" fill="#B8321A"/><rect x="2" y="12" width="20" height="5" rx="2.5" fill="currentColor" opacity=".85"/><rect x="2" y="19" width="20" height="5" rx="2.5" fill="currentColor" opacity=".5"/></svg>';
-const FILTERS = '<svg class="grain" aria-hidden="true" focusable="false"><filter id="grain"><feTurbulence type="fractalNoise" baseFrequency="0.8" numOctaves="2" stitchTiles="stitch"/><feColorMatrix values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0"/></filter><filter id="rough"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="1"/><feDisplacementMap in="SourceGraphic" scale="2"/></filter></svg>';
+const FILTERS = '<svg class="grain" aria-hidden="true" focusable="false"><filter id="grain" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="0.8" numOctaves="2" stitchTiles="stitch"/><feColorMatrix values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0"/></filter><filter id="rough"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="1"/><feDisplacementMap in="SourceGraphic" scale="2"/></filter></svg>';
 
 function layout({ title, active, status, nav, now, body, nonce, script = '' }) {
   const links = [['/', 'Today', nav?.today], ['/done', 'Done', nav?.done], ['/filtered', 'Filtered out', nav?.hidden], ['/settings', 'Settings', null]]
@@ -384,7 +389,7 @@ function detail(r, i, sel, now) {
     s.degree ? `<span>Degree ${esc(s.degree)}</span>` : '',
     age !== null ? `<span>${age === 0 ? 'Posted today' : `Posted ${plural(age, 'day')} ago`}</span>` : '',
   ].filter(Boolean).join('');
-  return `<section class="job paper" id="job-${i}" data-i="${i}" data-key="${esc(r.dedupe_key)}" data-peek="${esc(peekText(r))}" aria-label="${esc(r.title)}"${i === sel ? '' : ' hidden'}>
+  return `<section class="job paper${i === sel ? ' first' : ''}" id="job-${i}" data-i="${i}" data-key="${esc(r.dedupe_key)}" data-peek="${esc(peekText(r))}" aria-label="${esc(r.title)}"${i === sel ? '' : ' hidden'}${i === sel ? '' : ''}>
 <div class="stamp" aria-hidden="true"></div>
 <div class="cardhead"><div><div class="kicker">${esc(r.company)} · ${esc(places(r.location))}</div>
 <h2 class="title"><a href="${url}" target="_blank" rel="noopener noreferrer">${esc(r.title)}</a></h2>
@@ -403,7 +408,7 @@ ${s.skills.length ? `<div class="sec skills"><div class="label">Skills</div><div
 
 const REASON_POP = `<div class="pop paper" id="pop" role="dialog" aria-label="Why pass?" hidden><p>Why pass? Press 1 to 7</p><div class="chips">${NOT_FOR_ME_REASONS.map(([v, l], i) => `<button type="button" data-r="${v}">${i + 1} · ${l}</button>`).join('')}</div><input id="pop-note" maxlength="500" placeholder="Note (optional), then pick a reason" aria-label="Note (optional)"></div>`;
 
-const KEYS = `<dialog class="keys" id="keys" aria-labelledby="keys-h"><h2 id="keys-h">Keyboard</h2><dl>
+const KEYS = `<dialog class="keys paper" id="keys" aria-labelledby="keys-h"><h2 id="keys-h">Keyboard</h2><dl>
 <dt><kbd>j</kbd> <kbd>k</kbd></dt><dd>Next / previous job (or <kbd>→</kbd> <kbd>←</kbd>)</dd><dt><kbd>o</kbd></dt><dd>Open the posting</dd>
 <dt><kbd>a</kbd></dt><dd>Stamp Applied</dd><dt><kbd>s</kbd></dt><dd>Save / unsave</dd><dt><kbd>n</kbd></dt><dd>Pass, then <kbd>1</kbd>–<kbd>7</kbd> for the reason</dd>
 <dt><kbd>u</kbd></dt><dd>Undo the last decision</dd><dt><kbd>Esc</kbd></dt><dd>Close</dd><dt><kbd>?</kbd></dt><dd>This list</dd></dl>
@@ -424,7 +429,7 @@ export function renderToday({ status, shown, done, counts, now, nonce, nav }) {
   const options = (open.length ? `<div role="group" aria-label="To review">${open.map((r, i) => row(r, i, sel)).join('')}</div>` : '')
     + (saved.length ? `<div role="group" aria-labelledby="saved-l"><div class="label sub" id="saved-l">Saved</div>${saved.map((r, j) => row(r, open.length + j, sel)).join('')}</div>` : '');
   const total = open.length + done.length;
-  const progress = counts && total ? `<div class="ticks"><span class="vh" id="prog-l">${done.length} of ${total} decided</span><div role="progressbar" aria-labelledby="prog-l" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${done.length}" class="ticks">${decided}</div>${ordered.length ? `<div class="list queue" role="listbox" aria-orientation="horizontal" aria-label="Jobs worth a look" id="list">${options}</div>` : ''}</div>` : '';
+  const progress = counts && (total || ordered.length) ? `<div class="ticks">${total ? `<span class="vh" id="prog-l">${done.length} of ${total} decided</span><div role="progressbar" aria-labelledby="prog-l" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${done.length}" class="ticks">${decided}</div>` : ''}${ordered.length ? `<div class="list queue" role="listbox" aria-orientation="horizontal" aria-label="Jobs worth a look" id="list">${options}</div>` : ''}</div>` : '';
   const line = counts
     ? `<div class="dateline"><span>${esc(day)} — <b class="num">${open.length}</b> left${strong ? ` · <b class="num">${strong}</b> strong` : ''} · <span class="num">${counts.total}</span> checked · <a href="/filtered"><span class="num">${counts.hidden}</span> filtered out</a></span>${progress}</div>`
     : '<div class="dateline"><span>No results yet. The daily run fills this page each morning.</span></div>';
@@ -434,7 +439,8 @@ export function renderToday({ status, shown, done, counts, now, nonce, nav }) {
   const peek = (k) => (ordered[k] ? `<div class="under u${k} paper" aria-hidden="true"><div class="peek"><span>Next · ${esc(peekText(ordered[k]))}</span></div></div>` : `<div class="under u${k} paper" aria-hidden="true" hidden><div class="peek"><span></span></div></div>`);
   const body = `${line}
 ${caught}
-${ordered.length ? `<div class="today" id="today"><div class="deck" id="deck">${peek(1)}${peek(2)}<div class="focus" role="region" aria-label="Selected job">${ordered.map((r, i) => detail(r, i, sel, now)).join('')}</div></div></div>` : ''}
+${ordered.length ? `<div class="today" id="today"><div class="deck" id="deck">${peek(1)}${peek(2)}<div class="focus" role="region" aria-label="Selected job">${ordered.map((r, i) => detail(r, i, sel, now)).join('')}</div></div></div>
+<div class="actions phonebar" aria-label="Decide" role="group"><button type="button" class="b nfm" data-act="not_for_me">Pass</button><button type="button" class="b" data-act="saved" data-save>Save</button><button type="button" class="b applied" data-act="applied">Applied</button><a class="b primary" data-open href="${esc(safeUrl(ordered[sel].url))}" target="_blank" rel="noopener noreferrer">Open ↗</a></div>` : ''}
 ${REASON_POP}${KEYS}`;
   return layout({ title: 'Today', active: '/', status, nav, now, body, nonce, script: TODAY_JS });
 }
@@ -597,12 +603,12 @@ let sel = 0;
 function peeks() { unders.forEach((u, k) => { if (!u) return; const j = jobs[sel + k + 1]; u.hidden = !j; if (j) u.querySelector('.peek span').textContent = 'Next · ' + j.dataset.peek; }); }
 function ends() { document.querySelectorAll('[data-nav]').forEach((b) => b.setAttribute('aria-disabled', String(b.dataset.nav === '-1' ? sel === 0 : sel === rows.length - 1))); }
 function select(i, { focus = true } = {}) {
-  if (!rows.length) return;
+  if (!rows.length || busy) return;
   const was = sel;
   sel = Math.max(0, Math.min(rows.length - 1, i));
   rows.forEach((r, j) => r.setAttribute('aria-selected', String(j === sel)));
-  jobs.forEach((s, j) => { s.hidden = j !== sel; });
-  ends(); peeks();
+  jobs.forEach((s, j) => { s.hidden = j !== sel; s.classList.remove('first'); });
+  ends(); peeks(); phonebar();
   if (sel !== was && !calm.matches) {
     const dir = sel > was ? 1 : -1;
     jobs[sel].animate([{ opacity: 0, transform: 'translateX(' + (dir * 24) + 'px)' }, { opacity: 1, transform: 'none' }], { duration: 180, easing: EASE });
@@ -611,6 +617,13 @@ function select(i, { focus = true } = {}) {
   if (focus) rows[sel].focus({ preventScroll: true });
 }
 const job = () => jobs[sel];
+// The phone decision bar follows the selected job (Save or Unsave, and its posting link).
+function phonebar() {
+  const bar = document.querySelector('.phonebar'); const s = job(); if (!bar || !s) return;
+  const saved = !!s.querySelector('[data-act="cleared"]'); const sv = bar.querySelector('[data-save]');
+  sv.dataset.act = saved ? 'cleared' : 'saved'; sv.textContent = saved ? 'Unsave' : 'Save';
+  bar.querySelector('[data-open]').href = s.querySelector('h2.title a').href;
+}
 const STAMP = { ap: ['Applied', 'rotate(-8deg)'], no: ['Passed', 'rotate(6deg)'], sv: ['Saved', 'rotate(-4deg)'] };
 // The stamp slams onto the card (scale 1.6 to 1, 140 ms).
 function stamp(s, kind) {
@@ -636,12 +649,13 @@ function decide(action, reason, note, s = job()) {
     const from = s.style.transform || 'none';
     s.animate([{ transform: from }, { transform: from + ' translateY(3px)', offset: 0.5 }, { transform: from }], { duration: 240, easing: 'ease-out' });
     wait = (async () => {
+      // (a failed save cancels the stamp, which rejects here; that is expected)
       await stamp(s, kind);
       await new Promise((r) => setTimeout(r, 100));
       if (cancelled) return;
       fly = s.animate([{ transform: from, opacity: 1 }, { transform: 'translate(' + (dir[0] * 120) + '%,' + (dir[1] * 60) + 'px) rotate(' + (dir[0] * 9) + 'deg)', opacity: 0 }], { duration: 260, easing: 'cubic-bezier(.4,0,1,1)', fill: 'forwards' });
       await fly.finished;
-    })();
+    })().catch(() => {});
     store.set('clearlist.enter', 1);
   }
   const undoAnim = () => {
@@ -658,26 +672,34 @@ document.addEventListener('click', (e) => {
   const nb = e.target.closest('[data-nav]');
   if (nb) { const d = nb.dataset.nav; select(sel + Number(d), { focus: false }); job().querySelector('[data-nav="' + d + '"]').focus({ preventScroll: true }); return; }
   const b = e.target.closest('[data-act]'); if (!b) return;
-  const s = b.closest('section.job');
+  const s = b.closest('section.job') || job();
   if (b.dataset.act === 'not_for_me') askWhy(s); else decide(b.dataset.act, null, null, s);
 });
 // Drag or flick the card: right past 110 px (or fast) stamps Applied, left asks why you pass.
 let drag = null;
 function springBack(s) {
-  const from = s.style.transform; s.style.transform = ''; s.classList.remove('dragging');
+  const from = s.style.transform; s.style.transform = ''; s.classList.remove('dragging'); document.body.classList.remove('dragging');
   const st = s.querySelector('.stamp'); st.style.opacity = '';
-  if (!calm.matches && from) s.animate([{ transform: from }, { transform: 'none' }], { duration: 200, easing: EASE });
+  if (!calm.matches && from) return s.animate([{ transform: from }, { transform: 'none' }], { duration: 200, easing: EASE }).finished.catch(() => {});
+  return Promise.resolve();
 }
 document.addEventListener('pointerdown', (e) => {
   const s = e.target.closest('section.job');
-  if (!s || s.hidden || busy || e.button !== 0 || e.target.closest('a, button, input, summary, details, .pop')) return;
-  drag = { s, x: e.clientX, y: e.clientY, id: e.pointerId, t: performance.now(), dx: 0, on: false };
+  drag = null;
+  // Text (evidence, requirements, watch-outs, the kicker and facts) stays selectable: drag from the rest of the card.
+  if (!s || s.hidden || busy || e.button !== 0 || e.target.closest('a, button, input, summary, details, .pop, li, .ev, .warnline, .kicker, .facts, .chip')) return;
+  drag = { s, x: e.clientX, y: e.clientY, id: e.pointerId, dx: 0, on: false, trail: [] };
 });
 addEventListener('pointermove', (e) => {
   if (!drag || e.pointerId !== drag.id) return;
   const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-  if (!drag.on) { if (Math.abs(dx) < 12 || Math.abs(dx) < Math.abs(dy)) return; drag.on = true; drag.t = performance.now(); drag.s.classList.add('dragging'); }
+  if (!drag.on) {
+    if (Math.abs(dx) < 12 || Math.abs(dx) < Math.abs(dy)) return;
+    drag.on = true; drag.s.classList.add('dragging'); document.body.classList.add('dragging');
+    try { getSelection().removeAllRanges(); drag.s.setPointerCapture(e.pointerId); } catch {}
+  }
   drag.dx = dx;
+  const t = performance.now(); drag.trail.push([t, dx]); while (drag.trail.length > 2 && t - drag.trail[0][0] > 80) drag.trail.shift();
   drag.s.style.transform = 'translateX(' + dx + 'px) rotate(' + Math.max(-12, Math.min(12, dx / 20)) + 'deg)';
   const st = drag.s.querySelector('.stamp'); const k = dx > 0 ? 'ap' : 'no';
   st.className = 'stamp ' + k; st.textContent = STAMP[k][0]; st.style.opacity = String(Math.min(1, Math.abs(dx) / 110));
@@ -687,13 +709,16 @@ function endDrag(e) {
   const d = drag; drag = null;
   if (!d.on) return;
   d.s.classList.remove('dragging');
-  const v = Math.abs(d.dx) / Math.max(1, performance.now() - d.t);
-  if (e.type === 'pointerup' && (Math.abs(d.dx) > 110 || v > 0.5)) {
+  document.body.classList.remove('dragging');
+  // Flick speed over the last 80 ms; a flick still has to travel 40 px, so a nudge never decides.
+  const [t0, x0] = d.trail[0] || [performance.now(), 0];
+  const v = Math.abs(d.dx - x0) / Math.max(16, performance.now() - t0);
+  if (e.type === 'pointerup' && (Math.abs(d.dx) > 110 || (v > 0.5 && Math.abs(d.dx) > 40))) {
     if (d.dx > 0) decide('applied', null, null, d.s);
-    else { springBack(d.s); askWhy(d.s); }
+    else springBack(d.s).then(() => askWhy(d.s));
   } else springBack(d.s);
 }
-addEventListener('pointerup', endDrag); addEventListener('pointercancel', endDrag);
+addEventListener('pointerup', endDrag); addEventListener('pointercancel', endDrag); addEventListener('lostpointercapture', endDrag);
 const keys = document.getElementById('keys');
 document.addEventListener('keydown', (e) => {
   if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || keys.open) return;
@@ -712,7 +737,7 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === 'n') askWhy(job());
   else if (e.key === 'o' && onPage) { const a = job().querySelector('h2.title a'); if (a.getAttribute('href') !== '#') window.open(a.href, '_blank', 'noopener'); }
 });
-ends(); peeks();
+ends(); peeks(); phonebar();
 const place = store.get('clearlist.place');
 if (place && rows.length) { select(Math.min(place.sel, rows.length - 1), { focus: false }); scrollTo(0, place.y); }
 // After a decision the next card rises off the deck.
