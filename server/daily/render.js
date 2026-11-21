@@ -23,11 +23,11 @@ export const NOT_FOR_ME_REASONS = [
 ];
 const REASON_LABEL = Object.fromEntries(NOT_FOR_ME_REASONS);
 
-const TOKENS_LIGHT = '--bg:#f7f6f2; --surface:#ffffff; --raised:#ffffff; --ink:#1a1a17; --muted:#5f5e58; --line:#e2e0d9; --accent:#2450c8; --accent-soft:#e8edfb; --good:#1b7347; --good-soft:#e3f3ea; --warn:#8a5300; --warn-soft:#fbf0db; --bad:#a8322d; --bad-soft:#fbe9e7; --shadow:0 1px 2px rgba(0,0,0,.06); --pop:0 8px 24px rgba(0,0,0,.14);';
-const TOKENS_DARK = '--bg:#121211; --surface:#1c1c1a; --raised:#252522; --ink:#edece7; --muted:#a3a29b; --line:#33322e; --accent:#8ab4ff; --accent-soft:#1d2a47; --good:#5fcb97; --good-soft:#173326; --warn:#e6b05a; --warn-soft:#3a2c12; --bad:#f0766e; --bad-soft:#3d1c1a; --shadow:none; --pop:0 8px 24px rgba(0,0,0,.5); color-scheme:dark;';
+const TOKENS_LIGHT = '--bg:#f4f3ef; --surface:#ffffff; --surface-2:#fbfaf8; --raised:#ffffff; --ink:#16171a; --ink-2:#3b3c40; --muted:#6a6964; --line:#e5e2db; --chip:#f0eee9; --accent:#3354d1; --accent-2:#5b3fd0; --on-accent:#ffffff; --accent-soft:#e9edfc; --good:#177a4c; --good-soft:#e2f4ea; --warn:#8f5600; --warn-soft:#fcf0d9; --bad:#b0352f; --bad-soft:#fbe9e7; --shadow:0 1px 2px rgba(20,20,15,.05); --shadow-sm:0 1px 2px rgba(20,20,15,.05); --shadow-md:0 6px 18px -8px rgba(20,20,15,.18); --shadow-lg:0 18px 48px -24px rgba(20,20,15,.28); --pop:0 12px 32px rgba(20,20,15,.16); --glow:radial-gradient(1100px 420px at 12% -10%, rgba(51,84,209,.10), transparent 70%); --mono-bg:15%; --mono-fg:78%; --mono-ink:#000; --glow-panel:radial-gradient(520px 200px at 0% 0%, rgba(51,84,209,.08), transparent 70%);';
+const TOKENS_DARK = '--bg:#0d0e10; --surface:#15171a; --surface-2:#191b1f; --raised:#1d2024; --ink:#f1f0ec; --ink-2:#d3d2cd; --muted:#9a9ba1; --line:#272a2f; --chip:#22252a; --accent:#7c9dff; --accent-2:#a27cff; --on-accent:#0b0d14; --accent-soft:#1c2541; --good:#4fd39a; --good-soft:#12301f; --warn:#f0b35a; --warn-soft:#352711; --bad:#f2766d; --bad-soft:#3d1c1a; --shadow:none; --shadow-sm:0 1px 0 rgba(255,255,255,.02); --shadow-md:0 10px 24px -12px rgba(0,0,0,.7); --shadow-lg:0 24px 60px -28px rgba(0,0,0,.9); --pop:0 12px 32px rgba(0,0,0,.6); --glow:radial-gradient(1100px 460px at 12% -12%, rgba(124,157,255,.16), transparent 70%); --mono-bg:32%; --mono-fg:45%; --mono-ink:#fff; --glow-panel:radial-gradient(560px 220px at 0% 0%, rgba(124,157,255,.12), transparent 70%); color-scheme:dark;';
 
 const CSS = `
-:root { ${TOKENS_LIGHT} --font:"Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,Roboto,sans-serif; }
+:root { ${TOKENS_LIGHT} --font:"Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,Roboto,sans-serif; --display:"Segoe UI Variable Display","Segoe UI",system-ui,-apple-system,Roboto,sans-serif; }
 @media (prefers-color-scheme: dark) { :root { ${TOKENS_DARK} } }
 * { box-sizing:border-box; }
 body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.45 var(--font); }
@@ -164,6 +164,95 @@ details.group > summary a { margin-left:auto; font-weight:400; font-size:13px; }
 .savebar { display:flex; gap:12px; align-items:center; margin-top:12px; flex-wrap:wrap; }
 .err { color:var(--bad); } .ok { color:var(--good); }
 p.err { background:var(--bad-soft); padding:10px 14px; border-radius:10px; }
+/* ---- Visual layer: hierarchy, identity and depth (docs/DESIGN.md "Look") ---- */
+body { font:15px/1.5 var(--font); background:var(--bg) var(--glow) no-repeat; background-size:100% 520px; }
+h1, h2, h3, .brand, .stat b, .score b { font-family:var(--display); }
+header.top { background:color-mix(in oklab, var(--surface) 82%, transparent); backdrop-filter:saturate(1.4) blur(12px); }
+header.top .wrap { min-height:60px; }
+.brand { font-size:18px; gap:10px; }
+.brand .logo { width:30px; height:30px; border-radius:9px; display:grid; place-items:center; background:var(--accent); color:var(--on-accent); box-shadow:0 4px 14px -4px var(--accent); }
+.brand .logo svg path { stroke:currentColor; }
+nav { background:var(--bg); border:1px solid var(--line); border-radius:12px; padding:3px; gap:2px; }
+nav a { border-radius:9px; padding:6px 12px; font-weight:500; }
+nav a.on { background:var(--surface); box-shadow:var(--shadow-sm); color:var(--ink); }
+nav a.on .pill { background:var(--accent); border-color:var(--accent); color:var(--on-accent); }
+main { padding-top:28px; }
+.hero { display:flex; justify-content:space-between; align-items:flex-end; gap:24px; flex-wrap:wrap; margin-bottom:22px; }
+.hero h1 { font-size:34px; line-height:1.1; letter-spacing:-.025em; margin:0; font-weight:700; }
+.hero .date { color:var(--muted); margin:6px 0 0; font-size:14px; }
+.hero .date a { color:var(--muted); text-decoration:underline; text-decoration-color:var(--line); text-underline-offset:3px; }
+.hero .date a:hover { color:var(--ink); }
+.stats { display:flex; gap:10px; flex-wrap:wrap; }
+.stat { background:var(--surface); border:1px solid var(--line); border-radius:14px; padding:10px 16px 11px; min-width:118px; box-shadow:var(--shadow-sm); }
+.stat b { display:block; font-size:26px; line-height:1.1; letter-spacing:-.02em; font-variant-numeric:tabular-nums; }
+.stat span { font-size:12.5px; color:var(--muted); }
+.stat.lead { background:linear-gradient(140deg, var(--accent), var(--accent-2)); border-color:transparent; color:var(--on-accent); box-shadow:0 10px 24px -12px var(--accent); }
+.stat.lead span { color:color-mix(in oklab, var(--on-accent) 80%, transparent); }
+.stat.good b { color:var(--good); }
+.today { grid-template-columns:minmax(360px,440px) 1fr; gap:28px; }
+.list, .list > [role=group] { gap:8px; }
+.row { grid-template-columns:40px 1fr auto; gap:12px; padding:12px 14px; border-radius:14px; box-shadow:var(--shadow-sm); transition:background .15s ease-out, border-color .15s ease-out, box-shadow .15s ease-out, transform .15s ease-out; }
+.row:hover { border-color:color-mix(in oklab, var(--accent) 40%, var(--line)); transform:translateY(-1px); box-shadow:var(--shadow-md); }
+.row[aria-selected="true"] { background:var(--surface); border-color:var(--accent); box-shadow:0 0 0 3px color-mix(in oklab, var(--accent) 22%, transparent), var(--shadow-md); }
+.row .t { font-size:15px; letter-spacing:-.005em; }
+.row .co { font-size:13px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:1px; }
+.row .f { display:flex; gap:6px; margin-top:7px; overflow:hidden; white-space:nowrap; }
+.tag { display:inline-flex; align-items:center; gap:4px; font-size:12px; font-weight:500; line-height:1; padding:4px 8px; border-radius:7px; background:var(--chip); color:var(--ink-2); white-space:nowrap; }
+.tag.pay { background:var(--good-soft); color:var(--good); font-weight:650; }
+.tag.nopay { color:var(--muted); background:transparent; border:1px dashed var(--line); }
+.tag.warn { background:var(--warn-soft); color:var(--warn); }
+.tag.saved { background:var(--accent-soft); color:var(--accent); }
+.tag svg { width:12px; height:12px; }
+.score { display:flex; flex-direction:column; align-items:center; justify-content:center; min-width:46px; height:46px; border-radius:12px; font-variant-numeric:tabular-nums; }
+.score b { font-size:17px; line-height:1; font-weight:700; letter-spacing:-.02em; }
+.score i { font-style:normal; font-size:10px; font-weight:600; text-transform:uppercase; letter-spacing:.06em; margin-top:3px; opacity:.85; }
+.score.strong { background:var(--good-soft); color:var(--good); }
+.score.good { background:var(--accent-soft); color:var(--accent); }
+.score.fair { background:var(--chip); color:var(--muted); }
+.mono { width:40px; height:40px; border-radius:11px; display:grid; place-items:center; font:700 14px/1 var(--display); letter-spacing:.01em; background:linear-gradient(145deg, color-mix(in oklab, var(--hue) 88%, #fff), var(--hue)); color:#fff; text-shadow:0 1px 1px rgba(0,0,0,.18); box-shadow:inset 0 0 0 1px rgba(255,255,255,.12), 0 4px 10px -6px var(--hue); }
+.mono.sm { width:28px; height:28px; border-radius:8px; font-size:11px; flex:none; }
+.done-row .t { display:flex; align-items:center; gap:10px; }
+.done-row .t a { overflow:hidden; text-overflow:ellipsis; }
+.mono.lg { width:60px; height:60px; border-radius:16px; font-size:21px; }
+.h0 { --hue:#3f6ae0; } .h1 { --hue:#13945f; } .h2 { --hue:#d9692a; } .h3 { --hue:#8b4fd1; } .h4 { --hue:#d13f5f; } .h5 { --hue:#0f8fb8; } .h6 { --hue:#5a55d6; } .h7 { --hue:#b9781a; }
+.detail { border-radius:20px; box-shadow:var(--shadow-lg); top:80px; max-height:calc(100vh - 96px); }
+.dh { padding:24px 26px 18px; grid-template-columns:auto 1fr auto; gap:18px; align-items:center; background:var(--glow-panel) no-repeat; border-radius:20px 20px 0 0; }
+.dh h2 { font-size:25px; letter-spacing:-.02em; line-height:1.2; }
+.dh .c { margin-top:5px; font-size:14px; }
+.dial { text-align:center; }
+.dial .band { margin-top:4px; font-size:12px; }
+.dial .band.strong { color:var(--good); } .dial .band.good { color:var(--accent); }
+.meta { display:flex; flex-wrap:wrap; gap:8px; padding:0 26px 18px; }
+.meta .tag { font-size:13px; padding:7px 11px; border-radius:9px; }
+.meta .tag b { font-weight:650; }
+.meta .tag .k { color:var(--muted); font-weight:500; }
+.actions { padding:14px 26px; gap:10px; border-top:1px solid var(--line); background:color-mix(in oklab, var(--surface) 92%, transparent); backdrop-filter:blur(8px); }
+.b { border-radius:11px; font-weight:550; padding:9px 16px; min-height:42px; transition:background .12s, border-color .12s, transform .12s; }
+.b:active { transform:translateY(1px); }
+.b.primary { background:linear-gradient(180deg, color-mix(in oklab, var(--accent) 92%, #fff), var(--accent)); color:var(--on-accent); box-shadow:0 6px 16px -8px var(--accent); }
+.b.applied { background:var(--good-soft); border-color:transparent; color:var(--good); }
+.b.applied:hover { border-color:var(--good); }
+.panes { padding:6px 20px 22px; display:grid; gap:12px; }
+.sec { padding:16px 18px; border:1px solid var(--line); border-radius:14px; background:var(--surface-2); }
+.sec:last-child { border-bottom:1px solid var(--line); }
+.sec .label { display:flex; align-items:center; gap:8px; margin-bottom:10px; color:var(--ink-2); letter-spacing:.05em; }
+.sec .label i { width:22px; height:22px; border-radius:7px; display:grid; place-items:center; font-style:normal; }
+.sec.why { background:color-mix(in oklab, var(--good) 7%, var(--surface)); border-color:color-mix(in oklab, var(--good) 22%, var(--line)); }
+.sec.why .label i { background:var(--good-soft); color:var(--good); }
+.sec.watch { background:color-mix(in oklab, var(--warn) 7%, var(--surface)); border-color:color-mix(in oklab, var(--warn) 25%, var(--line)); }
+.sec.watch .label i { background:var(--warn-soft); color:var(--warn); }
+.sec.asks .label i, .sec.skills .label i { background:var(--chip); color:var(--muted); }
+.ev { padding:5px 0; }
+.ev b { font-size:14.5px; } .ev span { font-size:14px; }
+.warnline { font-size:14.5px; color:var(--ink); } .warnline svg { color:var(--warn); }
+ul.asks { font-size:14.5px; } ul.asks li { margin:5px 0; } ul.asks li::marker { color:var(--muted); }
+.chip { font-size:13px; padding:4px 10px; border-radius:8px; background:var(--chip); border-color:transparent; }
+.hints { margin-top:8px; }
+.caught { border-radius:18px; padding:22px; background:linear-gradient(140deg, var(--good-soft), var(--surface)); }
+.caught h2 { font-size:20px; }
+.page-h h1 { font-size:34px; letter-spacing:-.025em; }
+.done-row, details.group, .card { border-radius:14px; box-shadow:var(--shadow-sm); }
+.toast { border-radius:12px; padding:12px 16px; }
 @media (max-width:959px) {
   .today { grid-template-columns:1fr; }
   .today:not(.reading) .detail { display:none; }
@@ -186,7 +275,9 @@ p.err { background:var(--bad-soft); padding:10px 14px; border-radius:10px; }
   .hrow { grid-template-columns:1fr; gap:6px; }
   .done-row { grid-template-columns:auto 1fr auto; row-gap:6px; } .done-row .when { display:none; }
   .done-row .t { grid-column:1 / -1; grid-row:1; white-space:normal; }
-  .dh { padding:16px; } .sec, .actions { padding-left:16px; padding-right:16px; }
+  .dh { padding:16px; grid-template-columns:1fr auto; } .dh .mono.lg { display:none; } .meta { padding:0 16px 14px; }
+  .stats { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:6px; width:100%; } .stat { min-width:0; padding:8px 10px; border-radius:12px; } .stat b { font-size:20px; } .stat span { font-size:11px; line-height:1.2; display:block; }
+  .hero h1 { font-size:30px; } .panes { padding:4px 12px 16px; } .sec, .actions { padding-left:16px; padding-right:16px; }
   .ev summary, .ev .line { flex-wrap:wrap; row-gap:0; } .ev summary span, .ev .line span { flex-basis:100%; padding-left:24px; }
 }
 @media (max-width:389px) { nav a { padding:6px 6px; font-size:13px; } nav .pill { padding:0 5px; } }
@@ -256,10 +347,24 @@ function layout({ title, active, status, nav, now, body, nonce, script = '' }) {
   const fresh = last ? `<div class="fresh${status.problems.length ? ' stale' : ''}" title="${esc(status.update?.current || '')}"><i></i><span>Updated ${esc(when(last, now))}</span></div>` : '<div class="fresh stale"><i></i><span>No run yet</span></div>';
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)} · Clearlist</title><style nonce="${nonce}">${CSS}</style></head><body>
-<header class="top"><div class="wrap"><a class="brand" href="/" aria-label="Clearlist">${SVG.logo}<span>clear<span class="wm">list</span></span></a><nav aria-label="Views">${links}</nav>${fresh}</div></header>
+<header class="top"><div class="wrap"><a class="brand" href="/" aria-label="Clearlist"><span class="logo">${SVG.logo}</span><span>clear<span class="wm">list</span></span></a><nav aria-label="Views">${links}</nav>${fresh}</div></header>
 <div class="wrap">${banner}<main>${body}</main></div>
 <div class="toast" id="toast" role="status" hidden><span id="toast-msg"></span><button type="button" id="toast-undo">Undo</button></div>
 ${script ? `<script nonce="${nonce}">${POST}\n${TOAST_JS}\n${script}</script>` : ''}</body></html>`;
+}
+
+const CO_NOISE = /\b(inc|incorporated|llc|ltd|corp|corporation|co|company|group|the|of|and|&)\b\.?/gi;
+export function monogram(company) {
+  const words = String(company || '?').replace(CO_NOISE, ' ').replace(/[^\p{L}\p{N} ]/gu, ' ').trim().split(/\s+/).filter(Boolean);
+  const letters = (words.length > 1 ? words[0][0] + words[1][0] : (words[0] || '?').slice(0, 2)).toUpperCase();
+  let h = 0; for (const c of String(company || '')) h = (h * 31 + c.codePointAt(0)) >>> 0;
+  return { letters, hue: h % 8 };
+}
+const mono = (company, size = '') => { const m = monogram(company); return `<span class="mono h${m.hue}${size === true ? ' lg' : size ? ` ${size}` : ''}" aria-hidden="true">${esc(m.letters)}</span>`; };
+function score(r) {
+  const n = Math.max(0, Math.min(100, Math.round(Number(r.score) || 0)));
+  const [cls, word] = band(n);
+  return `<span class="score ${cls}" title="Match ${n} of 100 (${r.confidence === 'limited' ? 'limited details' : word})"><b>${n}</b><i>${word}</i></span>`;
 }
 
 function row(r, i, sel, now) {
@@ -267,16 +372,13 @@ function row(r, i, sel, now) {
   const age = daysAgo(r.posted_at || r.first_seen_at, now);
   const saved = r.action?.action === 'saved';
   const watch = r.watch_out.length || s.flags.length || r.reposts;
-  const glyph = saved ? `<span class="glyph saved" title="Saved">${SVG.saved}</span>`
-    : watch ? `<span class="glyph warn" title="Something to watch">${SVG.dot}</span>`
-      : r.confidence === 'limited' ? '<span class="glyph" title="Limited details">·</span>' : '';
-  const facts = [
-    esc(r.company),
-    s.pay ? `<span class="pay num">${esc(s.pay)}</span>` : '<span class="pay none">Pay not listed</span>',
-    esc(s.setup || LOC_SHORT[r.loc_class] || ''),
-    age !== null ? `<span class="num">${age === 0 ? 'today' : `${age}d`}</span>` : '',
-  ].filter(Boolean).join('<span class="dot" aria-hidden="true">·</span>');
-  return `<button type="button" class="row" role="option" id="row-${i}" aria-selected="${i === sel}" aria-controls="job-${i}" data-i="${i}">${ring(r.score, r.confidence === 'limited', 32)}<div><div class="t">${esc(r.title)}</div><div class="f">${facts}</div></div>${glyph}</button>`;
+  const tags = [
+    s.pay ? `<span class="tag pay num">${esc(s.pay)}</span>` : '<span class="tag nopay">Pay not listed</span>',
+    s.setup || LOC_SHORT[r.loc_class] ? `<span class="tag">${esc(s.setup || LOC_SHORT[r.loc_class])}</span>` : '',
+    age !== null ? `<span class="tag num">${age === 0 ? 'Today' : `${age}d ago`}</span>` : '',
+    saved ? `<span class="tag saved">${SVG.saved}Saved</span>` : '',
+  ].filter(Boolean).join('');
+  return `<button type="button" class="row" role="option" id="row-${i}" aria-selected="${i === sel}" aria-controls="job-${i}" data-i="${i}" title="${watch ? 'Has watch-outs' : ''}">${mono(r.company)}<div><div class="t">${esc(r.title)}</div><div class="co">${esc(r.company)}</div><div class="f">${tags}</div></div>${score(r)}</button>`;
 }
 
 function detail(r, i, sel, now) {
@@ -284,7 +386,7 @@ function detail(r, i, sel, now) {
   const url = esc(safeUrl(r.url));
   const age = daysAgo(r.posted_at || r.first_seen_at, now);
   const saved = r.action?.action === 'saved';
-  const fact = (k, v) => `<div><dt>${k}</dt><dd class="${v ? '' : 'none'}">${v ? esc(v) : 'Not listed'}</dd></div>`;
+  const fact = (k, v, cls = '') => `<span class="tag${v && cls ? ` ${cls}` : ''}"><span class="k">${k}</span> <b>${v ? esc(v) : 'not listed'}</b></span>`;
   const evs = r.shown_because.map(evidence);
   // A skill is marked as yours when "why it's a match" names it (the evidence came from your profile).
   const why = r.shown_because.join(' ').toLowerCase();
@@ -292,17 +394,19 @@ function detail(r, i, sel, now) {
   const warns = [...r.watch_out, ...s.flags, ...(r.reposts ? [`Reposted ${r.reposts}x in 90 days (closed and posted again)`] : [])];
   return `<section class="job" id="job-${i}" data-i="${i}" data-key="${esc(r.dedupe_key)}" aria-label="${esc(r.title)}"${i === sel ? '' : ' hidden'}>
 <button class="b back" type="button" data-back>← Back to list</button>
-<div class="dh"><div><h2><a href="${url}" target="_blank" rel="noopener noreferrer">${esc(r.title)}</a></h2><div class="c" title="${esc(r.location || '')}">${esc(r.company)} · ${esc(places(r.location))}</div></div>
-<div>${ring(r.score, r.confidence === 'limited', 56)}<div class="band">${r.confidence === 'limited' ? 'Limited details' : band(r.score)[1]}</div></div></div>
-<dl class="facts">${fact('Setup', s.setup)}${fact('Pay', s.pay)}${fact('Years', s.years ? `${s.years}+` : null)}${fact('Degree', s.degree)}${fact('Posted', age === null ? null : age === 0 ? 'Today' : `${plural(age, 'day')} ago`)}</dl>
+<div class="dh">${mono(r.company, true)}<div><h2><a href="${url}" target="_blank" rel="noopener noreferrer">${esc(r.title)}</a></h2><div class="c" title="${esc(r.location || '')}">${esc(r.company)} · ${esc(places(r.location))}</div></div>
+<div class="dial">${ring(r.score, r.confidence === 'limited', 64)}<div class="band ${band(r.score)[0]}">${r.confidence === 'limited' ? 'Limited details' : `${band(r.score)[1]} match`}</div></div></div>
+<div class="meta">${fact('Pay', s.pay, 'pay')}${fact('Setup', s.setup)}${fact('Experience', s.years ? `${s.years}+ yrs` : null)}${fact('Degree', s.degree)}${fact('Posted', age === null ? null : age === 0 ? 'Today' : `${plural(age, 'day')} ago`)}</div>
 <div class="actions"><a class="b primary" href="${url}" target="_blank" rel="noopener noreferrer"><span>Open<span class="wide"> posting</span></span>${SVG.open}</a>
 <button type="button" class="b applied" data-act="applied">Applied <kbd>a</kbd></button>${saved ? '<button type="button" class="b" data-act="cleared" title="Remove from saved">Unsave <kbd>s</kbd></button>' : '<button type="button" class="b" data-act="saved">Save <kbd>s</kbd></button>'}<button type="button" class="b nfm" data-act="not_for_me">Not for me <kbd>n</kbd></button></div>
-${evs.length ? `<div class="sec"><div class="label">Why it's a match</div>${evs.map((e) => (e.label
+<div class="panes">
+${evs.length ? `<div class="sec why"><div class="label"><i>${SVG.check}</i>Why it's a match</div>${evs.map((e) => (e.label
     ? `<details class="ev"><summary>${SVG.check}<b>${esc(e.label)}</b><span>${esc(e.ev)}</span></summary><div class="orig">Posting asks: ${esc(shorten(e.ask, 300))}</div></details>`
     : `<div class="ev"><div class="line">${SVG.check}<span>${esc(shorten(e.ev))}</span></div></div>`)).join('')}</div>` : ''}
-${warns.length ? `<div class="sec"><div class="label">Watch out</div>${warns.map((w) => `<div class="warnline">${SVG.dot}<span>${esc(shorten(w))}</span></div>`).join('')}</div>` : ''}
-${s.mustHave.length ? `<div class="sec"><div class="label">They ask for</div><ul class="asks">${s.mustHave.slice(0, 6).map((m) => `<li>${esc(shorten(m))}</li>`).join('')}</ul></div>` : ''}
-${s.skills.length ? `<div class="sec"><div class="label">Skills</div><div class="chips">${s.skills.map((k) => { const h = hasSkill(k); return `<span class="chip${h ? ' have' : ''}">${h ? '✓ ' : ''}${esc(k)}</span>`; }).join('')}</div></div>` : ''}
+${warns.length ? `<div class="sec watch"><div class="label"><i>!</i>Watch out</div>${warns.map((w) => `<div class="warnline">${SVG.dot}<span>${esc(shorten(w))}</span></div>`).join('')}</div>` : ''}
+${s.mustHave.length ? `<div class="sec asks"><div class="label"><i>≡</i>They ask for</div><ul class="asks">${s.mustHave.slice(0, 6).map((m) => `<li>${esc(shorten(m))}</li>`).join('')}</ul></div>` : ''}
+${s.skills.length ? `<div class="sec skills"><div class="label"><i>#</i>Skills</div><div class="chips">${s.skills.map((k) => { const h = hasSkill(k); return `<span class="chip${h ? ' have' : ''}">${h ? '✓ ' : ''}${esc(k)}</span>`; }).join('')}</div></div>` : ''}
+</div>
 </section>`;
 }
 
@@ -321,14 +425,23 @@ export function renderToday({ status, shown, done, counts, now, nonce, nav }) {
   const sel = 0;
   const count = (a) => done.filter((r) => r.action.action === a).length;
   const lead = counts
-    ? `<b class="num">${open.length}</b> worth a look${saved.length ? ` · <span class="num">${saved.length}</span> saved` : ''} · <span class="num">${counts.total}</span> checked · <a href="/filtered"><span class="num">${counts.hidden}</span> filtered out</a>`
+    ? `<span class="num">${counts.total}</span> checked · <a href="/filtered"><span class="num">${counts.hidden}</span> filtered out</a>${saved.length ? ` · <span class="num">${saved.length}</span> saved` : ''}`
     : 'No results yet. The daily run fills this page each morning.';
   const caught = counts && !open.length ? `<div class="caught"><h2>All caught up for today</h2>
 <p><span class="num">${done.length}</span> decided today · <span class="num">${count('applied')}</span> applied · <span class="num">${saved.length}</span> saved · <span class="num">${count('not_for_me')}</span> not for me</p>
 <a href="/done">See what you decided</a><a href="/filtered">Look through filtered out</a></div>` : '';
   const rows = (open.length ? `<div role="group" aria-label="To review">${open.map((r, i) => row(r, i, sel, now)).join('')}</div>` : '')
     + (saved.length ? `<div role="group" aria-labelledby="saved-l"><div class="label sub" id="saved-l">Saved</div>${saved.map((r, j) => row(r, open.length + j, sel, now)).join('')}</div>` : '');
-  const body = `<div class="head"><h1>Today</h1><p>${lead}</p></div>
+  const strong = open.filter((r) => r.score >= 80).length;
+  const local = open.filter((r) => r.loc_class === 'dfw' || r.loc_class === 'remote_us').length;
+  const paid = open.filter((r) => r.summary.pay).length;
+  const day = new Date(now).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+  const stats = counts ? `<div class="stats" aria-label="Today in numbers">
+<div class="stat lead"><b>${open.length}</b><span>worth a look</span></div>
+<div class="stat good"><b>${strong}</b><span>strong matches</span></div>
+<div class="stat"><b>${local}</b><span>DFW or remote</span></div>
+<div class="stat"><b>${paid}</b><span>list the pay</span></div></div>` : '';
+  const body = `<div class="hero"><div><h1>Today</h1><p class="date">${esc(day)} · ${lead}</p></div>${stats}</div>
 ${ordered.length || caught ? `<div class="today" id="today">
 <div class="col">${caught}${ordered.length ? `<div class="list" role="listbox" aria-label="Jobs worth a look" id="list">${rows}</div>
 <p class="hints"><kbd>j</kbd>/<kbd>k</kbd> move · <kbd>o</kbd> open · <kbd>a</kbd> applied · <kbd>s</kbd> save · <kbd>n</kbd> not for me · <kbd>u</kbd> undo · <kbd>?</kbd> all keys</p>` : ''}</div>
@@ -340,7 +453,7 @@ ${REASON_POP}${KEYS}`;
 
 export function renderDone({ status, done, saved, decidedEarlier, now, nonce, nav }) {
   const sorted = [...done].sort((a, b) => b.action.id - a.action.id);
-  const title = (r) => `<span class="t"><a href="${esc(safeUrl(r.url))}" target="_blank" rel="noopener noreferrer">${esc(r.title)}</a> · ${esc(r.company)}</span>`;
+  const title = (r) => `<span class="t">${mono(r.company, 'sm')}<a href="${esc(safeUrl(r.url))}" target="_blank" rel="noopener noreferrer">${esc(r.title)}</a> · ${esc(r.company)}</span>`;
   const rows = sorted.map((r) => {
     const a = r.action;
     const pill = a.action === 'applied' ? '<span class="status ap">Applied</span>'
