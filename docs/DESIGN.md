@@ -118,7 +118,7 @@ What Clearlist does:
 - **Buttons:** they lift 1 px on hover with a shadow (160 ms) and press to 96% on click. The primary button brightens.
 - **Strip chips:** they lift on hover and press on click. The chosen chip pops (220 ms) and the strip glides to it.
 - **Next and previous:** the new job card slides in from the direction of travel (240 ms).
-- **Decisions:** the card leaves the way the decision points while the save is in flight (220 ms): Applied to the right, Not for me to the left, Save upward. After the reload, the next job arrives from the right. If the save fails, the card comes back.
+- **Decisions:** the card leaves the way the decision points while the save is in flight (220 ms): Applied to the right, Not for me to the left, Save upward. After Applied or Not for me, the next job arrives from the right once the page reloads. If the save fails, the card comes back and nothing is remembered.
 - **Entrances:** the header, the cards in the strip (staggered 30 ms) and the card fade and rise on load. On Done, Filtered out and Settings the lanes, panels and columns do the same. The score ring draws in (400 ms).
 - **Progress and counts:** the progress bar grows from the last value this tab saw, and the sidebar numbers tick to their new values (450–500 ms).
 - **Overlays:** the toast slides up. The popover and the keys dialog scale in. Opened groups' rows fade up.

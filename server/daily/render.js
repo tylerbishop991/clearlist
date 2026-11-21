@@ -344,8 +344,9 @@ section.job .meta { padding:0 26px 20px; }
 .row:active { transform:scale(.98); }
 @media (hover:hover) {
   .b:not(:disabled):not([aria-disabled="true"]):hover { transform:translateY(-1px); box-shadow:var(--shadow-md); }
-  .b:active { transform:scale(.96); }
+  .b:not(:disabled):not([aria-disabled="true"]):hover:active { transform:scale(.96); transition-duration:.08s; }
   .row:hover { transform:translateY(-2px); }
+  .row:hover:active { transform:scale(.98); transition-duration:.08s; }
   .ditem, .rbar { transition:transform .18s var(--ease-out), box-shadow .2s var(--ease), background-color .16s var(--ease); }
   .ditem:hover { transform:translateY(-2px); box-shadow:var(--shadow-md); }
 }
@@ -774,7 +775,7 @@ function decide(action, reason, note, s = job()) {
     anim = s.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translate(' + out[0] + 'px,' + out[1] + 'px) scale(.98)' }], { duration: 220, easing: 'cubic-bezier(0.4, 0, 1, 1)', fill: 'forwards' });
     store.set('clearlist.enter', out[0] ? 1 : 0);
   }
-  send({ key, action, reason: reason || null, note: note || null }, { last, place, wait: anim && anim.finished, undoAnim: () => anim && anim.cancel(), toast: { msg: msg + ' · ' + title, undo: last } });
+  send({ key, action, reason: reason || null, note: note || null }, { last, place, wait: anim && anim.finished, undoAnim: () => { if (anim) anim.cancel(); try { sessionStorage.removeItem('clearlist.enter'); } catch {} }, toast: { msg: msg + ' · ' + title, undo: last } });
 }
 function askWhy(s) { if (s) openPop(s.querySelector('[data-act="not_for_me"]'), (r, n) => decide('not_for_me', r, n, s)); }
 if (list) list.addEventListener('click', (e) => { const r = e.target.closest('.row'); if (r) select(Number(r.dataset.i), { toCard: true }); });
