@@ -1,0 +1,17 @@
+// The Clearlist daily page: http://127.0.0.1:4318 (local only).
+//   node scripts/daily-server.mjs [--port 4318] [--db <sourcing.db>]
+// Reads the store on every request, so it can stay running while the daily task refreshes data.
+import http from 'node:http';
+import { parseArgs } from 'node:util';
+import { openStore } from '../server/sourcing/store.js';
+import { dataDir, dataPath } from '../server/config.js';
+import { createApp } from '../server/daily/app.js';
+
+const { values } = parseArgs({ options: { port: { type: 'string', default: '4318' }, db: { type: 'string', default: dataPath('sourcing.db') } } });
+const port = Number(values.port);
+const store = openStore(values.db);
+const server = http.createServer(createApp({ store, dir: dataDir(), port }));
+server.listen(port, '127.0.0.1', () => console.log(`Clearlist daily page: http://127.0.0.1:${port}`));
+const stop = () => server.close(() => { store.close(); process.exit(0); });
+process.on('SIGINT', stop);
+process.on('SIGTERM', stop);

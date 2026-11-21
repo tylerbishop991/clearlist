@@ -12,7 +12,9 @@
     "seeds:build": "node scripts/build-dfw-seeds.mjs",
     "source:dfw": "node server/sourcing/cli.js",
     "source:report": "node scripts/coverage-report.mjs",
-    "scan:secrets": "node scripts/scan-secrets.mjs --tree ."
+    "scan:secrets": "node scripts/scan-secrets.mjs --tree .",
+    "match": "node scripts/match-run.mjs",
+    "daily": "node scripts/daily-server.mjs"
   },
   "license": "MIT"
 }
