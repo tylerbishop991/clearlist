@@ -302,10 +302,10 @@ section.job .dh { border-radius:22px 22px 0 0; padding:26px 26px 18px; }
 section.job .meta { padding:0 26px 20px; }
 .grid2 { display:grid; grid-template-columns:minmax(0,1.15fr) minmax(0,1fr); gap:14px; padding:0 22px; align-items:start; }
 .grid2 .stack { display:grid; gap:14px; }
-section.job > .sec.skills { margin:14px 22px 0; }
 .actions.dock { position:sticky; bottom:16px; top:auto; z-index:3; margin:18px 14px 14px; display:flex; align-items:center; gap:10px; padding:10px; border:1px solid var(--line); border-radius:16px; background:color-mix(in oklab, var(--raised) 92%, transparent); backdrop-filter:blur(10px); box-shadow:var(--shadow-md); flex-wrap:nowrap; }
 .dock .spacer { flex:1; }
 .dock .navb { width:42px; justify-content:center; padding:0; font-size:17px; }
+.dock .navb[aria-disabled="true"] { opacity:.45; cursor:default; }
 .caught { margin-bottom:14px; }
 .page-h { margin-bottom:18px; }
 .board { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:16px; align-items:start; }
@@ -348,7 +348,7 @@ section.job > .sec.skills { margin:14px 22px 0; }
   .actions.dock { position:fixed; left:0; right:0; bottom:0; margin:0; border-radius:0; border-width:1px 0 0; padding:10px 12px; z-index:4; }
   .dock .b { min-height:44px; flex:1 1 auto; justify-content:center; padding:8px 10px; white-space:nowrap; gap:6px; }
   .dock kbd, .dock .wide, .dock .spacer, .dock .navb { display:none; }
-  .grid2 { grid-template-columns:1fr; padding:0 14px; } section.job > .sec.skills { margin:14px 14px 0; }
+  .grid2 { grid-template-columns:1fr; padding:0 14px; }
   section.job { margin-bottom:8px; }
   .row { width:214px; min-height:52px; }
   .pop .chips button, button.status { min-height:44px; padding:6px 12px; }
@@ -440,7 +440,7 @@ function layout({ title, active, status, nav, now, body, nonce, script = '' }) {
   const fresh = last ? `<div class="fresh${status.problems.length ? ' stale' : ''}" title="${esc(status.update?.current || '')}"><i></i><span>Updated ${esc(when(last, now))}</span></div>` : '<div class="fresh stale"><i></i><span>No run yet</span></div>';
   const run = nav && nav.total != null ? `<div class="runcard"><span class="label">Today's run</span><dl>
 <div><dt>Checked</dt><dd class="num">${nav.total}</dd></div><div><dt>Worth a look</dt><dd class="num">${nav.today}</dd></div>
-<div><dt>Filtered out</dt><dd class="num">${nav.hidden}</dd></div><div><dt>Decided</dt><dd class="num">${nav.decided ?? nav.done}</dd></div></dl></div>` : '';
+<div><dt>Filtered out</dt><dd class="num">${nav.hidden}</dd></div><div><dt>Decided</dt><dd class="num">${nav.decided}</dd></div></dl></div>` : '';
   const keyline = active === '/' ? '<p class="keyline"><kbd>j</kbd>/<kbd>k</kbd> move · <kbd>a</kbd> applied · <kbd>s</kbd> save · <kbd>n</kbd> not for me · <kbd>u</kbd> undo · <kbd>?</kbd> all keys</p>' : '';
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)} · Clearlist</title><style nonce="${nonce}">${CSS}</style></head><body>
@@ -495,8 +495,7 @@ function detail(r, i, sel, now) {
 <div class="dh">${mono(r.company, true)}<div><h2><a href="${url}" target="_blank" rel="noopener noreferrer">${esc(r.title)}</a></h2><div class="c" title="${esc(r.location || '')}">${esc(r.company)} · ${esc(places(r.location))}</div></div>
 <div class="dial">${ring(r.score, r.confidence === 'limited', 64)}<div class="band ${band(r.score)[0]}">${r.confidence === 'limited' ? 'Limited details' : `${band(r.score)[1]} match`}</div></div></div>
 <div class="meta">${fact('Pay', s.pay, 'pay')}${fact('Setup', s.setup)}${fact('Experience', s.years ? `${s.years}+ yrs` : null)}${fact('Degree', s.degree)}${fact('Posted', age === null ? null : age === 0 ? 'Today' : `${plural(age, 'day')} ago`)}</div>
-<div class="grid2">${whyBox || '<div></div>'}<div class="stack">${watchBox}${asksBox}</div></div>
-${skillsBox}
+<div class="grid2"><div class="stack">${whyBox}${skillsBox}</div><div class="stack">${watchBox}${asksBox}</div></div>
 <div class="actions dock"><button type="button" class="b navb" data-nav="-1" aria-label="Previous job" title="Previous job (k)">←</button><button type="button" class="b navb" data-nav="1" aria-label="Next job" title="Next job (j)">→</button><span class="spacer"></span>
 <button type="button" class="b nfm" data-act="not_for_me">Not for me <kbd>n</kbd></button>${saved ? '<button type="button" class="b" data-act="cleared" title="Remove from saved">Unsave <kbd>s</kbd></button>' : '<button type="button" class="b" data-act="saved">Save <kbd>s</kbd></button>'}<button type="button" class="b applied" data-act="applied">Applied <kbd>a</kbd></button><a class="b primary" href="${url}" target="_blank" rel="noopener noreferrer"><span>Open<span class="wide"> posting</span></span>${SVG.open}</a></div>
 </section>`;
@@ -552,7 +551,7 @@ export function renderDone({ status, done, saved, decidedEarlier, now, nonce, na
   const nfm = sorted.filter((r) => r.action.action === 'not_for_me').map((r) => item(r, `<button type="button" class="status no" data-chg="${esc(r.dedupe_key)}" title="Change the reason">Not for me${r.action.reason ? ` · ${esc(REASON_LABEL[r.action.reason] || r.action.reason)}` : ''} ▾</button>`, undo(r)));
   const keep = saved.map((r) => item(r, '<span class="status sv">Saved</span>', undo(r, 'Unsave')));
   const lane = (cls, title, items, empty) => `<section class="lane" aria-label="${title}"><h2 class="lane-h ${cls}"><span class="dotc" aria-hidden="true"></span>${title}<span class="pill num">${items.length}</span></h2>${items.join('') || `<p class="empty">${empty}</p>`}</section>`;
-  const body = `<div class="page-h"><h1>Done</h1><p>Today's decisions, newest first. Undo puts a job back on Today. Click a "Not for me" reason to change it.</p></div>
+  const body = `<div class="page-h"><h1>Done</h1><p>What you applied to and passed on today, and the jobs you saved. Undo puts a job back on Today; click a "Not for me" reason to change it.</p></div>
 ${applied.length || nfm.length || keep.length ? `<div class="board">${lane('ap', 'Applied', applied, 'No applications yet today.')}${lane('no', 'Not for me', nfm, 'Nothing passed on yet.')}${lane('sv', 'Saved', keep, 'Nothing saved.')}</div>` : '<p class="empty">Nothing decided yet today.</p>'}
 ${decidedEarlier ? `<p class="note">${decidedEarlier} you decided on before today ${decidedEarlier === 1 ? 'is' : 'are'} not listed.</p>` : ''}${REASON_POP}`;
   return layout({ title: 'Done', active: '/done', status, nav, now, body, nonce, script: DONE_JS });
@@ -688,12 +687,15 @@ function select(i, { focus = true, toCard = false } = {}) {
   sel = Math.max(0, Math.min(rows.length - 1, i));
   rows.forEach((r, j) => r.setAttribute('aria-selected', String(j === sel)));
   jobs.forEach((s, j) => { s.hidden = j !== sel; });
+  ends();
   rows[sel].scrollIntoView({ block: 'nearest', inline: 'nearest' });
   if (focus) rows[sel].focus({ preventScroll: true });
   // On a phone the card sits under the strip: bring its top into view, below the top bar.
   if (toCard && narrow.matches) scrollTo(0, jobs[sel].getBoundingClientRect().top + scrollY - document.querySelector('.side').offsetHeight - 8);
 }
 const job = () => jobs[sel];
+function ends() { document.querySelectorAll('[data-nav]').forEach((b) => b.setAttribute('aria-disabled', String(b.dataset.nav === '-1' ? sel === 0 : sel === rows.length - 1))); }
+ends();
 function decide(action, reason, note, s = job()) {
   if (busy || !s) return;
   const key = s.dataset.key, wasSaved = !!s.querySelector('[data-act="cleared"]');

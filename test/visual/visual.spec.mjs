@@ -52,7 +52,9 @@ for (const scene of SCENES) {
     problems.push(...(await page.evaluate(audit, { phone })));
     if (scene.check) problems.push(...(await scene.check(page)));
 
-    if (PIXELS) await expect.soft(page).toHaveScreenshot(`${info.project.name}-${scene.name}.png`, { fullPage: !scene.viewportOnly });
+    // Phone Today has a fixed dock: capture what the phone shows, not a stitched full page.
+    const viewportOnly = scene.viewportOnly || (phone && scene.name.startsWith('today'));
+    if (PIXELS) await expect.soft(page).toHaveScreenshot(`${info.project.name}-${scene.name}.png`, { fullPage: !viewportOnly });
 
     // Keyboard focus, in the scene's own state (popover, dialog, phone job view): every stop shows a ring.
     for (let i = 0; i < 25; i += 1) {

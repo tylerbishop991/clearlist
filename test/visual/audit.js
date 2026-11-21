@@ -82,7 +82,8 @@ export function audit({ phone }) {
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {
     const el = n.parentElement;
     if (!el || seen.has(el) || !n.textContent.trim() || !visible(el)) continue;
-    if (el.closest('script, style, [disabled], option, input')) continue;
+    // Inactive controls are exempt from contrast (WCAG 1.4.3).
+    if (el.closest('script, style, [disabled], [aria-disabled="true"], option, input')) continue;
     seen.add(el);
     const cs = getComputedStyle(el);
     const fg = parse(el.closest('svg') ? cs.fill : cs.color);
