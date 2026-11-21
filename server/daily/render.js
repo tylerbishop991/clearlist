@@ -92,7 +92,7 @@ main { padding:20px 0 96px; }
 .b:hover { border-color:var(--muted); }
 .b.primary { background:var(--accent); border-color:var(--accent); color:var(--surface); }
 .b.applied { border-color:var(--good); color:var(--good); }
-.b.nfm { border-color:transparent; color:var(--bad); } .b.nfm:hover { background:var(--bad-soft); }
+.b.nfm { border-color:transparent; color:var(--muted); } .b.nfm:hover { background:var(--bg); color:var(--ink); border-color:var(--line); }
 .b.sm { min-height:32px; padding:4px 10px; font-size:13px; }
 .b.back { display:none; }
 .b:disabled { opacity:.6; cursor:default; }
@@ -114,7 +114,7 @@ ul.asks { margin:0; padding-left:18px; font-size:14px; } ul.asks li { margin:3px
 .pop { position:absolute; z-index:6; background:var(--raised); border:1px solid var(--line); border-radius:12px; box-shadow:var(--pop); padding:12px; width:310px; max-width:calc(100vw - 16px); }
 .pop p { margin:0 0 8px; font-size:13px; color:var(--muted); }
 .pop .chips button { font:inherit; font-size:13px; border:1px solid var(--line); background:var(--surface); color:var(--ink); border-radius:999px; padding:5px 10px; cursor:pointer; }
-.pop .chips button:hover { border-color:var(--bad); color:var(--bad); }
+.pop .chips button:hover { border-color:var(--accent); background:var(--accent-soft); }
 .pop input { width:100%; margin-top:10px; font:inherit; font-size:13px; padding:6px 8px; border:1px solid var(--line); border-radius:8px; background:var(--surface); color:var(--ink); }
 .toast { position:fixed; left:50%; bottom:20px; transform:translateX(-50%); background:var(--ink); color:var(--bg); padding:10px 14px; border-radius:10px; box-shadow:var(--pop); display:flex; gap:14px; align-items:center; font-size:14px; z-index:9; white-space:nowrap; max-width:calc(100vw - 32px); }
 .toast span { overflow:hidden; text-overflow:ellipsis; }
@@ -175,6 +175,7 @@ p.err { background:var(--bad-soft); padding:10px 14px; border-radius:10px; }
   .actions .b { min-height:44px; flex:1 1 auto; justify-content:center; padding:8px 10px; white-space:nowrap; gap:6px; }
   .actions kbd, .actions .wide { display:none; }
   .row, .done-row .b { min-height:52px; }
+  .pop .chips button, button.status { min-height:44px; padding:6px 12px; }
   .hints { display:none; }
   .toast { bottom:84px; }
 }
@@ -409,8 +410,9 @@ toastEl.addEventListener('mouseenter', pause); toastEl.addEventListener('focusin
 toastEl.addEventListener('mouseleave', resume); toastEl.addEventListener('focusout', resume);
 function toast(msg, target) { document.getElementById('toast-msg').textContent = msg; undoTarget = target || null; toastUndo.hidden = !undoTarget; toastEl.hidden = false; tPaused = false; arm(6000); }
 // The latest decision in this tab, for u: { key, prev } where prev is 'saved' if the job was saved before.
-function readLast() { try { return JSON.parse(sessionStorage.getItem('clearlist.last')); } catch { return null; } }
-function writeLast(v) { try { if (v) sessionStorage.setItem('clearlist.last', JSON.stringify(v)); else sessionStorage.removeItem('clearlist.last'); } catch {} }
+const today = new Date().toDateString();
+function readLast() { try { const v = JSON.parse(sessionStorage.getItem('clearlist.last')); return v && v.day === today ? v : null; } catch { return null; } }
+function writeLast(v) { try { if (v) sessionStorage.setItem('clearlist.last', JSON.stringify({ ...v, day: today })); else sessionStorage.removeItem('clearlist.last'); } catch {} }
 // opts: { last (undefined = leave as is, null = forget), place, toast }. Nothing is remembered unless the POST succeeded.
 async function send(body, opts = {}) {
   if (busy) return; busy = true;
@@ -419,13 +421,15 @@ async function send(body, opts = {}) {
   if (opts.last !== undefined) writeLast(opts.last);
   if (opts.place) store.set('clearlist.place', opts.place);
   if (opts.toast) store.set('clearlist.toast', opts.toast);
-  location.reload();
+  // Leaving the phone job view: step back out of its history entry first, so Back never goes nowhere.
+  if (history.state && history.state.reading) { addEventListener('popstate', () => location.reload(), { once: true }); history.back(); }
+  else location.reload();
 }
 function undo() {
   const t = undoTarget || readLast();
   if (!t) return toast('Nothing to undo');
   // Undo restores what was there before: a job that was saved goes back to Saved.
-  send({ key: t.key, action: t.prev === 'saved' ? 'saved' : 'cleared' }, { last: null, toast: { msg: 'Undone' } });
+  send({ key: t.key, action: t.prev === 'saved' ? 'saved' : 'cleared' }, { last: null, place: t.place, toast: { msg: 'Undone' } });
 }
 toastUndo.addEventListener('click', undo);
 const pending = store.get('clearlist.toast'); if (pending) toast(pending.msg, pending.undo);
@@ -483,7 +487,7 @@ function reading(on, fromHistory = false) {
   if (!home || !narrow.matches || on === isReading()) return;
   home.classList.toggle('reading', on);
   if (on) {
-    if (!fromHistory) history.pushState({ reading: true }, '');
+    if (!fromHistory && !(history.state && history.state.reading)) history.pushState({ reading: true }, '');
     scrollTo(0, home.getBoundingClientRect().top + scrollY - 64);
     jobs[sel].querySelector('[data-back]').focus({ preventScroll: true });
   } else {
@@ -491,7 +495,8 @@ function reading(on, fromHistory = false) {
     select(sel);
   }
 }
-addEventListener('popstate', () => { if (isReading()) reading(false, true); });
+addEventListener('popstate', () => { closePop(); if (isReading()) reading(false, true); });
+if (history.state && history.state.reading) history.replaceState(null, '');
 narrow.addEventListener('change', () => { if (home) home.classList.remove('reading'); select(sel, false); });
 const job = () => jobs[sel];
 function decide(action, reason, note, s = job()) {
@@ -500,8 +505,9 @@ function decide(action, reason, note, s = job()) {
   const title = s.querySelector('.dh h2 a').textContent;
   const msg = action === 'applied' ? 'Marked applied' : action === 'saved' ? 'Saved for later' : action === 'cleared' ? 'Removed from saved' : 'Not for me · ' + REASON_NAMES[reason];
   // What Undo puts back: unsaving is undone by saving again; anything else by restoring the saved state (or none).
-  const last = { key, prev: action === 'cleared' ? 'saved' : action === 'saved' ? null : wasSaved ? 'saved' : null };
-  send({ key, action, reason: reason || null, note: note || null }, { last, place: { sel: jobs.indexOf(s), y: scrollY }, toast: { msg: msg + ' · ' + title, undo: last } });
+  const place = { sel: jobs.indexOf(s), y: scrollY };
+  const last = { key, place, prev: action === 'cleared' ? 'saved' : action === 'saved' ? null : wasSaved ? 'saved' : null };
+  send({ key, action, reason: reason || null, note: note || null }, { last, place, toast: { msg: msg + ' · ' + title, undo: last } });
 }
 function askWhy(s) {
   if (!s) return;
