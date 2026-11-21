@@ -87,7 +87,10 @@ try {
   Release '0.1.2' {
     $store = Join-Path $work 'server\sourcing\store.js'
     $src = [IO.File]::ReadAllText($store)
-    $src = $src.Replace("{ version: 1, name: 'baseline', sql: BASELINE },", "{ version: 1, name: 'baseline', sql: BASELINE },`n  { version: 2, name: 'broken', sql: 'ALTER TABLE no_such_table ADD COLUMN x TEXT;' },")
+    # Append a migration after the last real one, whatever its number.
+    $next = 1 + (([regex]::Matches($src, '\{ version: (\d+), name:') | ForEach-Object { [int]$_.Groups[1].Value }) | Measure-Object -Maximum).Maximum
+    $at = $src.IndexOf('];', $src.IndexOf('export const MIGRATIONS = ['))
+    $src = $src.Insert($at, "  { version: $next, name: 'broken', sql: 'ALTER TABLE no_such_table ADD COLUMN x TEXT;' },`n")
     [IO.File]::WriteAllText($store, $src)
   }
   $r = Update @()
