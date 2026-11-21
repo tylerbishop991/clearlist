@@ -165,8 +165,13 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
       const status = runStatus({ dir, now: now() });
       const html = (body) => send(res, 200, 'text/html; charset=utf-8', body, nonce);
       const t = now();
-      const today = todayModel();
-      const page = { status, nonce, now: t, nav: today.nav };
+      // Today and Done need the store. The nav counts on other pages are a nicety: a store problem
+      // must not take down Settings, where the problem may need fixing.
+      const needsToday = url.pathname === '/' || url.pathname === '/done';
+      let today = null;
+      if (needsToday) today = todayModel();
+      else if (url.pathname === '/filtered' || url.pathname === '/settings') { try { today = todayModel(); } catch { today = null; } }
+      const page = { status, nonce, now: t, nav: today?.nav ?? null };
       if (url.pathname === '/') return html(renderToday({ ...page, ...today }));
       if (url.pathname === '/done') return html(renderDone({ ...page, done: today.done, saved: today.shown.filter((r) => r.action?.action === 'saved'), decidedEarlier: today.decidedEarlier }));
       if (url.pathname === '/filtered') return html(renderFiltered({ ...page, ...filteredModel() }));
@@ -182,7 +187,15 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
           settings = settingsFrom({}, {});
           profileProblem = `settings.json could not be read, so defaults are shown and saving is refused until it is fixed or deleted: ${err.message}`;
         }
-        const hiddenBy = Object.fromEntries(filteredModel().groups.filter((g) => g.id.startsWith('rule:')).map((g) => [g.id.slice(5), g.rows.length]));
+        // Every hidden job a rule rejected counts for that rule, even when it is filed under another
+        // group (location, say) or another rule also rejected it.
+        const hiddenBy = {};
+        try {
+          for (const r of store.matchResults()) {
+            if (r.status !== 'hidden') continue;
+            for (const id of new Set(r.rejected_by || [])) hiddenBy[id] = (hiddenBy[id] || 0) + 1;
+          }
+        } catch { /* counts are optional */ }
         return html(renderSettings({ ...page, rules: settings.rejectRules, showAt: settings.matching.showAt, levels: LEVELS, profileProblem, hiddenBy }));
       }
       if (url.pathname === '/api/status') return json(res, 200, status);

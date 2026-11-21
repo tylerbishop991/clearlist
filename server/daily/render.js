@@ -57,7 +57,7 @@ main { padding:20px 0 96px; }
 .head p { margin:4px 0 20px; color:var(--muted); } .head p b { color:var(--ink); }
 .today { display:grid; grid-template-columns:minmax(340px,420px) 1fr; gap:24px; align-items:start; }
 .col { min-width:0; display:flex; flex-direction:column; gap:8px; }
-.list { display:flex; flex-direction:column; gap:4px; min-width:0; }
+.list, .list > [role=group] { display:flex; flex-direction:column; gap:4px; min-width:0; }
 .row { display:grid; grid-template-columns:32px 1fr auto; gap:10px; align-items:center; padding:8px 12px; border-radius:10px; background:var(--surface); border:1px solid var(--line); cursor:pointer; text-align:left; font:inherit; color:inherit; width:100%; transition:background .12s ease-out, border-color .12s ease-out; }
 .row:hover { border-color:var(--muted); }
 .row[aria-selected="true"] { background:var(--accent-soft); border-color:var(--accent); box-shadow:inset 3px 0 0 var(--accent); }
@@ -188,6 +188,7 @@ p.err { background:var(--bad-soft); padding:10px 14px; border-radius:10px; }
   .dh { padding:16px; } .sec, .actions { padding-left:16px; padding-right:16px; }
   .ev summary, .ev .line { flex-wrap:wrap; row-gap:0; } .ev summary span, .ev .line span { flex-basis:100%; padding-left:24px; }
 }
+@media (max-width:389px) { nav a { padding:6px 6px; font-size:13px; } nav .pill { padding:0 5px; } }
 @media (prefers-reduced-motion: reduce) { * { transition-duration:.01ms !important; animation-duration:.01ms !important; } }
 `;
 
@@ -324,8 +325,8 @@ export function renderToday({ status, shown, done, counts, now, nonce, nav }) {
   const caught = counts && !open.length ? `<div class="caught"><h2>All caught up for today</h2>
 <p><span class="num">${done.length}</span> decided today · <span class="num">${count('applied')}</span> applied · <span class="num">${saved.length}</span> saved · <span class="num">${count('not_for_me')}</span> not for me</p>
 <a href="/done">See what you decided</a><a href="/filtered">Look through filtered out</a></div>` : '';
-  const rows = open.map((r, i) => row(r, i, sel, now)).join('')
-    + (saved.length ? `<div class="label sub" role="presentation">Saved</div>${saved.map((r, j) => row(r, open.length + j, sel, now)).join('')}` : '');
+  const rows = (open.length ? `<div role="group" aria-label="To review">${open.map((r, i) => row(r, i, sel, now)).join('')}</div>` : '')
+    + (saved.length ? `<div role="group" aria-labelledby="saved-l"><div class="label sub" id="saved-l">Saved</div>${saved.map((r, j) => row(r, open.length + j, sel, now)).join('')}</div>` : '');
   const body = `<div class="head"><h1>Today</h1><p>${lead}</p></div>
 ${ordered.length || caught ? `<div class="today" id="today">
 <div class="col">${caught}${ordered.length ? `<div class="list" role="listbox" aria-label="Jobs worth a look" id="list">${rows}</div>
@@ -358,7 +359,7 @@ export function reasonText(s) {
 }
 
 export function renderFiltered({ status, groups, total, now, nonce, nav }) {
-  const ruleOf = (g) => (g.id?.startsWith('rule:') ? `#rule-${g.id.slice(5)}` : '');
+  const ruleOf = (g) => (g.id?.startsWith('rule:') ? `#rule-${esc(encodeURIComponent(g.id.slice(5)))}` : '');
   const body = `<div class="narrow"><div class="page-h"><h1>Filtered out</h1><p>${plural(total, 'job')} hidden today, each with the reason. Biggest groups first. If a group looks wrong, change it in Settings.</p></div>
 ${groups.map((g) => `<details class="group"><summary>${esc(g.label)} <span class="pill num">${g.rows.length}</span>${ruleOf(g) ? `<a href="/settings${ruleOf(g)}">Change this rule →</a>` : ''}</summary>${g.rows.slice(0, 200).map((r) => `<div class="hrow"><div class="t"><a href="${esc(safeUrl(r.url))}" target="_blank" rel="noopener noreferrer">${esc(r.title)}</a><div>${esc(r.company)}${r.location ? ` · ${esc(places(r.location))}` : ''}</div></div><span class="reason" title="${esc(reasonText(r.reasons[0]))}">${esc(reasonText(r.reasons[0]))}</span></div>`).join('')}${g.rows.length > 200 ? `<p class="note more">and ${g.rows.length - 200} more</p>` : ''}</details>`).join('') || '<p class="empty">Nothing was filtered out.</p>'}</div>`;
   return layout({ title: 'Filtered out', active: '/filtered', status, nav, now, body, nonce });
@@ -397,87 +398,122 @@ const POST = `async function post(url, body) {
 }
 const store = { get(k) { try { const v = JSON.parse(sessionStorage.getItem(k)); sessionStorage.removeItem(k); return v; } catch { return null; } }, set(k, v) { try { sessionStorage.setItem(k, JSON.stringify(v)); } catch {} } };`;
 
-// Toast that survives the reload: { msg, undo: dedupe_key | null }. Paused while hovered or focused.
+// Toast that survives the reload: { msg, undo: { key, prev } | null }. Paused while hovered or
+// focused. A decision's undo target is stored only after the server has recorded it.
 const TOAST_JS = `const toastEl = document.getElementById('toast'), toastUndo = document.getElementById('toast-undo');
-let tt = null, tLeft = 0, tStart = 0, tPaused = false, undoKey = null, busy = false;
-function arm(ms) { clearTimeout(tt); tLeft = ms; tStart = Date.now(); tt = setTimeout(() => { toastEl.hidden = true; undoKey = null; }, ms); }
+let tt = null, tLeft = 0, tStart = 0, tPaused = false, undoTarget = null, busy = false;
+function arm(ms) { clearTimeout(tt); tLeft = ms; tStart = Date.now(); tt = setTimeout(() => { toastEl.hidden = true; undoTarget = null; }, ms); }
 function pause() { if (tPaused || toastEl.hidden) return; tPaused = true; clearTimeout(tt); tLeft -= Date.now() - tStart; }
 function resume() { if (!tPaused) return; tPaused = false; arm(Math.max(1500, tLeft)); }
 toastEl.addEventListener('mouseenter', pause); toastEl.addEventListener('focusin', pause);
 toastEl.addEventListener('mouseleave', resume); toastEl.addEventListener('focusout', resume);
-function toast(msg, key) { document.getElementById('toast-msg').textContent = msg; undoKey = key || null; toastUndo.hidden = !undoKey; toastEl.hidden = false; tPaused = false; arm(6000); }
-async function send(body, next) {
+function toast(msg, target) { document.getElementById('toast-msg').textContent = msg; undoTarget = target || null; toastUndo.hidden = !undoTarget; toastEl.hidden = false; tPaused = false; arm(6000); }
+// The latest decision in this tab, for u: { key, prev } where prev is 'saved' if the job was saved before.
+function readLast() { try { return JSON.parse(sessionStorage.getItem('clearlist.last')); } catch { return null; } }
+function writeLast(v) { try { if (v) sessionStorage.setItem('clearlist.last', JSON.stringify(v)); else sessionStorage.removeItem('clearlist.last'); } catch {} }
+// opts: { last (undefined = leave as is, null = forget), place, toast }. Nothing is remembered unless the POST succeeded.
+async function send(body, opts = {}) {
   if (busy) return; busy = true;
-  try { await post('/api/action', body); if (next) store.set('clearlist.toast', next); location.reload(); }
-  catch (e) { busy = false; toast('Could not save: ' + e.message); }
+  try { await post('/api/action', body); }
+  catch (e) { busy = false; toast('Could not save: ' + e.message); return; }
+  if (opts.last !== undefined) writeLast(opts.last);
+  if (opts.place) store.set('clearlist.place', opts.place);
+  if (opts.toast) store.set('clearlist.toast', opts.toast);
+  location.reload();
 }
-// u undoes your latest decision even after the toast has gone; it is remembered for this tab.
-function lastKey() { try { return sessionStorage.getItem('clearlist.last'); } catch { return null; } }
 function undo() {
-  const k = undoKey || lastKey(); if (!k) return toast('Nothing to undo');
-  try { sessionStorage.removeItem('clearlist.last'); } catch {}
-  send({ key: k, action: 'cleared' }, { msg: 'Undone' });
+  const t = undoTarget || readLast();
+  if (!t) return toast('Nothing to undo');
+  // Undo restores what was there before: a job that was saved goes back to Saved.
+  send({ key: t.key, action: t.prev === 'saved' ? 'saved' : 'cleared' }, { last: null, toast: { msg: 'Undone' } });
 }
 toastUndo.addEventListener('click', undo);
 const pending = store.get('clearlist.toast'); if (pending) toast(pending.msg, pending.undo);
 const pop = document.getElementById('pop');
-let popDone = null;
+let popDone = null, popFrom = null;
 function openPop(btn, done) {
-  if (!pop) return;
-  popDone = done; pop.hidden = false; document.getElementById('pop-note').value = '';
-  const r = btn.getBoundingClientRect();
+  if (!pop || !btn) return;
+  popDone = done; popFrom = btn; pop.hidden = false; document.getElementById('pop-note').value = '';
+  const r = btn.getBoundingClientRect(), h = pop.offsetHeight;
+  // Below the button, or above it when there is no room (the phone action bar sits at the bottom).
+  const top = r.bottom + 6 + h > innerHeight ? r.top - h - 6 : r.bottom + 6;
   pop.style.left = Math.max(8, Math.min(r.left + scrollX, scrollX + innerWidth - pop.offsetWidth - 8)) + 'px';
-  pop.style.top = (r.bottom + scrollY + 6) + 'px';
-  pop.querySelector('button').focus();
+  pop.style.top = Math.max(scrollY + 8, top + scrollY) + 'px';
+  pop.querySelector('button').focus({ preventScroll: true });
 }
-function closePop() { if (pop) pop.hidden = true; popDone = null; }
-if (pop) pop.addEventListener('click', (e) => { const b = e.target.closest('[data-r]'); if (b) popDone(b.dataset.r, document.getElementById('pop-note').value || null); });
+function closePop() {
+  if (!pop || pop.hidden) return;
+  pop.hidden = true; popDone = null;
+  if (popFrom && popFrom.isConnected) popFrom.focus({ preventScroll: true });
+  popFrom = null;
+}
+if (pop) pop.addEventListener('click', (e) => { const b = e.target.closest('[data-r]'); if (b) { const done = popDone; const note = document.getElementById('pop-note').value || null; closePop(); done(b.dataset.r, note); } });
 document.addEventListener('click', (e) => { if (pop && !pop.hidden && !e.target.closest('#pop, [data-act="not_for_me"], [data-chg]')) closePop(); });
 const REASONS = ${JSON.stringify(NOT_FOR_ME_REASONS)};
 const REASON_NAMES = Object.fromEntries(REASONS);
+// While the reason popover is open it owns the keyboard: Esc closes, 1 to 7 pick, everything else
+// (j, k, a, s...) is ignored so a decision can never land on another job.
 function popKeys(e) {
   if (!pop || pop.hidden) return false;
-  if (e.key === 'Escape') { closePop(); return true; }
-  if (/^[1-7]$/.test(e.key) && !e.target.closest('input')) { popDone(REASONS[Number(e.key) - 1][0], document.getElementById('pop-note').value || null); return true; }
-  return e.target.closest('input') !== null;
+  if (e.key === 'Escape') { e.preventDefault(); closePop(); }
+  else if (/^[1-7]$/.test(e.key) && !e.target.closest('input')) {
+    e.preventDefault();
+    const done = popDone, note = document.getElementById('pop-note').value || null;
+    closePop(); done(REASONS[Number(e.key) - 1][0], note);
+  }
+  return true;
 }`;
 
 const TODAY_JS = `const home = document.getElementById('today'), list = document.getElementById('list');
 const rows = [...document.querySelectorAll('.row')], jobs = [...document.querySelectorAll('section.job')];
 const narrow = matchMedia('(max-width: 959px)');
 let sel = 0;
+const isReading = () => !!home && home.classList.contains('reading');
 function select(i, focus = true) {
   if (!rows.length) return;
   sel = Math.max(0, Math.min(rows.length - 1, i));
   rows.forEach((r, j) => r.setAttribute('aria-selected', String(j === sel)));
   jobs.forEach((s, j) => { s.hidden = j !== sel; });
-  document.getElementById('detail').scrollTop = 0;
-  if (focus && !home.classList.contains('reading')) { rows[sel].focus({ preventScroll: true }); rows[sel].scrollIntoView({ block: 'nearest' }); }
+  const d = document.getElementById('detail'); if (d) d.scrollTop = 0;
+  if (isReading()) scrollTo(0, home.getBoundingClientRect().top + scrollY - 64);
+  else if (focus) { rows[sel].focus({ preventScroll: true }); rows[sel].scrollIntoView({ block: 'nearest' }); }
 }
-function reading(on) {
-  if (!narrow.matches) return;
+// Phone: the job is its own page. It is a history entry, so the phone's Back button returns to the list.
+function reading(on, fromHistory = false) {
+  if (!home || !narrow.matches || on === isReading()) return;
   home.classList.toggle('reading', on);
-  if (on) { scrollTo(0, home.getBoundingClientRect().top + scrollY - 64); jobs[sel].querySelector('[data-back]').focus({ preventScroll: true }); }
-  else select(sel);
+  if (on) {
+    if (!fromHistory) history.pushState({ reading: true }, '');
+    scrollTo(0, home.getBoundingClientRect().top + scrollY - 64);
+    jobs[sel].querySelector('[data-back]').focus({ preventScroll: true });
+  } else {
+    if (!fromHistory && history.state && history.state.reading) history.back();
+    select(sel);
+  }
 }
-narrow.addEventListener('change', () => { home.classList.remove('reading'); select(sel, false); });
+addEventListener('popstate', () => { if (isReading()) reading(false, true); });
+narrow.addEventListener('change', () => { if (home) home.classList.remove('reading'); select(sel, false); });
 const job = () => jobs[sel];
-function title(s) { return s.querySelector('.dh h2 a').textContent; }
-function decide(action, reason, note) {
-  const s = job(); if (!s) return;
-  const key = s.dataset.key;
-  // Next time the page opens, the same place in the list is selected.
-  store.set('clearlist.place', { sel, y: scrollY });
-  try { if (action === 'cleared') sessionStorage.removeItem('clearlist.last'); else sessionStorage.setItem('clearlist.last', key); } catch {}
+function decide(action, reason, note, s = job()) {
+  if (busy || !s) return;
+  const key = s.dataset.key, wasSaved = !!s.querySelector('[data-act="cleared"]');
+  const title = s.querySelector('.dh h2 a').textContent;
   const msg = action === 'applied' ? 'Marked applied' : action === 'saved' ? 'Saved for later' : action === 'cleared' ? 'Removed from saved' : 'Not for me · ' + REASON_NAMES[reason];
-  send({ key, action, reason: reason || null, note: note || null }, { msg: msg + ' · ' + title(s), undo: action === 'cleared' ? null : key });
+  // What Undo puts back: unsaving is undone by saving again; anything else by restoring the saved state (or none).
+  const last = { key, prev: action === 'cleared' ? 'saved' : action === 'saved' ? null : wasSaved ? 'saved' : null };
+  send({ key, action, reason: reason || null, note: note || null }, { last, place: { sel: jobs.indexOf(s), y: scrollY }, toast: { msg: msg + ' · ' + title, undo: last } });
+}
+function askWhy(s) {
+  if (!s) return;
+  if (narrow.matches) reading(true);
+  openPop(s.querySelector('[data-act="not_for_me"]'), (r, n) => decide('not_for_me', r, n, s));
 }
 if (list) list.addEventListener('click', (e) => { const r = e.target.closest('.row'); if (!r) return; select(Number(r.dataset.i)); reading(true); });
 document.addEventListener('click', (e) => {
   if (e.target.closest('[data-back]')) return reading(false);
   const b = e.target.closest('[data-act]'); if (!b) return;
-  if (b.dataset.act === 'not_for_me') openPop(b, (r, n) => { closePop(); decide('not_for_me', r, n); });
-  else decide(b.dataset.act);
+  const s = b.closest('section.job');
+  if (b.dataset.act === 'not_for_me') askWhy(s); else decide(b.dataset.act, null, null, s);
 });
 const keys = document.getElementById('keys');
 document.addEventListener('keydown', (e) => {
@@ -487,15 +523,15 @@ document.addEventListener('keydown', (e) => {
   const onPage = e.target === document.body || e.target.closest('.row, section.job');
   if (e.key === '?') { e.preventDefault(); keys.showModal(); }
   else if (e.key === 'Escape') reading(false);
+  else if (e.key === 'u') undo();
   else if (!jobs.length) return;
   else if (e.key === 'j' || (e.key === 'ArrowDown' && onPage)) { e.preventDefault(); select(sel + 1); }
   else if (e.key === 'k' || (e.key === 'ArrowUp' && onPage)) { e.preventDefault(); select(sel - 1); }
   else if (e.key === 'a') decide('applied');
   else if (e.key === 's') decide(job().querySelector('[data-act="cleared"]') ? 'cleared' : 'saved');
-  else if (e.key === 'n') { if (narrow.matches) reading(true); const b = job().querySelector('[data-act="not_for_me"]'); openPop(b, (r, n) => { closePop(); decide('not_for_me', r, n); }); }
-  else if (e.key === 'u') undo();
+  else if (e.key === 'n') askWhy(job());
   else if (e.key === 'o' && onPage) {
-    if (narrow.matches && !home.classList.contains('reading')) return reading(true);
+    if (narrow.matches && !isReading()) return reading(true);
     const a = job().querySelector('.dh h2 a'); if (a.getAttribute('href') !== '#') window.open(a.href, '_blank', 'noopener');
   }
 });
@@ -504,9 +540,13 @@ if (place && rows.length) { select(Math.min(place.sel, rows.length - 1), false);
 
 const DONE_JS = `document.addEventListener('click', (e) => {
   const u = e.target.closest('[data-undo]');
-  if (u) return send({ key: u.dataset.undo, action: 'cleared' }, { msg: 'Back on Today' });
+  if (u) {
+    // Undoing here also retires it as the target of u on Today, so it cannot be undone twice.
+    const k = u.dataset.undo, l = readLast();
+    return send({ key: k, action: 'cleared' }, { last: l && l.key === k ? null : undefined, toast: { msg: u.textContent === 'Unsave' ? 'Removed from saved' : 'Back on Today' } });
+  }
   const c = e.target.closest('[data-chg]');
-  if (c) openPop(c, (r, n) => { closePop(); send({ key: c.dataset.chg, action: 'not_for_me', reason: r, note: n }, { msg: 'Reason changed to ' + REASON_NAMES[r] }); });
+  if (c) openPop(c, (r, n) => send({ key: c.dataset.chg, action: 'not_for_me', reason: r, note: n }, { toast: { msg: 'Reason changed to ' + REASON_NAMES[r] } }));
 });
 document.addEventListener('keydown', (e) => { if (!e.ctrlKey && !e.metaKey && !e.altKey) popKeys(e); });`;
 

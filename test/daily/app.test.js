@@ -215,12 +215,32 @@ test('an empty store re-check says so instead of reporting zero jobs', async () 
   const prev = app;
   app = emptyApp;
   try {
+    // Every page renders with nothing in the store.
+    for (const page of ['/', '/done', '/filtered', '/settings']) assert.equal((await call('GET', page)).status, 200, page);
+    assert.match((await call('GET', '/')).text, /No results yet/);
     const r = (await post('/api/settings', { showAt: 60 })).json();
     assert.match(r.warning, /no open jobs/);
+    // A failing store takes down Today, not Settings (where the problem may need fixing).
+    const broken = { matchResults() { throw new Error('disk gone'); } };
+    app = createApp({ store: broken, dir, port, now: () => NOW });
+    assert.equal((await call('GET', '/')).status, 500);
+    const s = await call('GET', '/settings');
+    assert.equal(s.status, 200);
+    assert.match(s.text, /Save and re-check/);
   } finally {
     app = prev;
     empty.close();
   }
+});
+
+test('Today list groups: options sit in groups, saved ones under a labelled Saved group', async () => {
+  const key = store.matchResults().find((r) => r.status === 'shown').dedupe_key;
+  await post('/api/action', { key, action: 'saved' });
+  const page = (await call('GET', '/')).text;
+  assert.match(page, /role="listbox"[^>]*><div role="group" aria-label="To review">/);
+  assert.match(page, /<div role="group" aria-labelledby="saved-l"><div class="label sub" id="saved-l">Saved<\/div><button[^>]*role="option"/);
+  assert.doesNotMatch(page, /role="presentation"/);
+  await post('/api/action', { key, action: 'cleared' });
 });
 
 test('escaping helpers', () => {
