@@ -125,6 +125,29 @@ test('review cases: optional or welcoming language asks, mainframe exits and non
   assert.deepEqual(ids(job({ extra: ['- 8+ years in QA automation'] })), ['yearsAbove']);
 });
 
+test('sign-off cases: common phrasings that must still hide', () => {
+  for (const line of [
+    '7 years of IT experience', '7+ years of technical support experience', '8 years of software QA experience',
+    '6+ years of DevOps experience', '7+ years QA experience', '7+ years of Linux administration',
+    'Minimum of 7 years', 'Minimum 7 years required', '7+ yrs of experience', '7 plus years of experience',
+    '8+ years of experience in QA; ISTQB certification is a plus',
+    '8+ years of experience in IT support, including 2 years in a lead or supervisory role',
+    '8+ years of software engineering experience, with 4+ years building distributed systems',
+  ]) assert.deepEqual(ids(job({ extra: [`- ${line}`] })), ['yearsAbove'], line);
+  for (const t of [
+    'Staff DevOps Engineer', 'Staff Reliability Engineer', 'Staff Support Engineer', 'Staff QA Analyst',
+    'Staff Database Reliability Engineer', 'Staff Business Systems Analyst',
+    'QA Engineer, Senior', 'Support Engineer - Senior', 'Application Support Analyst (Senior)',
+    'IT Support Specialist - Lead', 'SRE, Principal', 'Application Support - Senior Analyst', 'Snr Help Desk Analyst',
+  ]) assert.deepEqual(ids(job({ title: t })), ['seniority'], t);
+  for (const t of ['Engineer, FPGA Design', 'QA Engineer - Design Verification']) assert.deepEqual(ids(job({ title: t })), ['chipHardware'], t);
+  for (const t of ['Help Desk Technician (Spanish)', 'Technical Support Engineer - Japanese', 'Mandarin Support Engineer']) {
+    assert.deepEqual(ids(job({ title: t })), ['secondLanguage'], t);
+  }
+  assert.deepEqual(ids(job({ extra: ['- Support mainframe batch jobs and migrate data between DB2 tables'] })), ['mainframe']);
+  assert.deepEqual(ids(job({ extra: ['- 2+ years of experience; we have 20 years in business'] })), []);
+});
+
 test('defaults cannot be changed through resolved settings, and partial rules keep the rest on', () => {
   const r = resolveRejectRules({});
   r.seniority.levels.push('x');

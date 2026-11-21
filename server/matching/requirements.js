@@ -62,7 +62,9 @@ export function extractRequirements(description, { keepOther = false } = {}) {
     if (!type && keepOther) type = 'other';
     if (!type) continue;
     const level = ADVANCED.test(line) ? 'advanced' : INTERMEDIATE.test(line) ? 'intermediate' : null;
-    out.push({ text: line, required: lineRequired, type, skills, years, level, anyOf: skills.length > 1 && ANY_OF.test(line) });
+    // inRequiredSection: under a requirements heading even if the line itself says "a plus" for
+    // part of it ("8+ years in QA; ISTQB is a plus"), so a rule can judge the clause.
+    out.push({ text: line, required: lineRequired, inRequiredSection: required, type, skills, years, level, anyOf: skills.length > 1 && ANY_OF.test(line) });
   }
   return out;
 }
