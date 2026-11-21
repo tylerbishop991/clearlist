@@ -105,8 +105,50 @@ const BASELINE = `
 `;
 
 /** Add new versions at the end. Additive only: see server/db/migrations.js. */
+// Both tables key on dedupe_key, not job id: a repost gets a new id but the same key, so a
+// "Not for me" (or an earlier result) follows the job instead of resurfacing.
+const DECISIONS = `
+  -- One row per job per local run date; a same-day re-run replaces that day. Kept 90 days.
+  CREATE TABLE IF NOT EXISTS match_results (
+    run_date       TEXT NOT NULL,
+    dedupe_key     TEXT NOT NULL,
+    job_id         INTEGER NOT NULL REFERENCES sourced_jobs(id),
+    engine_version INTEGER NOT NULL,
+    status         TEXT NOT NULL,          -- shown | hidden
+    score          INTEGER NOT NULL,
+    confidence     TEXT NOT NULL,
+    reason_group   TEXT,                   -- hidden jobs: the one group the page files them under
+    reasons        TEXT NOT NULL,          -- JSON arrays below
+    rejected_by    TEXT NOT NULL,
+    shown_because  TEXT NOT NULL,
+    watch_out      TEXT NOT NULL,
+    created_at     TEXT NOT NULL,
+    PRIMARY KEY (run_date, dedupe_key)
+  );
+  CREATE INDEX IF NOT EXISTS idx_match_results_key ON match_results (dedupe_key);
+
+  -- What the person did, append-only: the latest row per job wins and 'cleared' undoes.
+  -- The history is the feedback used to tune the engine later.
+  CREATE TABLE IF NOT EXISTS user_actions (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    dedupe_key     TEXT NOT NULL,
+    job_id         INTEGER REFERENCES sourced_jobs(id),
+    action         TEXT NOT NULL,          -- applied | saved | not_for_me | cleared
+    reason         TEXT,
+    note           TEXT,
+    engine_version INTEGER,
+    score          INTEGER,
+    at             TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_user_actions_key ON user_actions (dedupe_key, id);
+`;
+
+export const ACTIONS = ['applied', 'saved', 'not_for_me', 'cleared'];
+
+/** Add new versions at the end. Additive only: see server/db/migrations.js. */
 export const MIGRATIONS = [
   { version: 1, name: 'baseline', sql: BASELINE },
+  { version: 2, name: 'decisions', sql: DECISIONS },
 ];
 
 export function openStore(file) {
@@ -239,6 +281,92 @@ export function openStore(file) {
     return { events, reposts };
   }
 
+  /** postingHistory for many keys at once (one query), as a Map key -> { events, reposts }. */
+  function postingHistoryMany(keys, { days = 90, asOf = now() } = {}) {
+    const out = new Map(keys.map((k) => [k, { events: [], reposts: 0 }]));
+    if (!keys.length) return out;
+    const since = new Date(Date.parse(asOf) - days * 86400000).toISOString();
+    const rows = db.prepare(`
+      SELECT j.dedupe_key, e.event, e.at FROM job_events e JOIN sourced_jobs j ON j.id = e.job_id
+      WHERE j.dedupe_key IN (SELECT value FROM json_each(?)) ORDER BY e.at, e.rowid
+    `).all(JSON.stringify(keys));
+    for (const r of rows) {
+      const h = out.get(r.dedupe_key);
+      h.events.push({ event: r.event, at: r.at });
+      if ((r.event === 'reopened' || r.event === 'reposted') && r.at >= since) h.reposts += 1;
+    }
+    return out;
+  }
+
+  /**
+   * Store one matching run: replaces any rows for the same run date and drops runs older than
+   * keepDays, in one transaction. `rows` come from server/matching/run.js.
+   */
+  function saveMatchRun(runDate, rows, { keepDays = 90, at = now() } = {}) {
+    const ins = db.prepare(`
+      INSERT INTO match_results (run_date, dedupe_key, job_id, engine_version, status, score, confidence, reason_group,
+        reasons, rejected_by, shown_because, watch_out, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    const cutoff = new Date(Date.parse(`${runDate}T00:00:00Z`) - keepDays * 86400000).toISOString().slice(0, 10);
+    db.exec('BEGIN');
+    try {
+      db.prepare('DELETE FROM match_results WHERE run_date = ?').run(runDate);
+      for (const r of rows) {
+        ins.run(runDate, r.dedupeKey, r.jobId, r.engineVersion, r.status, r.score, r.confidence, r.reasonGroup ?? null,
+          JSON.stringify(r.reasons), JSON.stringify(r.rejectedBy), JSON.stringify(r.shownBecause), JSON.stringify(r.watchOut), at);
+      }
+      const pruned = db.prepare('DELETE FROM match_results WHERE run_date < ?').run(cutoff);
+      db.exec('COMMIT');
+      return { saved: rows.length, pruned: Number(pruned.changes) };
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
+  }
+
+  function latestRunDate() {
+    return db.prepare('SELECT MAX(run_date) d FROM match_results').get().d ?? null;
+  }
+
+  /** A run's results joined to the job, best first for shown jobs. JSON columns are parsed. */
+  function matchResults(runDate = latestRunDate()) {
+    if (!runDate) return [];
+    return db.prepare(`
+      SELECT m.*, j.title, j.company, j.location, j.loc_class, j.url, j.posted_at, j.first_seen_at, j.description, j.is_remote
+      FROM match_results m JOIN sourced_jobs j ON j.id = m.job_id
+      WHERE m.run_date = ? ORDER BY m.status DESC, m.score DESC, j.posted_at DESC
+    `).all(runDate).map((r) => ({
+      ...r,
+      reasons: JSON.parse(r.reasons), rejected_by: JSON.parse(r.rejected_by),
+      shown_because: JSON.parse(r.shown_because), watch_out: JSON.parse(r.watch_out),
+    }));
+  }
+
+  /** Record what the person did with a job. Throws on an unknown action. */
+  function recordAction({ dedupeKey, jobId = null, action, reason = null, note = null, engineVersion = null, score = null, at = now() }) {
+    if (!ACTIONS.includes(action)) throw new Error(`unknown action "${action}" (known: ${ACTIONS.join(', ')})`);
+    if (!dedupeKey) throw new Error('recordAction needs a dedupeKey');
+    const r = db.prepare(`
+      INSERT INTO user_actions (dedupe_key, job_id, action, reason, note, engine_version, score, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(dedupeKey, jobId, action, reason, note, engineVersion, score, at);
+    return Number(r.lastInsertRowid);
+  }
+
+  /** The latest action per job (a 'cleared' latest action means none), as a Map key -> row. */
+  function latestActions(keys = null) {
+    const rows = db.prepare(`
+      SELECT a.* FROM user_actions a
+      WHERE a.id = (SELECT MAX(id) FROM user_actions b WHERE b.dedupe_key = a.dedupe_key)
+        ${keys ? 'AND a.dedupe_key IN (SELECT value FROM json_each(?))' : ''}
+    `).all(...(keys ? [JSON.stringify(keys)] : []));
+    return new Map(rows.filter((r) => r.action !== 'cleared').map((r) => [r.dedupe_key, r]));
+  }
+
+  function actionHistory(dedupeKey) {
+    return db.prepare('SELECT * FROM user_actions WHERE dedupe_key = ? ORDER BY id').all(dedupeKey);
+  }
+
   /** Upsert the postings one board fetch rejected, and expire old non-near-miss rows. */
   function syncBoardRejections(employerId, ats, boardKey, rejections, seenAt = now(), keepDays = 30) {
     const up = db.prepare(`
@@ -268,5 +396,5 @@ export function openStore(file) {
     db.prepare('UPDATE sourcing_runs SET finished_at = ?, stats = ? WHERE run_id = ?').run(now(), JSON.stringify(stats), runId);
   }
 
-  return { db, schema, upsertEmployer, upsertBoard, boardsFor, markBoard, recordDiscovery, lastDiscoveryAt, syncBoardJobs, syncBoardRejections, postingHistory, openJobs, jobsByDedupeKeys, startRun, finishRun, close: () => db.close() };
+  return { db, schema, upsertEmployer, upsertBoard, boardsFor, markBoard, recordDiscovery, lastDiscoveryAt, syncBoardJobs, syncBoardRejections, postingHistory, postingHistoryMany, openJobs, jobsByDedupeKeys, saveMatchRun, latestRunDate, matchResults, recordAction, latestActions, actionHistory, startRun, finishRun, close: () => db.close() };
 }

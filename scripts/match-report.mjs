@@ -10,6 +10,7 @@ import { openStore } from '../server/sourcing/store.js';
 import { matchJob } from '../server/matching/engine.js';
 import { dataPath, loadSettings } from '../server/config.js';
 import { REJECT_RULES } from '../server/matching/reject-rules.js';
+import { reasonGroup } from '../server/matching/run.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const { values } = parseArgs({
@@ -32,8 +33,8 @@ const jobs = store.openJobs({ locClasses: ['dfw', 'remote_us', 'texas', 'us_othe
 store.close();
 
 const now = new Date().toISOString();
-const { rejectRules } = loadSettings();
-const results = jobs.map((job) => ({ job, m: matchJob(job, profile, { now, rejectRules }) }));
+const { rejectRules, matching } = loadSettings();
+const results = jobs.map((job) => ({ job, m: matchJob(job, profile, { now, rejectRules, showAt: matching.showAt }) }));
 
 if (values.rules) {
   // Before = every rule off, after = current settings; per rule, how many jobs it matches (with
@@ -60,8 +61,8 @@ if (values.rules) {
 const shown = results.filter((r) => r.m.status === 'shown').sort((a, b) => b.m.score - a.m.score);
 const hiddenBy = {};
 for (const r of results.filter((x) => x.m.status === 'hidden')) {
-  const key = r.m.reasons[0].replace(/:.*$/, '').replace(/^posted \d+ days ago$/, 'too old').replace(/^score \d+ is below \d+$/, 'score below threshold').replace(/^.* is a staffing agency$/, 'staffing agency');
-  hiddenBy[key] = (hiddenBy[key] || 0) + 1;
+  const { label } = reasonGroup(r.m);
+  hiddenBy[label] = (hiddenBy[label] || 0) + 1;
 }
 
 console.log(`${jobs.length} open jobs checked: ${shown.length} shown, ${jobs.length - shown.length} hidden`);

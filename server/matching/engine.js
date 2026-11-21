@@ -79,7 +79,7 @@ export function judgeRequirement(req, profile) {
  * `rejectRules` = resolved settings (config.loadSettings().rejectRules); defaults when omitted.
  * @returns {{ status: 'shown'|'hidden', score: number, confidence: 'normal'|'limited', reasons: string[], rejectedBy: string[], shownBecause: string[], watchOut: string[], requirements: object[], engineVersion: number }}
  */
-export function matchJob(job, profile, { requirements = extractRequirements(job.description), now = new Date().toISOString(), rejectRules = DEFAULT_REJECT_RULES } = {}) {
+export function matchJob(job, profile, { requirements = extractRequirements(job.description), now = new Date().toISOString(), rejectRules = DEFAULT_REJECT_RULES, showAt = SHOW_AT } = {}) {
   const judged = requirements.map((r) => ({ ...r, ...judgeRequirement(r, profile) }));
   const readable = judged.filter((r) => r.outcome !== 'unknown');
   const credit = (r) => (r.outcome === 'matched' ? 1 : r.outcome === 'partial' ? 0.5 : 0);
@@ -103,7 +103,7 @@ export function matchJob(job, profile, { requirements = extractRequirements(job.
 
   const rejectedBy = [];
   const reasons = hardFilterReasons(job, profile, now, { rejectRules, requirements, rejectedBy });
-  if (!reasons.length && score < SHOW_AT) reasons.push(`score ${score} is below ${SHOW_AT}`);
+  if (!reasons.length && score < showAt) reasons.push(`score ${score} is below ${showAt}`);
   const shownBecause = judged
     .filter((r) => r.outcome === 'matched' && r.facts?.length)
     .slice(0, 3)
