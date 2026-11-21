@@ -13,12 +13,13 @@ import { createHttpClient } from '../server/sourcing/http.js';
 import { createLogger } from '../server/sourcing/log.js';
 import { buildSeed, edgarUrl, evaluateWikiCandidate, mergeSeeds, slugify } from '../server/sourcing/seeds.js';
 import { createWikiFetcher, parseCategoryPage, parseListPage, parseTopEmployers, parseInfobox, domainOf } from '../server/sourcing/sources/wikipedia.js';
+import { dataPath } from '../server/config.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const seedDir = path.join(root, 'data', 'seeds');
 const { values } = parseArgs({ options: { 'skip-wiki': { type: 'boolean', default: false } } });
 
-const logger = createLogger({ file: path.join(root, 'data', 'logs', `seeds-${new Date().toISOString().slice(0, 10)}.jsonl`) });
+const logger = createLogger({ file: dataPath('logs', `seeds-${new Date().toISOString().slice(0, 10)}.jsonl`) });
 const http = createHttpClient({ logger, minIntervalMs: 700 });
 const checkedAt = new Date().toISOString();
 
@@ -33,7 +34,7 @@ const CATEGORY_CITIES = ['Dallas', 'Fort Worth, Texas', 'Plano, Texas', 'Irving,
 const LIST_PAGES = ['List_of_companies_in_the_Dallas–Fort_Worth_metroplex', 'List_of_companies_in_Dallas'];
 
 async function wikipediaSeeds() {
-  const fetchPage = createWikiFetcher({ http, cacheDir: path.join(root, 'data', 'cache', 'wikipedia') });
+  const fetchPage = createWikiFetcher({ http, cacheDir: dataPath('cache', 'wikipedia') });
   const titles = new Map(); // article -> { via: Set, cityEmployer?: { city, employees } }
   const note = (t, via, extra) => {
     const e = titles.get(t) || { via: new Set() };

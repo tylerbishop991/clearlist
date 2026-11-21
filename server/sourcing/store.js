@@ -3,8 +3,11 @@
 import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
+import { migrate } from '../db/migrations.js';
 
-const SCHEMA = `
+// Migration 1 is the schema as it stood before versioning. Every statement is IF NOT EXISTS, so a
+// store created before then upgrades to version 1 without any change.
+const BASELINE = `
   CREATE TABLE IF NOT EXISTS employers (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
     slug         TEXT NOT NULL UNIQUE,
@@ -101,11 +104,17 @@ const SCHEMA = `
   );
 `;
 
+/** Add new versions at the end. Additive only: see server/db/migrations.js. */
+export const MIGRATIONS = [
+  { version: 1, name: 'baseline', sql: BASELINE },
+];
+
 export function openStore(file) {
   if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
-  db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
-  db.exec(SCHEMA);
+  // busy_timeout: a second process opening the store during a migration waits instead of failing.
+  db.exec('PRAGMA busy_timeout = 10000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+  const schema = migrate(db, MIGRATIONS);
   const now = () => new Date().toISOString();
 
   function upsertEmployer(e) {
@@ -259,5 +268,5 @@ export function openStore(file) {
     db.prepare('UPDATE sourcing_runs SET finished_at = ?, stats = ? WHERE run_id = ?').run(now(), JSON.stringify(stats), runId);
   }
 
-  return { db, upsertEmployer, upsertBoard, boardsFor, markBoard, recordDiscovery, lastDiscoveryAt, syncBoardJobs, syncBoardRejections, postingHistory, openJobs, jobsByDedupeKeys, startRun, finishRun, close: () => db.close() };
+  return { db, schema, upsertEmployer, upsertBoard, boardsFor, markBoard, recordDiscovery, lastDiscoveryAt, syncBoardJobs, syncBoardRejections, postingHistory, openJobs, jobsByDedupeKeys, startRun, finishRun, close: () => db.close() };
 }

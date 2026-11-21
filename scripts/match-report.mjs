@@ -7,12 +7,13 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { openStore } from '../server/sourcing/store.js';
 import { matchJob } from '../server/matching/engine.js';
+import { dataPath } from '../server/config.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const { values } = parseArgs({
   options: {
     profile: { type: 'string' },
-    db: { type: 'string', default: path.join(root, 'data', 'sourcing.db') },
+    db: { type: 'string', default: dataPath('sourcing.db') },
     top: { type: 'string', default: '10' },
   },
 });
