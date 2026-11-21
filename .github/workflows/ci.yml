@@ -1,0 +1,67 @@
+# One workflow, one job per OS: Actions bills each job by the started minute, so every check is a
+# step here rather than its own job. No step contacts an employer site; tests run on fixtures.
+name: CI
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited, labeled, unlabeled]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: checks (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the secrets scan reads every commit
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: PR title is a Conventional Commit
+        if: github.event_name == 'pull_request' && runner.os == 'Linux'
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: node scripts/ci/checks.mjs pr-title "$PR_TITLE"
+
+      - name: Syntax
+        run: node scripts/ci/checks.mjs syntax
+
+      - name: No runtime dependencies
+        env:
+          ALLOW_DEPENDENCY: ${{ contains(github.event.pull_request.labels.*.name, 'allow-dependency') && '1' || '0' }}
+        run: node scripts/ci/checks.mjs deps
+
+      - name: Secrets scan (files and history)
+        if: runner.os == 'Linux'
+        run: |
+          node scripts/scan-secrets.mjs --tree .
+          node scripts/scan-secrets.mjs --history .
+
+      - name: Tests with coverage floor
+        if: runner.os == 'Linux'
+        # Floors sit a little under today's numbers (95% lines, 78% branches in server/). Raise them as tests grow.
+        run: >
+          node --test --experimental-test-coverage
+          --test-coverage-include="server/**"
+          --test-coverage-lines=90 --test-coverage-branches=70
+          "test/**/*.test.js"
+
+      - name: Tests
+        if: runner.os == 'Windows'
+        run: npm test
