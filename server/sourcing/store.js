@@ -67,6 +67,15 @@ const SCHEMA = `
   CREATE INDEX IF NOT EXISTS idx_sourced_jobs_dedupe ON sourced_jobs (dedupe_key);
   CREATE INDEX IF NOT EXISTS idx_sourced_jobs_open ON sourced_jobs (closed_at, loc_class);
 
+  -- What happened to each stored job and when: opened, closed, reopened (same ID back), or
+  -- reposted (a new ID for the same company, title and city after an earlier copy closed).
+  CREATE TABLE IF NOT EXISTS job_events (
+    job_id  INTEGER NOT NULL REFERENCES sourced_jobs(id),
+    event   TEXT NOT NULL,
+    at      TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_job_events_job ON job_events (job_id);
+
   -- Postings dropped by the title filter, one row per posting, so every hidden job has a reason.
   -- Near-misses are kept; the rest expire 30 days after they were last seen.
   CREATE TABLE IF NOT EXISTS rejections (
@@ -147,7 +156,9 @@ export function openStore(file) {
   function syncBoardJobs(employerId, ats, boardKey, jobs, seenAt = now()) {
     let inserted = 0;
     let updated = 0;
-    const find = db.prepare('SELECT id FROM sourced_jobs WHERE ats = ? AND board_key = ? AND external_id = ?');
+    const find = db.prepare('SELECT id, closed_at FROM sourced_jobs WHERE ats = ? AND board_key = ? AND external_id = ?');
+    const event = db.prepare('INSERT INTO job_events (job_id, event, at) VALUES (?, ?, ?)');
+    const closedTwin = db.prepare('SELECT 1 FROM sourced_jobs WHERE dedupe_key = ? AND closed_at IS NOT NULL LIMIT 1');
     const ins = db.prepare(`
       INSERT INTO sourced_jobs (employer_id, ats, board_key, external_id, company, title, role_family, seniority, location, loc_class,
         is_remote, url, posted_at, description, department, employment_type, dedupe_key, first_seen_at, last_seen_at)
@@ -166,12 +177,17 @@ export function openStore(file) {
         const common = [j.company, j.title, j.roleFamily, j.seniority, j.location, j.locClass, j.isRemote ? 1 : 0, j.url, j.postedAt, j.description, j.department, j.employmentType, j.dedupeKey];
         if (row) {
           upd.run(...common, seenAt, row.id);
+          if (row.closed_at) event.run(row.id, 'reopened', seenAt);
           updated++;
         } else {
-          ins.run(employerId, ats, boardKey, j.externalId, ...common, seenAt, seenAt);
+          const reposted = Boolean(closedTwin.get(j.dedupeKey));
+          const id = Number(ins.run(employerId, ats, boardKey, j.externalId, ...common, seenAt, seenAt).lastInsertRowid);
+          event.run(id, reposted ? 'reposted' : 'opened', seenAt);
           inserted++;
         }
       }
+      const closing = db.prepare('SELECT id FROM sourced_jobs WHERE ats = ? AND board_key = ? AND closed_at IS NULL AND last_seen_at < ?').all(ats, boardKey, seenAt);
+      for (const c of closing) event.run(c.id, 'closed', seenAt);
       const closed = db.prepare('UPDATE sourced_jobs SET closed_at = ? WHERE ats = ? AND board_key = ? AND closed_at IS NULL AND last_seen_at < ?').run(seenAt, ats, boardKey, seenAt);
       db.exec('COMMIT');
       return { inserted, updated, closed: Number(closed.changes) };
@@ -192,6 +208,20 @@ export function openStore(file) {
         AND j.id = (SELECT MIN(id) FROM sourced_jobs d WHERE d.dedupe_key = j.dedupe_key AND d.closed_at IS NULL)
       ORDER BY j.posted_at DESC
     `).all(...locClasses, cutoff);
+  }
+
+  /**
+   * A posting's history across every copy of it (same company, title and city), oldest first,
+   * plus how many times it came back within the last `days`: the re-post signal.
+   */
+  function postingHistory(dedupeKey, { days = 90, asOf = now() } = {}) {
+    const events = db.prepare(`
+      SELECT e.event, e.at, j.ats, j.external_id FROM job_events e JOIN sourced_jobs j ON j.id = e.job_id
+      WHERE j.dedupe_key = ? ORDER BY e.at, e.rowid
+    `).all(dedupeKey);
+    const since = new Date(Date.parse(asOf) - days * 86400000).toISOString();
+    const reposts = events.filter((e) => (e.event === 'reopened' || e.event === 'reposted') && e.at >= since).length;
+    return { events, reposts };
   }
 
   /** Upsert the postings one board fetch rejected, and expire old non-near-miss rows. */
@@ -223,5 +253,5 @@ export function openStore(file) {
     db.prepare('UPDATE sourcing_runs SET finished_at = ?, stats = ? WHERE run_id = ?').run(now(), JSON.stringify(stats), runId);
   }
 
-  return { db, upsertEmployer, upsertBoard, boardsFor, markBoard, recordDiscovery, lastDiscoveryAt, syncBoardJobs, syncBoardRejections, openJobs, startRun, finishRun, close: () => db.close() };
+  return { db, upsertEmployer, upsertBoard, boardsFor, markBoard, recordDiscovery, lastDiscoveryAt, syncBoardJobs, syncBoardRejections, postingHistory, openJobs, startRun, finishRun, close: () => db.close() };
 }

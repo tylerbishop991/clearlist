@@ -91,3 +91,18 @@ test('rejections: upserted per posting; non-near-misses expire after 30 days, ne
   const rows = store.db.prepare('SELECT external_id, near_miss FROM rejections ORDER BY external_id').all();
   assert.deepEqual(rows.map((r) => r.external_id), ['2', '3']);
 });
+
+test('job history: opened, closed, reopened, and reposted under a new ID', () => {
+  const { store, employerId } = setup();
+  const day = (d) => `2026-11-${String(d).padStart(2, '0')}T00:00:00.000Z`;
+  store.syncBoardJobs(employerId, 'greenhouse', 'acme', [job('1')], day(1));
+  store.syncBoardJobs(employerId, 'greenhouse', 'acme', [], day(2));
+  store.syncBoardJobs(employerId, 'greenhouse', 'acme', [job('1')], day(3));
+  store.syncBoardJobs(employerId, 'greenhouse', 'acme', [], day(4));
+  store.syncBoardJobs(employerId, 'greenhouse', 'acme', [job('2')], day(5)); // same title and city, new ID
+
+  const { events, reposts } = store.postingHistory(job('1').dedupeKey, { asOf: day(6) });
+  assert.deepEqual(events.map((e) => `${e.external_id}:${e.event}`), ['1:opened', '1:closed', '1:reopened', '1:closed', '2:reposted']);
+  assert.equal(reposts, 2);
+  assert.equal(store.postingHistory(job('1').dedupeKey, { asOf: day(7), days: 1 }).reposts, 0, 'older than the window');
+});
