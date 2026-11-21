@@ -126,17 +126,72 @@ test('settings: a valid change saves and re-checks at once; a bad one changes no
   await post('/api/settings', { rejectRules: { seniority: { enabled: true } } });
 });
 
-test('status: stale banner after 26 hours, failed update shown, missing files tolerated', () => {
-  const at = store.db.prepare('SELECT MAX(created_at) t FROM match_results').get().t;
-  const plus = (h) => new Date(Date.parse(at) + h * 3600000).toISOString();
-  assert.equal(runStatus({ dir, store, now: plus(25) }).stale, false);
-  const late = runStatus({ dir, store, now: plus(27) });
+test('status: freshness needs both a sourcing run and a matching run within 26 hours', () => {
+  const sdir = fs.mkdtempSync(path.join(os.tmpdir(), 'clearlist-status-'));
+  const logs = path.join(sdir, 'logs');
+  fs.mkdirSync(logs);
+  const at = Date.parse('2026-11-21T06:00:00Z');
+  const log = (name, t) => { const f = path.join(logs, name); fs.writeFileSync(f, '{}'); fs.utimesSync(f, t / 1000, t / 1000); };
+  const plus = (h) => new Date(at + h * 3600000).toISOString();
+  assert.deepEqual(runStatus({ dir: sdir, now: plus(1) }).problems, ['No run has finished yet.']);
+  log('sourcing-run-a.json', at);
+  assert.match(runStatus({ dir: sdir, now: plus(1) }).problems[0], /never matched/);
+  log('match-run-2026-11-21.json', at);
+  assert.equal(runStatus({ dir: sdir, now: plus(25) }).stale, false);
+  const late = runStatus({ dir: sdir, now: plus(27) });
   assert.equal(late.stale, true);
   assert.match(late.problems[0], /27 hours ago/);
-  fs.writeFileSync(path.join(dir, 'update-status.json'), '﻿' + JSON.stringify({ result: 'failed', failedStep: 'smoke', error: 'boom', current: 'v0.1.0' }));
-  assert.match(runStatus({ dir, store, now: plus(1) }).problems.join(), /update failed at "smoke": boom/);
-  fs.rmSync(path.join(dir, 'update-status.json'));
-  assert.deepEqual(runStatus({ dir: path.join(dir, 'missing'), now: NOW }).problems, ['No run has finished yet.']);
+  // Matching again (as a Settings re-check would through the store) does not count; only logs do.
+  log('match-run-2026-11-22.json', at + 26 * 3600000);
+  assert.match(runStatus({ dir: sdir, now: plus(28) }).problems[0], /last collected 28 hours ago/);
+  fs.writeFileSync(path.join(sdir, 'update-status.json'), '﻿' + JSON.stringify({ result: 'failed', failedStep: 'smoke', error: 'boom', current: 'v0.1.0' }));
+  assert.match(runStatus({ dir: sdir, now: plus(1) }).problems.join(), /update failed at "smoke": boom/);
+  fs.rmSync(sdir, { recursive: true, force: true });
+});
+
+test('review cases: bad bodies, hidden jobs, Unsave, Done is today only, warnings and a broken settings file', async () => {
+  assert.equal((await post('/api/action', 'null')).status, 400);
+  assert.equal((await post('/api/action', '[1]')).status, 400);
+  const results = store.matchResults();
+  const hidden = results.find((r) => r.status === 'hidden');
+  assert.equal((await post('/api/action', { key: hidden.dedupe_key, action: 'applied' })).status, 400);
+  const key = results.find((r) => r.status === 'shown').dedupe_key;
+  assert.equal((await post('/api/action', { key, action: 'saved', note: { x: 1 } })).status, 400);
+  await post('/api/action', { key, action: 'saved' });
+  assert.match((await call('GET', '/')).text, /data-act="cleared"[^>]*>Unsave/);
+  await post('/api/action', { key, action: 'cleared' });
+  // A decision from an earlier day is not listed under Done.
+  store.recordAction({ dedupeKey: key, jobId: results.find((r) => r.dedupe_key === key).job_id, action: 'applied', at: '2020-01-01T12:00:00Z' });
+  const page = (await call('GET', '/')).text;
+  assert.doesNotMatch(page, /<h2>Done<\/h2>/);
+  store.recordAction({ dedupeKey: key, action: 'cleared' });
+  // Missing profile: saved, with a warning instead of a count.
+  const file = path.join(dir, 'settings.json');
+  const saved = fs.readFileSync(file, 'utf8');
+  fs.writeFileSync(file, JSON.stringify({ profilePath: path.join(dir, 'nope.json') }));
+  const w = (await post('/api/settings', { showAt: 60 })).json();
+  assert.equal(w.shown, null);
+  assert.match(w.warning, /profile not found/);
+  // A broken settings file still renders the Settings page with the problem.
+  fs.writeFileSync(file, '{ broken');
+  const s = await call('GET', '/settings');
+  assert.equal(s.status, 200);
+  assert.match(s.text, /could not be read/);
+  fs.writeFileSync(file, saved);
+});
+
+test('an empty store re-check says so instead of reporting zero jobs', async () => {
+  const empty = openStore(':memory:');
+  const emptyApp = createApp({ store: empty, dir, port, now: () => NOW });
+  const prev = app;
+  app = emptyApp;
+  try {
+    const r = (await post('/api/settings', { showAt: 60 })).json();
+    assert.match(r.warning, /no open jobs/);
+  } finally {
+    app = prev;
+    empty.close();
+  }
 });
 
 test('escaping helpers', () => {

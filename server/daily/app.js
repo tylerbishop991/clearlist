@@ -3,8 +3,8 @@
 // our own page (Origin), be JSON and be small. Reads the store on every request, so the daily run
 // needs no restart or signal to show fresh results.
 import crypto from 'node:crypto';
-import { loadSettings, saveSettings, loadProfile as defaultLoadProfile } from '../config.js';
-import { runMatching, groupLabel } from '../matching/run.js';
+import { loadSettings, saveSettings, settingsFrom, loadProfile as defaultLoadProfile } from '../config.js';
+import { runMatching, groupLabel, localDate } from '../matching/run.js';
 import { summarize } from '../matching/summary.js';
 import { ACTIONS } from '../sourcing/store.js';
 import { runStatus } from './status.js';
@@ -53,7 +53,10 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
       });
       req.on('end', () => {
         if (size > MAX_BODY) return reject(Object.assign(new Error('request too large'), { status: 413 }));
-        try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')); } catch { reject(Object.assign(new Error('bad JSON'), { status: 400 })); }
+        let value;
+        try { value = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'); } catch { return reject(Object.assign(new Error('bad JSON'), { status: 400 })); }
+        if (!value || typeof value !== 'object' || Array.isArray(value)) return reject(Object.assign(new Error('expected a JSON object'), { status: 400 }));
+        resolve(value);
       });
       req.on('error', reject);
     });
@@ -64,14 +67,22 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     const keys = results.map((r) => r.dedupe_key);
     const actions = store.latestActions(keys);
     const history = store.postingHistoryMany(keys.filter((_, i) => results[i].status === 'shown'));
+    const today = localDate(now());
     const shown = [];
     const done = [];
     for (const r of results) {
       if (r.status !== 'shown') continue;
       const action = actions.get(r.dedupe_key) || null;
       const row = { ...r, action, reposts: history.get(r.dedupe_key)?.reposts || 0 };
-      if (action && action.action !== 'saved') done.push(row);
-      else shown.push({ ...row, summary: summarize(r) });
+      if (action && action.action !== 'saved') {
+        // Done lists today's decisions; older ones stay out of the way (and out of the list).
+        if (localDate(action.at) === today) done.push(row);
+      } else {
+        // One odd posting must not take the whole page down.
+        let summary;
+        try { summary = summarize(r); } catch { summary = { setup: null, pay: null, years: null, degree: null, skills: [], mustHave: [], niceToHave: [], flags: [] }; }
+        shown.push({ ...row, summary });
+      }
     }
     // Saved jobs stay in the list, after the ones not yet looked at.
     shown.sort((a, b) => (a.action ? 1 : 0) - (b.action ? 1 : 0) || b.score - a.score);
@@ -98,9 +109,12 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     if (!ACTIONS.includes(action)) return json(res, 400, { error: `unknown action "${action}"` });
     const row = store.matchResults().find((r) => r.dedupe_key === key);
     if (!row) return json(res, 400, { error: 'that job is not in today\'s results' });
+    // Decisions are for jobs on the Today list, where they can be seen and undone.
+    if (row.status !== 'shown' && action !== 'cleared') return json(res, 400, { error: 'that job is filtered out today' });
     const reason = body.reason ?? null;
     if (action === 'not_for_me' && reason !== null && !REASONS.has(reason)) return json(res, 400, { error: `unknown reason "${reason}"` });
-    const note = body.note == null ? null : String(body.note).slice(0, 500);
+    if (body.note != null && typeof body.note !== 'string') return json(res, 400, { error: 'note must be text' });
+    const note = body.note == null || body.note === '' ? null : body.note.slice(0, 500);
     const id = store.recordAction({ dedupeKey: key, jobId: row.job_id, action, reason: action === 'not_for_me' ? reason : null, note, engineVersion: row.engine_version, score: row.score, at: now() });
     return json(res, 200, { ok: true, id });
   }
@@ -123,6 +137,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
       return json(res, 200, { ok: true, shown: null, warning: `Saved, but jobs were not re-checked: ${err.message}` });
     }
     const r = rematch({ store, settings, profile, now: now() });
+    if (!r.saved) return json(res, 200, { ok: true, shown: null, warning: 'Saved, but there were no open jobs to re-check yet.' });
     return json(res, 200, { ok: true, shown: r.shown });
   }
 
@@ -139,13 +154,21 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
       }
       if (req.method !== 'GET') return send(res, 405, 'text/plain', 'method not allowed');
       const nonce = crypto.randomBytes(16).toString('base64');
-      const status = runStatus({ dir, store, now: now() });
+      const status = runStatus({ dir, now: now() });
       if (url.pathname === '/') return send(res, 200, 'text/html; charset=utf-8', renderToday({ status, now: now(), nonce, ...todayModel() }), nonce);
       if (url.pathname === '/filtered') return send(res, 200, 'text/html; charset=utf-8', renderFiltered({ status, nonce, ...filteredModel() }), nonce);
       if (url.pathname === '/settings') {
-        const settings = loadSettings({ dir });
+        // A broken settings.json must not take down the page that helps fix it: show the problem
+        // and the defaults; saving from here writes a valid file.
+        let settings;
         let profileProblem = null;
-        try { loadProfile(settings); } catch (err) { profileProblem = err.message; }
+        try {
+          settings = loadSettings({ dir });
+          try { loadProfile(settings); } catch (err) { profileProblem = err.message; }
+        } catch (err) {
+          settings = settingsFrom({}, {});
+          profileProblem = `settings.json could not be read, so defaults are shown: ${err.message}`;
+        }
         return send(res, 200, 'text/html; charset=utf-8', renderSettings({ status, nonce, rules: settings.rejectRules, showAt: settings.matching.showAt, levels: LEVELS, profileProblem }), nonce);
       }
       if (url.pathname === '/api/status') return json(res, 200, status);

@@ -65,7 +65,7 @@ form.settings input[type=number] { width:80px; font:inherit; padding:4px 6px; }
 dialog { border:1px solid var(--line); border-radius:12px; background:var(--card); color:var(--ink); max-width:420px; width:calc(100% - 32px); }
 dialog label { display:block; margin:4px 0; } dialog textarea { width:100%; font:inherit; min-height:60px; }
 kbd { font-size:12px; border:1px solid var(--line); border-radius:4px; padding:0 4px; color:var(--muted); }
-.empty { color:var(--muted); padding:24px 0; }
+.empty { color:var(--muted); padding:24px 0; } .more { padding:8px 16px; }
 @media (max-width:600px) { .cols { grid-template-columns:1fr; } .meta { margin-left:0; width:100%; } button { min-height:44px; } }
 `;
 
@@ -115,7 +115,7 @@ function card(r, i, now) {
 <div class="sub">${esc(r.company)} · ${esc(r.location || 'Location not listed')}</div>
 <ul class="chips">${chips}</ul>
 <div class="cols">${list('Why it is shown', r.shown_because)}${list('Watch out', r.watch_out)}${list('Must have', s.mustHave.slice(0, 3))}${s.skills.length ? list('Skills asked for', [s.skills.join(', ')]) : ''}</div>
-<div class="acts"><button class="applied" data-act="applied">Applied <kbd>a</kbd></button><button data-act="saved">${r.action?.action === 'saved' ? 'Saved' : 'Save'} <kbd>s</kbd></button><button class="nfm" data-act="not_for_me">Not for me <kbd>n</kbd></button></div>
+<div class="acts"><button class="applied" data-act="applied">Applied <kbd>a</kbd></button>${r.action?.action === 'saved' ? '<button data-act="cleared" title="Remove from saved">Unsave <kbd>s</kbd></button>' : '<button data-act="saved">Save <kbd>s</kbd></button>'}<button class="nfm" data-act="not_for_me">Not for me <kbd>n</kbd></button></div>
 </article>`;
 }
 
@@ -135,7 +135,7 @@ ${NOT_FOR_ME_REASONS.map(([v, l], i) => `<label><input type="radio" name="reason
 
 export function renderFiltered({ status, groups, total, nonce }) {
   const body = `<h1>Filtered out</h1><p class="lead">${total} job${total === 1 ? '' : 's'} hidden, each with the reason. If a group looks wrong, change it in Settings.</p>
-${groups.map((g) => `<details class="group"><summary>${esc(g.label)} <span>${g.rows.length}</span></summary><table class="hidden">${g.rows.map((r) => `<tr><td><a href="${esc(safeUrl(r.url))}" target="_blank" rel="noopener noreferrer">${esc(r.title)}</a><div class="sub">${esc(r.company)} · ${esc(r.location || '')}</div></td><td class="why">${esc(r.reasons[0] || '')}</td></tr>`).join('')}</table></details>`).join('') || '<p class="empty">Nothing was filtered out.</p>'}`;
+${groups.map((g) => `<details class="group"><summary>${esc(g.label)} <span>${g.rows.length}</span></summary><table class="hidden">${g.rows.slice(0, 200).map((r) => `<tr><td><a href="${esc(safeUrl(r.url))}" target="_blank" rel="noopener noreferrer">${esc(r.title)}</a><div class="sub">${esc(r.company)} · ${esc(r.location || '')}</div></td><td class="why">${esc(r.reasons[0] || '')}</td></tr>`).join('')}</table>${g.rows.length > 200 ? `<p class="sub more">and ${g.rows.length - 200} more</p>` : ''}</details>`).join('') || '<p class="empty">Nothing was filtered out.</p>'}`;
   return layout({ title: 'Filtered out', active: '/filtered', status, body, nonce });
 }
 
@@ -164,36 +164,46 @@ const POST = `async function post(url, body) {
 
 const TODAY_JS = `${POST}
 const cards = [...document.querySelectorAll('article.card')];
-let sel = 0;
+let sel = 0, busy = false;
+function remember() { try { sessionStorage.setItem('clearlist.place', JSON.stringify({ sel, y: scrollY })); } catch {} }
 function select(i) { if (!cards.length) return; sel = Math.max(0, Math.min(cards.length - 1, i)); cards.forEach((c, j) => c.classList.toggle('sel', j === sel)); cards[sel].focus({ preventScroll: true }); cards[sel].scrollIntoView({ block: 'nearest' }); }
 async function act(card, action) {
+  if (busy || !card) return;
   const key = card.dataset.key;
   let reason = null, note = null;
   if (action === 'not_for_me') {
     const d = document.getElementById('nfm');
     d.querySelector('form').reset();
+    d.returnValue = '';
     d.showModal();
     const v = await new Promise((res) => d.addEventListener('close', () => res(d.returnValue), { once: true }));
     if (v !== 'ok') return;
     reason = d.querySelector('input[name=reason]:checked').value;
     note = d.querySelector('textarea').value || null;
   }
-  try { await post('/api/action', { key, action, reason, note }); location.reload(); } catch (e) { alert('Could not save: ' + e.message); }
+  busy = true;
+  try { await post('/api/action', { key, action, reason, note }); remember(); location.reload(); }
+  catch (e) { busy = false; alert('Could not save: ' + e.message); }
 }
 document.addEventListener('click', (e) => {
   const b = e.target.closest('button[data-act]');
-  if (b) act(b.closest('article.card'), b.dataset.act);
+  if (b) { sel = Number(b.closest('article.card').dataset.i); act(b.closest('article.card'), b.dataset.act); }
   const u = e.target.closest('button[data-undo]');
-  if (u) post('/api/action', { key: u.dataset.undo, action: 'cleared' }).then(() => location.reload(), (err) => alert(err.message));
+  if (u && !busy) { busy = true; post('/api/action', { key: u.dataset.undo, action: 'cleared' }).then(() => { remember(); location.reload(); }, (err) => { busy = false; alert(err.message); }); }
 });
 document.addEventListener('keydown', (e) => {
-  if (e.target.closest('dialog, input, textarea') || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.repeat || e.target.closest('dialog, input, textarea') || e.ctrlKey || e.metaKey || e.altKey) return;
   const c = cards[sel];
   if (e.key === 'j') select(sel + 1); else if (e.key === 'k') select(sel - 1);
-  else if (c && e.key === 'o') window.open(c.querySelector('h3 a').href, '_blank', 'noopener');
-  else if (c && e.key === 'a') act(c, 'applied'); else if (c && e.key === 's') act(c, 'saved'); else if (c && e.key === 'n') act(c, 'not_for_me');
+  else if (c && e.key === 'o') { const a = c.querySelector('h3 a'); if (a.getAttribute('href') !== '#') window.open(a.href, '_blank', 'noopener'); }
+  else if (c && e.key === 'a') act(c, 'applied');
+  else if (c && e.key === 's') act(c, c.querySelector('button[data-act="cleared"]') ? 'cleared' : 'saved');
+  else if (c && e.key === 'n') act(c, 'not_for_me');
 });
-if (cards.length) cards[0].classList.add('sel');`;
+let place = null;
+try { place = JSON.parse(sessionStorage.getItem('clearlist.place')); sessionStorage.removeItem('clearlist.place'); } catch {}
+if (place && cards.length) { scrollTo(0, place.y); select(Math.min(place.sel, cards.length - 1)); }
+else if (cards.length) cards[0].classList.add('sel');`;
 
 const SETTINGS_JS = `${POST}
 document.getElementById('settings').addEventListener('submit', async (e) => {
@@ -213,6 +223,10 @@ document.getElementById('settings').addEventListener('submit', async (e) => {
     showAt: Number(f.elements.showAt.value),
   };
   msg.className = ''; msg.textContent = 'Saving...';
-  try { const r = await post('/api/settings', body); msg.className = 'ok'; msg.textContent = 'Saved. ' + r.shown + ' jobs shown now.'; }
+  try {
+    const r = await post('/api/settings', body);
+    msg.className = r.warning ? 'err' : 'ok';
+    msg.textContent = r.warning || ('Saved. ' + r.shown + ' job' + (r.shown === 1 ? '' : 's') + ' shown now.' + (levels.length ? '' : ' Seniority is off because no level is ticked.'));
+  }
   catch (err) { msg.className = 'err'; msg.textContent = err.message; }
 });`;
