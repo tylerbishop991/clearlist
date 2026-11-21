@@ -1,0 +1,62 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { runPipeline, toCandidates } from '../../server/sourcing/pipeline.js';
+import { openStore } from '../../server/sourcing/store.js';
+import * as greenhouse from '../../server/sourcing/ats/greenhouse.js';
+import * as lever from '../../server/sourcing/ats/lever.js';
+import { jsonFixture, fakeHttp } from './helpers.js';
+
+const seed = (slug, extra = {}) => ({ slug, name: slug.toUpperCase(), domain: `${slug}.test`, provenance: { source: 'test' }, ...extra });
+
+test('end to end: discovery -> adapter -> store, with failures isolated per employer', async () => {
+  const store = openStore(':memory:');
+  const http = fakeHttp({
+    [greenhouse.feedUrl('acme')]: jsonFixture('ats/greenhouse.json'),
+    [lever.feedUrl('globex')]: new Error('HTTP 500 for lever'),
+  });
+  const discover = async (e) => {
+    if (e.slug === 'acme') return { status: 'found', visited: [], boards: [{ ats: 'greenhouse', boardKey: 'acme', supported: true, url: 'https://boards.greenhouse.io/acme' }] };
+    if (e.slug === 'globex') return { status: 'found', visited: [], boards: [{ ats: 'lever', boardKey: 'globex', supported: true }] };
+    if (e.slug === 'initech') return { status: 'unsupported', visited: [], boards: [{ ats: 'icims', boardKey: 'careers-initech', supported: false }] };
+    throw new Error('discovery exploded');
+  };
+
+  const stats = await runPipeline({ employers: [seed('acme'), seed('globex'), seed('initech'), seed('hooli')], store, http, discover, runId: 'r1', concurrency: 2 });
+
+  assert.equal(stats.totals.employers, 4);
+  assert.equal(stats.totals.boards.ok, 1);
+  assert.equal(stats.totals.boards.error, 1);
+  assert.equal(stats.totals.fetched, 3);
+  assert.equal(stats.totals.relevant, 2, 'marketing manager filtered out');
+  assert.equal(stats.totals.eligible, 2);
+  assert.equal(stats.totals.unsupportedAts.icims, 1);
+  assert.match(stats.employers.find((e) => e.slug === 'hooli').errors[0], /discovery exploded/);
+
+  const open = store.openJobs({ maxAgeDays: 100000 });
+  assert.equal(open.length, 2);
+  const run = store.db.prepare('SELECT stats FROM sourcing_runs WHERE run_id = ?').get('r1');
+  assert.equal(JSON.parse(run.stats).totals.inserted, 2);
+
+  const cands = toCandidates(open);
+  assert.ok(cands.every((c) => c.source === 'Direct:greenhouse' && c.url && c.jd));
+});
+
+test('a known working board skips discovery; a broken hint falls back to discovery', async () => {
+  const store = openStore(':memory:');
+  let discoveries = 0;
+  const discover = async () => {
+    discoveries++;
+    return { status: 'found', visited: [], boards: [{ ats: 'greenhouse', boardKey: 'acme', supported: true }] };
+  };
+  const http = fakeHttp({ [greenhouse.feedUrl('acme')]: jsonFixture('ats/greenhouse.json') });
+  const hinted = seed('acme', { boardHints: [{ ats: 'workday', boardKey: 'acme|wd5|Wrong' }] });
+
+  const s1 = await runPipeline({ employers: [hinted], store, http, discover, runId: 'r1' });
+  assert.equal(discoveries, 1, 'hint failed (404) so discovery ran');
+  assert.equal(s1.totals.boards.ok, 1);
+  assert.equal(s1.totals.boards.error, 1);
+
+  const s2 = await runPipeline({ employers: [hinted], store, http, discover, runId: 'r2' });
+  assert.equal(discoveries, 1, 'second run reuses the working board without rediscovery');
+  assert.equal(s2.totals.updated, 2);
+});

@@ -1,0 +1,22 @@
+[
+  {
+    "id": "a1b2c3",
+    "text": "Site Reliability Engineer",
+    "categories": { "location": "Plano, TX", "allLocations": ["Plano, TX", "Remote - US"], "team": "Infrastructure", "commitment": "Full-time" },
+    "workplaceType": "hybrid",
+    "hostedUrl": "https://jobs.lever.co/examplecorp/a1b2c3",
+    "createdAt": 1763500000000,
+    "descriptionPlain": "Keep things running.",
+    "lists": [{ "text": "Requirements", "content": "<li>Linux</li><li>On-call</li>" }],
+    "additionalPlain": "Benefits."
+  },
+  {
+    "id": "d4e5f6",
+    "text": "Account Executive",
+    "categories": { "location": "London, UK" },
+    "workplaceType": "onsite",
+    "hostedUrl": "https://jobs.lever.co/examplecorp/d4e5f6",
+    "createdAt": 1763500000000,
+    "descriptionPlain": "Sell."
+  }
+]

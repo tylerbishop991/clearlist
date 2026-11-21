@@ -1,0 +1,10 @@
+node_modules/
+.env
+.env.*
+data/*
+!data/seeds/
+*.db
+*.db-*
+*.log
+data/logs/
+data/cache/

@@ -1,0 +1,15 @@
+{
+  "jobPostingInfo": {
+    "id": "abc123",
+    "title": "Production Support Engineer",
+    "jobDescription": "<p>Triage incidents, read logs, write SQL.</p>",
+    "location": "Remote - USA",
+    "additionalLocations": ["Irving, TX"],
+    "postedOn": "Posted 30+ Days Ago",
+    "startDate": "2026-10-01",
+    "timeType": "Full time",
+    "remoteType": "Fully Remote",
+    "jobReqId": "JR100003",
+    "externalUrl": "https://examplecorp.wd5.myworkdayjobs.com/External/job/Remote/Production-Support-Engineer_JR100003"
+  }
+}

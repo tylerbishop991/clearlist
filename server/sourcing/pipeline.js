@@ -1,0 +1,203 @@
+// Sourcing pipeline: seed employers -> careers discovery -> ATS adapters -> normalize/filter -> SQLite.
+// Each employer and each board is isolated: one failure is logged and counted, never fatal.
+import { discoverBoards } from './careers.js';
+import { getAdapter, UNSUPPORTED_REASON } from './ats/index.js';
+import { ELIGIBLE_LOCATIONS } from './classify.js';
+import { silentLogger } from './log.js';
+
+async function pool(items, limit, fn) {
+  const results = new Array(items.length);
+  let next = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) {
+      const i = next++;
+      results[i] = await fn(items[i], i);
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
+
+// ATSs whose rate limits span every tenant: their boards are fetched one at a time in a side lane.
+const LANE_ATS = new Set(['workday']);
+
+function emptyTotals() {
+  return { employers: 0, discovered: { found: 0, unsupported: 0, not_found: 0, blocked: 0, skipped: 0, cooldown: 0 }, boards: { ok: 0, error: 0 }, fetched: 0, relevant: 0, eligible: 0, inserted: 0, updated: 0, closed: 0, byAts: {}, unsupportedAts: {} };
+}
+
+/**
+ * @param {object} p
+ * @param {object[]} p.employers  seed employers ({ slug, name, domain, careersUrl?, boardHints?, provenance })
+ * @param {object} p.store        from openStore()
+ * @param {object} p.http         from createHttpClient()
+ * @param {object} [p.logger]
+ * @param {string} p.runId
+ * @param {boolean} [p.rediscover] re-run careers discovery even when a working board is known
+ * @param {number} [p.concurrency]
+ * @param {Function} [p.discover]  injectable for tests
+ */
+export async function runPipeline({ employers, store, http, logger = silentLogger, runId, rediscover = false, rediscoverAfterDays = 7, concurrency = 4, deadline = null, discover = discoverBoards, now = () => new Date().toISOString() }) {
+  const totals = emptyTotals();
+  const perEmployer = [];
+  const laneTasks = [];
+  const lanes = new Map();
+  const inLane = (name, fn) => {
+    const next = (lanes.get(name) || Promise.resolve()).then(fn, fn);
+    lanes.set(name, next.catch(() => {}));
+    return next;
+  };
+  store.startRun(runId);
+  logger.info('sourcing run started', { employers: employers.length });
+
+  await pool(employers, concurrency, async (seed) => {
+    const log = logger.child({ employer: seed.slug });
+    // Time budget: employers not started before the deadline are deferred to the next run.
+    if (deadline && Date.now() > deadline) {
+      perEmployer.push({ slug: seed.slug, name: seed.name, discovery: 'deferred', boards: [], errors: [] });
+      totals.deferred = (totals.deferred || 0) + 1;
+      return;
+    }
+    const row = { slug: seed.slug, name: seed.name, discovery: 'skipped', boards: [], errors: [] };
+    perEmployer.push(row);
+    totals.employers++;
+    try {
+      const employerId = store.upsertEmployer(seed);
+      for (const h of seed.boardHints || []) {
+        store.upsertBoard(employerId, { ats: h.ats, boardKey: h.boardKey, url: h.url, supported: Boolean(getAdapter(h.ats)), discoveredVia: 'seed-hint' });
+      }
+
+      const hasWorking = () => store.boardsFor(employerId).some((b) => b.supported && b.board_key && b.status !== 'error');
+      let discovered = false;
+      const runDiscovery = async () => {
+        discovered = true;
+        const result = await discover(seed, { http, logger: log });
+        store.recordDiscovery(employerId, runId, result);
+        row.discovery = result.status;
+        for (const b of result.boards) {
+          store.upsertBoard(employerId, { ats: b.ats, boardKey: b.boardKey, url: b.foundOn || b.url, supported: b.supported && Boolean(b.boardKey) && Boolean(getAdapter(b.ats)), discoveredVia: 'discovery' });
+          if (!b.supported) totals.unsupportedAts[b.ats] = (totals.unsupportedAts[b.ats] || 0) + 1;
+        }
+        log.info('discovery finished', { status: result.status, boards: result.boards.map((b) => `${b.ats}:${b.boardKey ?? '?'}`), pages: result.visited.length });
+      };
+      // Discovery costs several page loads, so an employer with no readable board is re-checked
+      // only every rediscoverAfterDays (careers sites rarely change ATS).
+      const last = store.lastDiscoveryAt(employerId);
+      const discoveryDue = !last || Date.parse(now()) - Date.parse(last) > rediscoverAfterDays * 86400000;
+      if (rediscover || (!hasWorking() && discoveryDue)) await runDiscovery();
+      else if (!hasWorking()) row.discovery = 'cooldown';
+
+      const attempted = new Set();
+      const fetchPending = async () => {
+        let ok = 0;
+        for (const board of store.boardsFor(employerId)) {
+          if (attempted.has(board.id)) continue;
+          attempted.add(board.id);
+          if (LANE_ATS.has(board.ats) && board.supported && board.board_key) {
+            // Rate-limited ATSs run in their own single lane so they never hold the shared workers.
+            laneTasks.push(
+              inLane(board.ats, async () => {
+                if (deadline && Date.now() > deadline) return deferBoard(board);
+                const okLane = await fetchBoard(board);
+                // A stale hint (e.g. a renamed Workday site) still gets the discovery fallback.
+                if (!okLane && !discovered && discoveryDue && !hasWorking()) {
+                  log.info('lane board failed, running careers discovery');
+                  await runDiscovery();
+                  await fetchPending();
+                }
+                return okLane;
+              })
+            );
+            ok++;
+            continue;
+          }
+          if (await fetchBoard(board)) ok++;
+        }
+        return ok;
+      };
+      const deferBoard = (board) => {
+        row.boards.push({ ats: board.ats, boardKey: board.board_key, status: 'deferred' });
+        totals.boards.deferred = (totals.boards.deferred || 0) + 1;
+        return false;
+      };
+      const fetchBoard = async (board) => {
+        if (!board.supported || !board.board_key) {
+          row.boards.push({ ats: board.ats, boardKey: board.board_key, status: 'unsupported', reason: UNSUPPORTED_REASON[board.ats] || 'no board key' });
+          return false;
+        }
+        const adapter = getAdapter(board.ats);
+        const blog = log.child({ ats: board.ats, board: board.board_key });
+        const started = Date.now();
+        try {
+          const { jobs, total } = await adapter.fetchJobs(board.board_key, { http, company: seed.name, logger: blog });
+          const relevant = jobs.filter((j) => j.roleFamily);
+          const eligible = relevant.filter((j) => ELIGIBLE_LOCATIONS.has(j.locClass));
+          const sync = store.syncBoardJobs(employerId, board.ats, board.board_key, relevant, now());
+          store.markBoard(board.id, { status: 'ok', jobCount: total });
+          const b = { ats: board.ats, boardKey: board.board_key, status: 'ok', total, relevant: relevant.length, eligible: eligible.length, ...sync, ms: Date.now() - started };
+          row.boards.push(b);
+          totals.boards.ok++;
+          totals.fetched += total;
+          totals.relevant += relevant.length;
+          totals.eligible += eligible.length;
+          totals.inserted += sync.inserted;
+          totals.updated += sync.updated;
+          totals.closed += sync.closed;
+          const a = (totals.byAts[board.ats] ||= { boards: 0, fetched: 0, relevant: 0, eligible: 0 });
+          a.boards++;
+          a.fetched += total;
+          a.relevant += relevant.length;
+          a.eligible += eligible.length;
+          blog.info('board fetched', { total, relevant: relevant.length, eligible: eligible.length, ...sync, ms: b.ms });
+          return true;
+        } catch (err) {
+          // A sitemap fallback that finds no job sitemap is an expected outcome, not a failure.
+          if (err.code === 'NO_SITEMAP') {
+            store.markBoard(board.id, { status: 'empty', error: err.message });
+            row.boards.push({ ats: board.ats, boardKey: board.board_key, status: 'empty' });
+            totals.boards.empty = (totals.boards.empty || 0) + 1;
+            return false;
+          }
+          store.markBoard(board.id, { status: 'error', error: `${err.name}: ${err.message}`.slice(0, 500) });
+          row.boards.push({ ats: board.ats, boardKey: board.board_key, status: 'error', error: err.message });
+          row.errors.push(err.message);
+          totals.boards.error++;
+          blog.warn('board fetch failed', { err, ms: Date.now() - started });
+          return false;
+        }
+      };
+
+      // Known boards first; if none of them work (stale hint, moved ATS), discover once and retry.
+      if ((await fetchPending()) === 0 && !discovered && discoveryDue) {
+        log.info('no known board worked, running careers discovery');
+        await runDiscovery();
+        await fetchPending();
+      }
+      totals.discovered[row.discovery] = (totals.discovered[row.discovery] || 0) + 1;
+    } catch (err) {
+      row.errors.push(err.message);
+      log.error('employer failed', { err });
+    }
+  });
+
+  // Lane tasks can queue more lane tasks (discovery fallback), so drain until empty.
+  while (laneTasks.length) await Promise.all(laneTasks.splice(0));
+  const stats = { runId, totals, http: { ...http.stats }, employers: perEmployer.sort((a, b) => a.slug.localeCompare(b.slug)) };
+  store.finishRun(runId, stats);
+  logger.info('sourcing run finished', { totals, http: http.stats });
+  return stats;
+}
+
+/** Map stored jobs onto the candidate shape that discover.js / daily.js already score. */
+export function toCandidates(rows) {
+  return rows.map((r) => ({
+    source: `Direct:${r.ats}`,
+    company: r.company,
+    title: r.title,
+    location: r.location,
+    url: r.url,
+    jd: r.description || `${r.title} at ${r.company} (${r.location})`,
+    category: r.role_family,
+    postedAt: r.posted_at,
+    seniority: r.seniority,
+  }));
+}

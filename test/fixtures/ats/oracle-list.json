@@ -1,0 +1,4 @@
+{ "items": [ { "TotalJobsCount": 2, "requisitionList": [
+  { "Id": "25019849", "Title": "IT Service Desk Analyst", "PostedDate": "2026-11-20", "PrimaryLocation": "Dallas, TX, United States", "WorkplaceType": "", "secondaryLocations": [], "ShortDescriptionStr": "" },
+  { "Id": "25019850", "Title": "QA Engineer", "PostedDate": "2026-11-18", "PrimaryLocation": "Boston, MA, United States", "WorkplaceType": "", "secondaryLocations": [{ "Name": "Chicago, IL, United States" }] }
+] } ] }

@@ -1,0 +1,4 @@
+{ "count": 2, "positions": [
+  { "id": 1099557199472, "name": "Construction Superintendent", "posting_name": "Construction Superintendent", "location": "Irving, TX, United States", "locations": ["Irving, TX, United States"], "t_create": 1794925180, "ats_job_id": "9853", "work_location_option": "onsite", "canonicalPositionUrl": "https://careers.example.com/careers/job/1099557199472", "department": ["Construction"] },
+  { "id": 1099557199473, "name": "Application Support Analyst", "posting_name": "Application Support Analyst", "location": "Remote, United States", "locations": ["Remote, United States"], "t_create": 1794925180, "ats_job_id": "9854", "work_location_option": "remote", "canonicalPositionUrl": "https://careers.example.com/careers/job/1099557199473", "department": ["IT"] }
+] }

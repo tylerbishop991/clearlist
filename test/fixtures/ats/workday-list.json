@@ -1,0 +1,8 @@
+{
+  "total": 3,
+  "jobPostings": [
+    { "title": "IT Service Desk Analyst", "externalPath": "/job/Dallas-TX---Headquarters/IT-Service-Desk-Analyst_JR100001", "locationsText": "Dallas, TX - Headquarters", "postedOn": "Posted 3 Days Ago", "bulletFields": ["JR100001"] },
+    { "title": "Accounting Manager", "externalPath": "/job/Dallas-TX---Headquarters/Accounting-Manager_JR100002", "locationsText": "Dallas, TX - Headquarters", "postedOn": "Posted Today", "bulletFields": ["JR100002"] },
+    { "title": "Production Support Engineer", "externalPath": "/job/Remote/Production-Support-Engineer_JR100003", "locationsText": "2 Locations", "postedOn": "Posted 30+ Days Ago", "bulletFields": ["JR100003"] }
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "jobs": [
+    {
+      "id": "11111111-aaaa",
+      "title": "Technical Support Engineer",
+      "location": "Remote (US)",
+      "secondaryLocations": [{ "location": "Dallas, TX" }],
+      "isRemote": true,
+      "workplaceType": "Remote",
+      "isListed": true,
+      "jobUrl": "https://jobs.ashbyhq.com/examplecorp/11111111-aaaa",
+      "publishedAt": "2026-11-10T12:00:00.000+00:00",
+      "descriptionHtml": "<p>Help customers with APIs.</p>",
+      "department": "Support",
+      "employmentType": "FullTime"
+    },
+    {
+      "id": "22222222-bbbb",
+      "title": "Unlisted QA Analyst",
+      "location": "Dallas, TX",
+      "isListed": false,
+      "jobUrl": "https://jobs.ashbyhq.com/examplecorp/22222222-bbbb",
+      "publishedAt": "2026-11-10T12:00:00.000+00:00",
+      "descriptionHtml": "<p>Hidden.</p>"
+    }
+  ]
+}

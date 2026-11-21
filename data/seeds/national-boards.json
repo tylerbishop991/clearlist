@@ -1,0 +1,690 @@
+{
+  "_comment": "National employers whose public ATS boards the earlier harvester (server/directFeed.js DEFAULT_BOARDS and data/targets.json) already read. They are not DFW-headquartered; they are kept for US-remote and DFW-office roles. Board keys are verified by fetching on every run.",
+  "boards": [
+    {
+      "ats": "greenhouse",
+      "boardKey": "match",
+      "name": "match"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "island",
+      "name": "island"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "smartbear",
+      "name": "smartbear"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "pagerduty",
+      "name": "pagerduty"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "toast",
+      "name": "toast"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "lucidmotors",
+      "name": "lucidmotors"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "samsara",
+      "name": "samsara"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "mongodb",
+      "name": "mongodb"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "elastic",
+      "name": "elastic"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "okta",
+      "name": "okta"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "dropbox",
+      "name": "dropbox"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "cloudflare",
+      "name": "cloudflare"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "datadog",
+      "name": "datadog"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "twilio",
+      "name": "twilio"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "gitlab",
+      "name": "gitlab"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "robinhood",
+      "name": "robinhood"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "stripe",
+      "name": "stripe"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "asana",
+      "name": "asana"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "hubspot",
+      "name": "hubspot"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "coinbase",
+      "name": "coinbase"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "reddit",
+      "name": "reddit"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "pinterest",
+      "name": "pinterest"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "databricks",
+      "name": "databricks"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "lyft",
+      "name": "lyft"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "doordash",
+      "name": "doordash"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "couchbase",
+      "name": "couchbase"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "snowflake",
+      "name": "snowflake"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "box",
+      "name": "box"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "gusto",
+      "name": "gusto"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "brex",
+      "name": "brex"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "checkr",
+      "name": "checkr"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "chime",
+      "name": "chime"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "figma",
+      "name": "figma"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "plaid",
+      "name": "plaid"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "confluent",
+      "name": "confluent"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "appspace",
+      "name": "appspace"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "airbnb",
+      "name": "airbnb"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "roblox",
+      "name": "roblox"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "zscaler",
+      "name": "zscaler"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "flexport",
+      "name": "flexport"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "webflow",
+      "name": "webflow"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "sumologic",
+      "name": "sumologic"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "harness",
+      "name": "harness"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "launchdarkly",
+      "name": "launchdarkly"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "postman",
+      "name": "postman"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "saucelabs",
+      "name": "saucelabs"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "alkami",
+      "name": "alkami"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "palantir",
+      "name": "palantir"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "scaleapi",
+      "name": "scaleapi"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "anduril",
+      "name": "anduril"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "chainalysis",
+      "name": "chainalysis"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "sofi",
+      "name": "sofi"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "nerdwallet",
+      "name": "nerdwallet"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "wealthfront",
+      "name": "wealthfront"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "carta",
+      "name": "carta"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "rippling",
+      "name": "rippling"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "airtable",
+      "name": "airtable"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "clickup",
+      "name": "clickup"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "hashicorp",
+      "name": "hashicorp"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "dynatrace",
+      "name": "dynatrace"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "newrelic",
+      "name": "newrelic"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "rapid7",
+      "name": "rapid7"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "snyk",
+      "name": "snyk"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "veracode",
+      "name": "veracode"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "circleci",
+      "name": "circleci"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "katalon",
+      "name": "katalon"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "browserstack",
+      "name": "browserstack"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "cypress",
+      "name": "cypress"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "instacart",
+      "name": "instacart"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "discord",
+      "name": "discord"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "canva",
+      "name": "canva"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "miro",
+      "name": "miro"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "square",
+      "name": "square"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "block",
+      "name": "block"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "gemini",
+      "name": "gemini"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "squarespace",
+      "name": "squarespace"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "fastly",
+      "name": "fastly"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "akamai",
+      "name": "akamai"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "braze",
+      "name": "braze"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "amplitude",
+      "name": "amplitude"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "tylertechnologies",
+      "name": "tylertechnologies"
+    },
+    {
+      "ats": "greenhouse",
+      "boardKey": "realpage",
+      "name": "realpage"
+    },
+    {
+      "ats": "lever",
+      "boardKey": "matchgroup",
+      "name": "matchgroup"
+    },
+    {
+      "ats": "lever",
+      "boardKey": "shieldai",
+      "name": "shieldai"
+    },
+    {
+      "ats": "lever",
+      "boardKey": "spotify",
+      "name": "spotify"
+    },
+    {
+      "ats": "lever",
+      "boardKey": "ramp",
+      "name": "ramp"
+    },
+    {
+      "ats": "lever",
+      "boardKey": "notion",
+      "name": "notion"
+    },
+    {
+      "ats": "lever",
+      "boardKey": "affirm",
+      "name": "affirm"
+    },
+    {
+      "ats": "lever",
+      "boardKey": "docker",
+      "name": "docker"
+    },
+    {
+      "ats": "lever",
+      "boardKey": "kraken",
+      "name": "kraken"
+    },
+    {
+      "ats": "lever",
+      "boardKey": "atlassian",
+      "name": "atlassian"
+    },
+    {
+      "ats": "lever",
+      "boardKey": "eventbrite",
+      "name": "eventbrite"
+    },
+    {
+      "ats": "lever",
+      "boardKey": "shippo",
+      "name": "shippo"
+    },
+    {
+      "ats": "lever",
+      "boardKey": "yelp",
+      "name": "yelp"
+    },
+    {
+      "ats": "lever",
+      "boardKey": "consensys",
+      "name": "consensys"
+    },
+    {
+      "ats": "lever",
+      "boardKey": "opensea",
+      "name": "opensea"
+    },
+    {
+      "ats": "lever",
+      "boardKey": "chainlink",
+      "name": "chainlink"
+    },
+    {
+      "ats": "lever",
+      "boardKey": "uniswap",
+      "name": "uniswap"
+    },
+    {
+      "ats": "lever",
+      "boardKey": "seatgeek",
+      "name": "seatgeek"
+    },
+    {
+      "ats": "lever",
+      "boardKey": "angellist",
+      "name": "angellist"
+    },
+    {
+      "ats": "lever",
+      "boardKey": "revolut",
+      "name": "revolut"
+    },
+    {
+      "ats": "lever",
+      "boardKey": "benchling",
+      "name": "benchling"
+    },
+    {
+      "ats": "lever",
+      "boardKey": "canva",
+      "name": "canva"
+    },
+    {
+      "ats": "ashby",
+      "boardKey": "linear",
+      "name": "linear"
+    },
+    {
+      "ats": "ashby",
+      "boardKey": "retool",
+      "name": "retool"
+    },
+    {
+      "ats": "ashby",
+      "boardKey": "sourcegraph",
+      "name": "sourcegraph"
+    },
+    {
+      "ats": "ashby",
+      "boardKey": "openai",
+      "name": "openai"
+    },
+    {
+      "ats": "ashby",
+      "boardKey": "anthropic",
+      "name": "anthropic"
+    },
+    {
+      "ats": "ashby",
+      "boardKey": "perplexity",
+      "name": "perplexity"
+    },
+    {
+      "ats": "ashby",
+      "boardKey": "resend",
+      "name": "resend"
+    },
+    {
+      "ats": "ashby",
+      "boardKey": "supabase",
+      "name": "supabase"
+    },
+    {
+      "ats": "ashby",
+      "boardKey": "vercel",
+      "name": "vercel"
+    },
+    {
+      "ats": "ashby",
+      "boardKey": "posthog",
+      "name": "posthog"
+    },
+    {
+      "ats": "ashby",
+      "boardKey": "clay",
+      "name": "clay"
+    },
+    {
+      "ats": "ashby",
+      "boardKey": "cursor",
+      "name": "cursor"
+    },
+    {
+      "ats": "ashby",
+      "boardKey": "modal",
+      "name": "modal"
+    },
+    {
+      "ats": "ashby",
+      "boardKey": "fly",
+      "name": "fly"
+    },
+    {
+      "ats": "ashby",
+      "boardKey": "railway",
+      "name": "railway"
+    },
+    {
+      "ats": "ashby",
+      "boardKey": "runway",
+      "name": "runway"
+    },
+    {
+      "ats": "ashby",
+      "boardKey": "elevenlabs",
+      "name": "elevenlabs"
+    },
+    {
+      "ats": "ashby",
+      "boardKey": "cohere",
+      "name": "cohere"
+    },
+    {
+      "ats": "ashby",
+      "boardKey": "groq",
+      "name": "groq"
+    },
+    {
+      "ats": "ashby",
+      "boardKey": "together",
+      "name": "together"
+    },
+    {
+      "ats": "ashby",
+      "boardKey": "baseten",
+      "name": "baseten"
+    },
+    {
+      "ats": "ashby",
+      "boardKey": "replicate",
+      "name": "replicate"
+    },
+    {
+      "ats": "ashby",
+      "boardKey": "vapi",
+      "name": "vapi"
+    },
+    {
+      "ats": "ashby",
+      "boardKey": "cerebras",
+      "name": "cerebras"
+    },
+    {
+      "ats": "ashby",
+      "boardKey": "mistral",
+      "name": "mistral"
+    },
+    {
+      "ats": "ashby",
+      "boardKey": "midjourney",
+      "name": "midjourney"
+    },
+    {
+      "ats": "ashby",
+      "boardKey": "glean",
+      "name": "glean"
+    },
+    {
+      "ats": "ashby",
+      "boardKey": "tldraw",
+      "name": "tldraw"
+    },
+    {
+      "ats": "workday",
+      "boardKey": "topgolf|wd501|TopgolfCareers",
+      "name": "Topgolf"
+    },
+    {
+      "ats": "workday",
+      "boardKey": "copart|wd12|Copart",
+      "name": "Copart"
+    },
+    {
+      "ats": "workday",
+      "boardKey": "capitalone|wd1|Capital_One",
+      "name": "Capital One"
+    },
+    {
+      "ats": "workday",
+      "boardKey": "schwab|wd5|SchwabCareers",
+      "name": "Charles Schwab"
+    },
+    {
+      "ats": "workday",
+      "boardKey": "pnc|wd5|PNC",
+      "name": "PNC Bank"
+    },
+    {
+      "ats": "workday",
+      "boardKey": "southwest|wd5|Southwest",
+      "name": "Southwest Airlines"
+    }
+  ]
+}
