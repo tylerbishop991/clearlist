@@ -26,7 +26,7 @@ const EXCLUDE_TITLE = new RegExp([
   '\\b(driver|mechanic|warehouse|forklift|janitor|custodian|cook|bartender)\\b',
   '\\b(customer service|call center|collections|billing|administrative support|admin support|sales support|order support)\\b',
   // Manufacturing / physical quality roles, not software QA.
-  '\\b(quality (inspector|technician|control inspector|auditor)|inspector|food safety|supplier quality)\\b',
+  '\\b(quality (inspector|technician|control inspector|auditor)|inspector|food safety|supplier quality|laborator(y|ies)|lab qa|clinical lab)\\b',
 ].join('|'), 'i');
 
 export function classifyRole(title) {
