@@ -32,6 +32,11 @@ param(
   [string]$TaskName = 'ResumeCopilot-Daily',
   [string]$Node = 'C:\Program Files\nodejs\node.exe',
   [string]$BusyPattern = 'clearlist|resume-copilot',
+  [string]$ProfilePath = (Join-Path $env:USERPROFILE 'resume-copilot\data\match-profile.json'),
+  [string]$StartupDir = [Environment]::GetFolderPath('Startup'),
+  [string]$StartMenuDir = [Environment]::GetFolderPath('Programs'),
+  # Sandbox tests only: do not start the page server.
+  [switch]$NoStart,
   # Sandbox tests only: leave the scheduled task and the user environment alone.
   [switch]$SkipTask,
   [switch]$SkipUserEnv
@@ -71,6 +76,16 @@ if ($Rollback) {
   Write-Host "Rolling back the cutover from $Rollback"
   Copy-Item -Force (Join-Path $Rollback 'run-daily.bat') $bat
   Write-Host "  restored $bat"
+  Get-CimInstance Win32_Process -Filter "Name='node.exe'" -ErrorAction SilentlyContinue |
+    Where-Object { $_.CommandLine -and $_.CommandLine -match 'daily-server\.mjs' -and $_.CommandLine -match [regex]::Escape($Root) } |
+    ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue; Write-Host "  stopped the daily page (pid $($_.ProcessId))" }
+  foreach ($p in @($manifest.startupEntry, $manifest.startMenuLink)) {
+    if ($p -and (Test-Path -LiteralPath $p)) { Remove-Item -LiteralPath $p -Force; Write-Host "  removed $p" }
+  }
+  if ($manifest.profilePathSet) {
+    Invoke-Node @((Join-Path $current 'scripts\deploy\set-profile.mjs'), $DataDir, 'clear') | Out-Null
+    Write-Host '  profilePath cleared (cutover had set it)'
+  }
   if ($manifest.linkTarget) { Set-Junction $link $manifest.linkTarget; Write-Host "  $link -> $($manifest.linkTarget)" }
   if (-not $SkipUserEnv) {
     [Environment]::SetEnvironmentVariable('CLEARLIST_DATA', $manifest.userEnv, 'User')
@@ -114,6 +129,8 @@ Write-Host "  daily task   rewrite $bat from the template"
 Write-Host "  link         $link -> $current (now: $(Get-LinkTarget $link))"
 Write-Host "  user env     CLEARLIST_DATA=$DataDir $(if ($SkipUserEnv) { '(skipped)' })"
 Write-Host "  task         wake to run, start when available, run on battery $(if ($SkipTask) { '(skipped)' })"
+Write-Host "  profile      settings.json profilePath -> $ProfilePath $(if (-not (Test-Path $ProfilePath)) { '(file not found: will skip)' } else { '(only if not set)' })"
+Write-Host "  page         start at logon: $StartupDir\Clearlist page.cmd; link: $StartMenuDir\Clearlist.url"
 Write-Host '  rollback     cutover.ps1 -Rollback <manifest folder> restores all of the above; the old store is never changed'
 if ($problems.Count) { $problems | ForEach-Object { Write-Host "  BLOCKED: $_" -ForegroundColor Yellow } }
 if (-not $Apply) { Write-Host 'Dry run: nothing changed. Re-run with -Apply.'; exit ($(if ($problems.Count) { 1 } else { 0 })) }
@@ -127,6 +144,7 @@ Copy-Item $bat (Join-Path $mdir 'run-daily.bat')
 $manifest = [ordered]@{
   at = (Get-Date).ToUniversalTime().ToString('o'); linkTarget = (Get-LinkTarget $link)
   userEnv = [Environment]::GetEnvironmentVariable('CLEARLIST_DATA', 'User'); task = $null; storeCopied = $false
+  startupEntry = $null; startMenuLink = $null; profilePathSet = $false
 }
 if ($task) {
   $manifest.task = [ordered]@{ WakeToRun = $task.Settings.WakeToRun; StartWhenAvailable = $task.Settings.StartWhenAvailable
@@ -166,6 +184,31 @@ try {
     $task.Settings.StopIfGoingOnBatteries = $false
     Set-ScheduledTask -InputObject $task | Out-Null
     Write-Host '  task: wake to run, start when available, run on battery'
+  }
+
+  if (Test-Path $ProfilePath) {
+    $r = Invoke-Node @((Join-Path $current 'scripts\deploy\set-profile.mjs'), $DataDir, 'set', $ProfilePath) | Select-Object -Last 1
+    $manifest.profilePathSet = ($r -eq 'set')
+    Write-Host "  profilePath: $r"
+  } else {
+    Write-Host "  warning: no profile at $ProfilePath; set profilePath in $DataDir\settings.json to see matches" -ForegroundColor Yellow
+  }
+
+  New-Item -ItemType Directory -Force -Path $StartupDir, $StartMenuDir | Out-Null
+  $starter = Join-Path $current 'scripts\deploy\start-page.ps1'
+  $entry = Join-Path $StartupDir 'Clearlist page.cmd'
+  $cmd = "@echo off`r`nREM Starts the Clearlist daily page at logon. Written by clearlist\scripts\cutover.ps1; removed by -Rollback.`r`n" +
+    "powershell -NoProfile -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File `"$starter`" -Root `"$Root`" -DataDir `"$DataDir`" -Node `"$Node`"`r`n"
+  [IO.File]::WriteAllText($entry, $cmd, [Text.Encoding]::ASCII)
+  $manifest.startupEntry = $entry
+  $link = Join-Path $StartMenuDir 'Clearlist.url'
+  [IO.File]::WriteAllText($link, "[InternetShortcut]`r`nURL=http://127.0.0.1:4318/`r`n", [Text.Encoding]::ASCII)
+  $manifest.startMenuLink = $link
+  Write-Host "  page starts at logon ($entry); Start menu link: Clearlist"
+  if (-not $NoStart) {
+    # Detached, for the same reason as in update.ps1: never hold the page server on our pipe.
+    Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'RemoteSigned', '-File', "`"$starter`"", '-Root', "`"$Root`"", '-DataDir', "`"$DataDir`"", '-Node', "`"$Node`"") | Out-Null
+    Write-Host '  daily page starting: http://127.0.0.1:4318'
   }
 
   Invoke-Node @((Join-Path $current 'scripts\smoke.mjs'), '--verify-live', $liveDb) | Out-Null

@@ -43,9 +43,15 @@ export function runStatus({ dir, now = new Date().toISOString() }) {
     const which = hours(lastRunAt) >= hours(lastMatchAt) ? 'collected' : 'matched';
     problems.push(`Jobs were last ${which} ${Math.round(hoursSince)} hours ago. Check that the daily task ran.`);
   }
+  // The last daily run's step log (scripts/daily-summary.mjs): name every step that failed.
+  const daily = newestFile(logs, /^daily-run-.*\.json$/);
+  const lastDaily = daily ? readJson(daily.f) : null;
+  for (const s of lastDaily?.steps || []) {
+    if (!s.ok) problems.push(`In the last daily run, the ${s.name} step did not finish: ${s.note}. See logs in ${logs}.`);
+  }
   if (update?.result === 'failed') problems.push(`The last update failed at "${update.failedStep}": ${update.error}. Still on ${update.current || 'the previous version'}.`);
   if (update?.deferredSince && (Date.parse(now) - Date.parse(update.deferredSince)) > 3 * 86400000) {
     problems.push('Updates have been deferred for more than 3 days because Clearlist was running at update time.');
   }
-  return { lastRunAt, lastMatchAt, stale, hoursSince, update, problems };
+  return { lastRunAt, lastMatchAt, stale, hoursSince, update, dailyRun: lastDaily, problems };
 }

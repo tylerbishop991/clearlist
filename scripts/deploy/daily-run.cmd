@@ -1,0 +1,25 @@
+@echo off
+REM One daily run from THIS release. run-daily.bat (written once by cutover.ps1) calls it after
+REM update.ps1, so changes to these steps ship with releases. Every step runs even when an earlier
+REM one failed; exit codes are recorded in %CLEARLIST_DATA%\logs\daily-run-<date>.json.
+REM   daily-run.cmd <path to node.exe>       (RC_UPDATE may be set by the caller)
+setlocal
+set "HERE=%~dp0..\.."
+set "NODE=%~1"
+if "%NODE%"=="" set "NODE=node"
+if "%RC_UPDATE%"=="" set "RC_UPDATE=skipped"
+
+echo [clearlist] %DATE% %TIME% sourcing
+"%NODE%" "%HERE%\server\sourcing\cli.js" --quiet --max-minutes 40
+set "RC_SOURCING=%ERRORLEVEL%"
+
+echo [clearlist] %DATE% %TIME% backup
+"%NODE%" "%HERE%\scripts\backup.mjs"
+set "RC_BACKUP=%ERRORLEVEL%"
+
+echo [clearlist] %DATE% %TIME% match
+"%NODE%" "%HERE%\scripts\match-run.mjs"
+set "RC_MATCH=%ERRORLEVEL%"
+
+"%NODE%" "%HERE%\scripts\daily-summary.mjs" --step update=%RC_UPDATE% --step sourcing=%RC_SOURCING% --step backup=%RC_BACKUP% --step match=%RC_MATCH%
+endlocal

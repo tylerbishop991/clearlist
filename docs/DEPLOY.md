@@ -18,6 +18,24 @@ The daily run on the PC only ever runs a **released, smoke-tested** version. Dev
 2. In a PR, bump `"version"` in `package.json` (minor for features, patch for fixes).
 3. Go to GitHub, then Actions, then **Release**, then **Run workflow** on `main`. It runs the tests, then tags `v<version>` and publishes release notes generated from the merged PR titles. It refuses to reuse a version.
 
+## The daily run
+
+`resume-copilot\run-daily.bat` is a thin shim that cutover writes once from the template. Each morning it does three things:
+
+1. Runs `update.ps1` (below).
+2. Calls `current\scripts\deploy\daily-run.cmd`. Because this script lives in the release, changes to the steps ship with releases. It runs:
+   - sourcing;
+   - a backup;
+   - matching (`match-run.mjs`);
+   - the step summary (`daily-summary.mjs`, written to `logs\daily-run-<date>.json`).
+
+   Every step runs even if an earlier one failed, and the page's banner names any step that failed.
+3. Runs Resume Copilot's own `server\daily.js`.
+
+## The daily page
+
+**http://127.0.0.1:4318** (see `docs/DAILY.md`). Cutover puts `Clearlist page.cmd` in the Startup folder, which runs `scripts\deploy\start-page.ps1` at logon with no window and no admin rights. It also adds a **Clearlist** link to the Start menu. After a successful switch, `update.ps1` restarts the page so it serves the new release. The page server never counts as "busy".
+
 ## How the PC updates
 
 `scripts\update.ps1` runs at the start of every daily run (see `scripts\deploy\run-daily.bat.template`):
@@ -68,6 +86,8 @@ With `-Apply`, it:
 3. Points `resume-copilot\node_modules\clearlist` at `current`.
 4. Sets the `CLEARLIST_DATA` user variable.
 5. Sets the task to wake the PC, run after a missed start, and run on battery.
+6. Sets `profilePath` in settings.json to `resume-copilot\data\match-profile.json` if it is unset and the file exists.
+7. Adds the Startup entry and the Start menu link for the daily page, and starts the page.
 
 To undo, run `cutover.ps1 -Rollback <the manifest folder it printed>`. If you apply again after a rollback, delete `clearlist-data\sourcing.db` first if the old store has changed since, otherwise the earlier copy is kept. This restores the old `run-daily.bat`, the link, the variable and the task settings. The original store in `clearlist\data` is never changed.
 
