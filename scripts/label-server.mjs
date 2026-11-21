@@ -13,7 +13,7 @@ import { matchJob } from '../server/matching/engine.js';
 import { pickSample, LABELS } from '../server/matching/eval.js';
 import { summarize } from '../server/matching/summary.js';
 import { classifyRole } from '../server/sourcing/classify.js';
-import { dataPath } from '../server/config.js';
+import { dataPath, loadSettings } from '../server/config.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const { values } = parseArgs({
@@ -48,7 +48,7 @@ const byKey = new Map(jobs.map((j) => [j.dedupe_key, j]));
 let sample = readJson(sampleFile, null);
 if (!sample) {
   const now = new Date().toISOString();
-  const scored = jobs.map((j) => ({ key: j.dedupe_key, ...matchJob(j, profile, { now }) }));
+  const scored = jobs.map((j) => ({ key: j.dedupe_key, ...matchJob(j, profile, { now, rejectRules: loadSettings().rejectRules }) }));
   sample = { createdAt: now, seed: Number(values.seed), keys: pickSample(scored, { size: Number(values.size), seed: Number(values.seed) }) };
   fs.writeFileSync(sampleFile, JSON.stringify(sample, null, 2));
 }

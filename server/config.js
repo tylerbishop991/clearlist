@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { rejectRuleProblems, resolveRejectRules } from './matching/reject-rules.js';
 
 export const repoRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -32,9 +33,9 @@ export function loadSettings({ dir = dataDir(), env = process.env } = {}) {
   const fromFile = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
   const backup = { ...DEFAULT_SETTINGS.backup, ...(fromFile.backup || {}) };
   if (env.CLEARLIST_BACKUP_COPY) backup.copyTo = env.CLEARLIST_BACKUP_COPY;
-  const problems = settingsProblems(backup);
+  const problems = [...settingsProblems(backup), ...rejectRuleProblems(fromFile.rejectRules)];
   if (problems.length) throw new Error(`${file}: ${problems.join('; ')}`);
-  return { ...fromFile, backup };
+  return { ...fromFile, backup, rejectRules: resolveRejectRules(fromFile.rejectRules) };
 }
 
 /** Bad backup limits would quietly delete backups, so they are rejected instead. */
