@@ -257,37 +257,115 @@ ul.asks { font-size:14.5px; } ul.asks li { margin:5px 0; } ul.asks li::marker { 
 .done-row, details.group, .card { border-radius:14px; box-shadow:var(--shadow-sm); }
 .toast { border-radius:12px; padding:8px 8px 8px 16px; }
 .toast button { min-height:32px; padding:4px 10px; border-radius:8px; }
+/* ---- Layout v2: app shell, focus card, board (docs/DESIGN.md "Layout v2") ---- */
+.shell { display:grid; grid-template-columns:248px minmax(0,1fr); min-height:100vh; }
+.side { position:sticky; top:0; height:100vh; display:flex; flex-direction:column; gap:20px; padding:22px 16px 18px; border-right:1px solid var(--line); background:color-mix(in oklab, var(--surface) 72%, transparent); backdrop-filter:saturate(1.3) blur(12px); z-index:5; }
+.side .brand { padding:2px 8px; }
+.side nav { flex-direction:column; background:none; border:0; padding:0; gap:2px; overflow:visible; }
+.side nav a { padding:9px 10px; border-radius:10px; font-size:14.5px; gap:10px; min-height:40px; }
+.side nav a.on { background:var(--surface); box-shadow:var(--shadow-sm), inset 0 0 0 1px var(--line); }
+.side nav a .pill { margin-left:auto; }
+.runcard { background:var(--surface); border:1px solid var(--line); border-radius:14px; padding:14px; box-shadow:var(--shadow-sm); }
+.runcard dl { display:grid; grid-template-columns:1fr 1fr; gap:12px 8px; margin:10px 0 0; }
+.runcard dt { font-size:12px; color:var(--muted); } .runcard dd { margin:0; font:700 20px/1.15 var(--display); letter-spacing:-.01em; }
+.side-foot { margin-top:auto; display:flex; flex-direction:column; gap:12px; }
+.side-foot .fresh { margin:0; }
+.keyline { font-size:12.5px; color:var(--muted); line-height:2; margin:0; }
+.content { min-width:0; padding:0 36px; }
+.content main { max-width:1120px; margin:0 auto; padding:30px 0 96px; }
+.content > .banner { max-width:1120px; margin:20px auto 0; }
+.todayhead { display:flex; justify-content:space-between; align-items:flex-end; gap:24px; flex-wrap:wrap; margin-bottom:20px; }
+.todayhead h1 { font-size:34px; line-height:1.1; letter-spacing:-.025em; margin:0; font-weight:700; }
+.todayhead .date { color:var(--muted); margin:6px 0 0; font-size:14px; }
+.todayhead .date a { color:var(--muted); text-decoration:underline; text-decoration-color:var(--line); text-underline-offset:3px; }
+.progress { min-width:300px; }
+.progress .pl { display:flex; justify-content:space-between; gap:12px; font-size:13px; color:var(--muted); margin-bottom:7px; }
+.progress .pl b { color:var(--ink); }
+svg.bar { display:block; width:100%; height:8px; }
+svg.bar .trk { fill:var(--chip); } svg.bar .fil { fill:var(--good); }
+.today { display:flex; flex-direction:column; gap:14px; align-items:stretch; }
+.queue-wrap { min-width:0; }
+.qhead { margin:0 2px 8px; }
+.queue, .queue > [role=group] { display:flex; flex-direction:row; gap:8px; }
+.queue > [role=group] { flex:none; }
+.queue { overflow-x:auto; padding:3px 3px 10px; scroll-snap-type:x proximity; scrollbar-width:thin; }
+.queue .label.sub { align-self:center; margin:0 4px 0 12px; flex:none; white-space:nowrap; }
+.row { flex:none; width:244px; grid-template-columns:28px minmax(0,1fr) auto; gap:10px; padding:10px 12px; border-radius:12px; scroll-snap-align:start; }
+.row:hover { transform:none; }
+.row .qt { display:flex; flex-direction:column; min-width:0; }
+.row .t { font-size:13.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.row .co { font-size:12px; margin:0; }
+.qs { font:700 14px/1 var(--display); padding:7px 7px; border-radius:8px; min-width:34px; text-align:center; }
+.qs.strong { background:var(--good-soft); color:var(--good); } .qs.good { background:var(--accent-soft); color:var(--accent); } .qs.fair { background:var(--chip); color:var(--muted); }
+.focus { min-width:0; }
+section.job { background:var(--surface); border:1px solid var(--line); border-radius:22px; box-shadow:var(--shadow-lg); }
+section.job .dh { border-radius:22px 22px 0 0; padding:26px 26px 18px; }
+section.job .meta { padding:0 26px 20px; }
+.grid2 { display:grid; grid-template-columns:minmax(0,1.15fr) minmax(0,1fr); gap:14px; padding:0 22px; align-items:start; }
+.grid2 .stack { display:grid; gap:14px; }
+section.job > .sec.skills { margin:14px 22px 0; }
+.actions.dock { position:sticky; bottom:16px; top:auto; z-index:3; margin:18px 14px 14px; display:flex; align-items:center; gap:10px; padding:10px; border:1px solid var(--line); border-radius:16px; background:color-mix(in oklab, var(--raised) 92%, transparent); backdrop-filter:blur(10px); box-shadow:var(--shadow-md); flex-wrap:nowrap; }
+.dock .spacer { flex:1; }
+.dock .navb { width:42px; justify-content:center; padding:0; font-size:17px; }
+.caught { margin-bottom:14px; }
+.page-h { margin-bottom:18px; }
+.board { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:16px; align-items:start; }
+.lane { background:var(--surface-2); border:1px solid var(--line); border-radius:18px; padding:12px; min-width:0; }
+.lane-h { display:flex; align-items:center; gap:8px; font-size:15px; margin:4px 6px 4px; font-weight:650; }
+.lane-h .dotc { width:10px; height:10px; border-radius:50%; flex:none; }
+.lane-h.ap .dotc { background:var(--good); } .lane-h.no .dotc { background:var(--muted); } .lane-h.sv .dotc { background:var(--accent); }
+.lane-h .pill { margin-left:auto; font-size:12px; border-radius:999px; padding:0 8px; background:var(--bg); border:1px solid var(--line); color:var(--muted); font-weight:500; }
+.lane .empty { padding:10px 6px 6px; font-size:13.5px; margin:0; }
+.ditem { background:var(--surface); border:1px solid var(--line); border-radius:12px; padding:12px; margin-top:8px; box-shadow:var(--shadow-sm); display:grid; grid-template-columns:28px minmax(0,1fr); gap:10px; }
+.ditem .dbody { min-width:0; }
+.ditem .t a { font-weight:600; color:var(--ink); text-decoration:none; display:inline-block; padding:2px 0; } .ditem .t a:hover { text-decoration:underline; }
+.ditem .co { font-size:12.5px; color:var(--muted); }
+.ditem .row2 { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:8px; }
+.ditem .when { font-size:12.5px; color:var(--muted); margin-left:auto; }
+.split { display:grid; grid-template-columns:290px minmax(0,1fr); gap:20px; align-items:start; }
+.reasons { position:sticky; top:20px; margin:0; padding:14px 10px; }
+.reasons .label { padding:0 8px 6px; display:block; }
+.rbar { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:5px 8px; padding:8px; border-radius:10px; color:var(--ink); text-decoration:none; font-size:14px; }
+.rbar:hover { background:var(--chip); }
+.rbar svg.bar { grid-column:1 / -1; height:6px; } .rbar svg.bar .fil { fill:var(--accent); }
+.groups details.group:first-child { margin-top:0; }
+.settings-grid { display:grid; grid-template-columns:minmax(0,1.35fr) minmax(0,1fr); gap:16px; align-items:start; }
+.settings-grid .card { margin:0; }
+.settings-side { display:grid; gap:16px; }
+.howto p { margin:8px 18px 16px; font-size:14px; color:var(--ink-2); line-height:1.55; }
+.settings-side .savebar { margin:0; }
 @media (max-width:959px) {
-  .today { grid-template-columns:1fr; }
-  .today:not(.reading) .detail { display:none; }
-  .today.reading .col { display:none; }
-  .detail { position:static; max-height:none; padding-bottom:76px; }
-  .facts { grid-template-columns:repeat(2, minmax(0,1fr)); } .facts div:last-child:nth-child(odd) { grid-column:1 / -1; }
-  .b.back { display:inline-flex; margin:12px 16px 0; min-height:44px; }
-  nav a { min-height:44px; }
-  .b { min-height:44px; } .stepper button { width:44px; height:44px; }
+  .shell { grid-template-columns:1fr; }
+  .side { height:auto; flex-direction:row; flex-wrap:wrap; align-items:center; gap:4px 12px; padding:8px 16px 4px; border-right:0; border-bottom:1px solid var(--line); background:color-mix(in oklab, var(--surface) 88%, transparent); }
+  .side nav { order:3; width:100%; flex-direction:row; overflow-x:auto; margin:0 -8px; scrollbar-width:none; }
+  .side nav a { min-height:44px; padding:6px 10px; font-size:14px; gap:6px; }
+  .side nav a svg { display:none; }
+  .runcard, .keyline { display:none; }
+  .side-foot { margin:0 0 0 auto; }
+  .content { padding:0 16px; }
+  .content main { padding:20px 0 120px; }
+  .b, .b.sm { min-height:44px; } .stepper button { width:44px; height:44px; }
   .toast button { min-height:44px; }
-  .today.reading .actions { position:fixed; left:0; right:0; bottom:0; top:auto; z-index:4; border-top:1px solid var(--line); border-bottom:0; padding:10px 16px; flex-wrap:nowrap; }
-  .actions .b { min-height:44px; flex:1 1 auto; justify-content:center; padding:8px 10px; white-space:nowrap; gap:6px; }
-  .actions kbd, .actions .wide { display:none; }
-  .row, .done-row .b { min-height:52px; }
+  .actions.dock { position:fixed; left:0; right:0; bottom:0; margin:0; border-radius:0; border-width:1px 0 0; padding:10px 12px; z-index:4; }
+  .dock .b { min-height:44px; flex:1 1 auto; justify-content:center; padding:8px 10px; white-space:nowrap; gap:6px; }
+  .dock kbd, .dock .wide, .dock .spacer, .dock .navb { display:none; }
+  .grid2 { grid-template-columns:1fr; padding:0 14px; } section.job > .sec.skills { margin:14px 14px 0; }
+  section.job { margin-bottom:8px; }
+  .row { width:214px; min-height:52px; }
   .pop .chips button, button.status { min-height:44px; padding:6px 12px; }
-  .hints { display:none; }
   .toast { bottom:84px; }
+  .board, .split, .settings-grid { grid-template-columns:1fr; }
+  .reasons { position:static; }
+  .progress { min-width:0; width:100%; }
 }
 @media (max-width:560px) {
-  header.top .wrap { flex-wrap:wrap; gap:0 12px; min-height:0; padding-top:8px; }
-  nav { order:3; width:100%; margin:6px -8px 4px; gap:2px; } nav a { padding:6px 8px; } nav .wide { display:none; }
-  .done-row .b { grid-column:3; justify-self:end; }
+  section.job .dh { padding:16px; grid-template-columns:1fr auto; } .dh .mono.lg { display:none; } section.job .meta { padding:0 16px 14px; }
+  .todayhead h1, .page-h h1 { font-size:30px; }
+  .side-foot .fresh span { display:none; }
   .hrow { grid-template-columns:1fr; gap:6px; }
-  .done-row { grid-template-columns:auto 1fr auto; row-gap:6px; } .done-row .when { display:none; }
-  .done-row .t { grid-column:1 / -1; grid-row:1; white-space:normal; }
-  .dh { padding:16px; grid-template-columns:1fr auto; } .dh .mono.lg { display:none; } .meta { padding:0 16px 14px; }
-  .stats { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:6px; width:100%; } .stat { min-width:0; padding:8px 10px; border-radius:12px; } .stat b { font-size:20px; } .stat span { font-size:11px; line-height:1.2; display:block; }
-  .hero h1 { font-size:30px; } .panes { padding:4px 12px 16px; } .sec, .actions { padding-left:16px; padding-right:16px; }
   .ev summary, .ev .line { flex-wrap:wrap; row-gap:0; } .ev summary span, .ev .line span { flex-basis:100%; padding-left:24px; }
 }
-@media (max-width:389px) { nav a { padding:6px 6px; font-size:13px; } nav .pill { padding:0 5px; } }
+@media (max-width:389px) { .side nav a { padding:6px 7px; font-size:13px; } .side nav .pill { padding:0 5px; } }
 @media (prefers-reduced-motion: reduce) { * { transition-duration:.01ms !important; animation-duration:.01ms !important; } }
 `;
 
@@ -345,17 +423,33 @@ function shorten(s, max = 160) {
   return t.length > max ? `${t.slice(0, max - 1).replace(/\s+\S*$/, '')}…` : t;
 }
 
+const ICON = {
+  today: '<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="2.5" y="3.5" width="13" height="12" rx="2.5"/><path d="M2.5 7.5h13M6 2v3M12 2v3"/></svg>',
+  done: '<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="9" r="6.5"/><path d="M6 9.2l2 2 4-4.2"/></svg>',
+  filtered: '<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.5h13l-5 6v5l-3-1.5V9.5z"/></svg>',
+  settings: '<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 5h7M13 5h2M3 13h2M8 13h7"/><circle cx="11.5" cy="5" r="1.5"/><circle cx="6.5" cy="13" r="1.5"/></svg>',
+};
+
+// App shell: a sidebar (brand, views, today's run, keys) beside the page. On a phone the sidebar
+// becomes a sticky top bar with the views in a row.
 function layout({ title, active, status, nav, now, body, nonce, script = '' }) {
-  const links = [['/', 'Today', nav?.today], ['/done', 'Done', nav?.done], ['/filtered', 'Filtered<span class="wide"> out</span>', nav?.hidden], ['/settings', 'Settings']]
-    .map(([href, label, n]) => `<a href="${href}"${active === href ? ' class="on" aria-current="page"' : ''}>${label}${n != null ? ` <span class="pill num">${n}</span>` : ''}</a>`).join('');
+  const links = [['/', 'Today', nav?.today, ICON.today], ['/done', 'Done', nav?.done, ICON.done], ['/filtered', 'Filtered out', nav?.hidden, ICON.filtered], ['/settings', 'Settings', null, ICON.settings]]
+    .map(([href, label, n, icon]) => `<a href="${href}"${active === href ? ' class="on" aria-current="page"' : ''}>${icon}<span>${label}</span>${n != null ? `<span class="pill num">${n}</span>` : ''}</a>`).join('');
   const banner = status.problems.length
     ? `<div class="banner" role="alert">${SVG.alert}<div>${status.problems.map((p) => `<p>${esc(p)}</p>`).join('')}</div></div>` : '';
   const last = status.lastMatchAt || status.lastRunAt;
   const fresh = last ? `<div class="fresh${status.problems.length ? ' stale' : ''}" title="${esc(status.update?.current || '')}"><i></i><span>Updated ${esc(when(last, now))}</span></div>` : '<div class="fresh stale"><i></i><span>No run yet</span></div>';
+  const run = nav && nav.total != null ? `<div class="runcard"><span class="label">Today's run</span><dl>
+<div><dt>Checked</dt><dd class="num">${nav.total}</dd></div><div><dt>Worth a look</dt><dd class="num">${nav.today}</dd></div>
+<div><dt>Filtered out</dt><dd class="num">${nav.hidden}</dd></div><div><dt>Decided</dt><dd class="num">${nav.done}</dd></div></dl></div>` : '';
+  const keyline = active === '/' ? '<p class="keyline"><kbd>j</kbd>/<kbd>k</kbd> move · <kbd>a</kbd> applied · <kbd>s</kbd> save · <kbd>n</kbd> not for me · <kbd>u</kbd> undo · <kbd>?</kbd> all keys</p>' : '';
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)} · Clearlist</title><style nonce="${nonce}">${CSS}</style></head><body>
-<header class="top"><div class="wrap"><a class="brand" href="/" aria-label="Clearlist"><span class="logo">${SVG.logo}</span><span>clear<span class="wm">list</span></span></a><nav aria-label="Views">${links}</nav>${fresh}</div></header>
-<div class="wrap">${banner}<main>${body}</main></div>
+<div class="shell">
+<header class="side"><a class="brand" href="/" aria-label="Clearlist"><span class="logo">${SVG.logo}</span><span>clear<span class="wm">list</span></span></a>
+<nav aria-label="Views">${links}</nav>${run}<div class="side-foot">${keyline}${fresh}</div></header>
+<div class="content">${banner}<main>${body}</main></div>
+</div>
 <div class="toast" id="toast" role="status" hidden><span id="toast-msg"></span><button type="button" id="toast-undo">Undo</button></div>
 ${script ? `<script nonce="${nonce}">${POST}\n${TOAST_JS}\n${script}</script>` : ''}</body></html>`;
 }
@@ -372,29 +466,15 @@ export function monogram(company) {
   return { letters, hue: h % 8 };
 }
 const mono = (company, size = '') => { const m = monogram(company); return `<span class="mono h${m.hue}${size === true ? ' lg' : size ? ` ${size}` : ''}" aria-hidden="true">${esc(m.letters)}</span>`; };
-function score(r) {
+// "Up next" chip in the queue strip: avatar, title, company and score.
+function row(r, i, sel) {
   const n = Math.max(0, Math.min(100, Math.round(Number(r.score) || 0)));
   const [cls, word] = band(n);
   const label = `Match ${n} of 100, ${word}${r.confidence === 'limited' ? ', limited details' : ''}`;
-  return `<span class="score ${cls}" role="img" aria-label="${label}" title="${label}"><b aria-hidden="true">${n}</b><i aria-hidden="true">${word}</i></span>`;
+  return `<button type="button" class="row" role="option" id="row-${i}" aria-selected="${i === sel}" aria-controls="job-${i}" data-i="${i}">${mono(r.company, 'sm')}<span class="qt"><span class="t">${esc(r.title)}</span><span class="co">${esc(r.company)}</span></span><span class="qs ${cls} num" role="img" aria-label="${label}">${n}</span></button>`;
 }
 
-function row(r, i, sel, now) {
-  const s = r.summary;
-  const age = daysAgo(r.posted_at || r.first_seen_at, now);
-  const saved = r.action?.action === 'saved';
-  const watch = r.watch_out.length + s.flags.length + (r.reposts ? 1 : 0);
-  const tags = [
-    s.pay ? `<span class="tag pay num">${esc(s.pay)}</span>` : '<span class="tag nopay">Pay not listed</span>',
-    s.setup || LOC_SHORT[r.loc_class] ? `<span class="tag">${esc(s.setup || LOC_SHORT[r.loc_class])}</span>` : '',
-    age !== null ? `<span class="tag num">${age === 0 ? 'Today' : `${age}d ago`}</span>` : '',
-    watch ? `<span class="tag warn" title="Things to watch out for">${SVG.dot}${watch} to watch</span>` : '',
-    r.confidence === 'limited' ? '<span class="tag" title="The posting has few details">Few details</span>' : '',
-    saved ? `<span class="tag saved">${SVG.saved}Saved</span>` : '',
-  ].filter(Boolean).join('');
-  return `<button type="button" class="row" role="option" id="row-${i}" aria-selected="${i === sel}" aria-controls="job-${i}" data-i="${i}">${mono(r.company)}<div><div class="t">${esc(r.title)}</div><div class="co">${esc(r.company)}</div><div class="f">${tags}</div></div>${score(r)}</button>`;
-}
-
+// The focus card: one job, with everything needed to decide, and the decision dock.
 function detail(r, i, sel, now) {
   const s = r.summary;
   const url = esc(safeUrl(r.url));
@@ -406,32 +486,34 @@ function detail(r, i, sel, now) {
   const why = r.shown_because.join(' ').toLowerCase();
   const hasSkill = (k) => k.toLowerCase().split('/').some((part) => part.length > 1 && why.includes(part.trim()));
   const warns = [...r.watch_out, ...s.flags, ...(r.reposts ? [`Reposted ${r.reposts}x in 90 days (closed and posted again)`] : [])];
+  const whyBox = evs.length ? `<div class="sec why"><div class="label"><i>${SVG.check}</i>Why it's a match</div>${evs.map((e) => (e.label
+    ? `<details class="ev"><summary>${SVG.check}<b>${esc(e.label)}</b><span>${esc(e.ev)}</span></summary><div class="orig">Posting asks: ${esc(shorten(e.ask, 300))}</div></details>`
+    : `<div class="ev"><div class="line">${SVG.check}<span>${esc(shorten(e.ev))}</span></div></div>`)).join('')}</div>` : '';
+  const watchBox = warns.length ? `<div class="sec watch"><div class="label"><i>!</i>Watch out</div>${warns.map((w) => `<div class="warnline">${SVG.dot}<span>${esc(shorten(w))}</span></div>`).join('')}</div>` : '';
+  const asksBox = s.mustHave.length ? `<div class="sec asks"><div class="label"><i>≡</i>They ask for</div><ul class="asks">${s.mustHave.slice(0, 6).map((m) => `<li>${esc(shorten(m))}</li>`).join('')}</ul></div>` : '';
+  const skillsBox = s.skills.length ? `<div class="sec skills"><div class="label"><i>#</i>Skills</div><div class="chips">${s.skills.map((k) => { const h = hasSkill(k); return `<span class="chip${h ? ' have' : ''}">${h ? '✓ ' : ''}${esc(k)}</span>`; }).join('')}</div></div>` : '';
   return `<section class="job" id="job-${i}" data-i="${i}" data-key="${esc(r.dedupe_key)}" aria-label="${esc(r.title)}"${i === sel ? '' : ' hidden'}>
-<button class="b back" type="button" data-back>← Back to list</button>
 <div class="dh">${mono(r.company, true)}<div><h2><a href="${url}" target="_blank" rel="noopener noreferrer">${esc(r.title)}</a></h2><div class="c" title="${esc(r.location || '')}">${esc(r.company)} · ${esc(places(r.location))}</div></div>
 <div class="dial">${ring(r.score, r.confidence === 'limited', 64)}<div class="band ${band(r.score)[0]}">${r.confidence === 'limited' ? 'Limited details' : `${band(r.score)[1]} match`}</div></div></div>
 <div class="meta">${fact('Pay', s.pay, 'pay')}${fact('Setup', s.setup)}${fact('Experience', s.years ? `${s.years}+ yrs` : null)}${fact('Degree', s.degree)}${fact('Posted', age === null ? null : age === 0 ? 'Today' : `${plural(age, 'day')} ago`)}</div>
-<div class="actions"><a class="b primary" href="${url}" target="_blank" rel="noopener noreferrer"><span>Open<span class="wide"> posting</span></span>${SVG.open}</a>
-<button type="button" class="b applied" data-act="applied">Applied <kbd>a</kbd></button>${saved ? '<button type="button" class="b" data-act="cleared" title="Remove from saved">Unsave <kbd>s</kbd></button>' : '<button type="button" class="b" data-act="saved">Save <kbd>s</kbd></button>'}<button type="button" class="b nfm" data-act="not_for_me">Not for me <kbd>n</kbd></button></div>
-<div class="panes">
-${evs.length ? `<div class="sec why"><div class="label"><i>${SVG.check}</i>Why it's a match</div>${evs.map((e) => (e.label
-    ? `<details class="ev"><summary>${SVG.check}<b>${esc(e.label)}</b><span>${esc(e.ev)}</span></summary><div class="orig">Posting asks: ${esc(shorten(e.ask, 300))}</div></details>`
-    : `<div class="ev"><div class="line">${SVG.check}<span>${esc(shorten(e.ev))}</span></div></div>`)).join('')}</div>` : ''}
-${warns.length ? `<div class="sec watch"><div class="label"><i>!</i>Watch out</div>${warns.map((w) => `<div class="warnline">${SVG.dot}<span>${esc(shorten(w))}</span></div>`).join('')}</div>` : ''}
-${s.mustHave.length ? `<div class="sec asks"><div class="label"><i>≡</i>They ask for</div><ul class="asks">${s.mustHave.slice(0, 6).map((m) => `<li>${esc(shorten(m))}</li>`).join('')}</ul></div>` : ''}
-${s.skills.length ? `<div class="sec skills"><div class="label"><i>#</i>Skills</div><div class="chips">${s.skills.map((k) => { const h = hasSkill(k); return `<span class="chip${h ? ' have' : ''}">${h ? '✓ ' : ''}${esc(k)}</span>`; }).join('')}</div></div>` : ''}
-</div>
+<div class="grid2">${whyBox || '<div></div>'}<div class="stack">${watchBox}${asksBox}</div></div>
+${skillsBox}
+<div class="actions dock"><button type="button" class="b navb" data-nav="-1" aria-label="Previous job" title="Previous job (k)">←</button><button type="button" class="b navb" data-nav="1" aria-label="Next job" title="Next job (j)">→</button><span class="spacer"></span>
+<button type="button" class="b nfm" data-act="not_for_me">Not for me <kbd>n</kbd></button>${saved ? '<button type="button" class="b" data-act="cleared" title="Remove from saved">Unsave <kbd>s</kbd></button>' : '<button type="button" class="b" data-act="saved">Save <kbd>s</kbd></button>'}<button type="button" class="b applied" data-act="applied">Applied <kbd>a</kbd></button><a class="b primary" href="${url}" target="_blank" rel="noopener noreferrer"><span>Open<span class="wide"> posting</span></span>${SVG.open}</a></div>
 </section>`;
 }
 
 const REASON_POP = `<div class="pop" id="pop" role="dialog" aria-label="Why not?" hidden><p>Why not? Pick one (or press 1 to 7).</p><div class="chips">${NOT_FOR_ME_REASONS.map(([v, l], i) => `<button type="button" data-r="${v}">${i + 1} · ${l}</button>`).join('')}</div><input id="pop-note" maxlength="500" placeholder="Note (optional), then pick a reason" aria-label="Note (optional)"></div>`;
 
 const KEYS = `<dialog class="keys" id="keys" aria-labelledby="keys-h"><h2 id="keys-h">Keyboard shortcuts</h2><dl>
-<dt><kbd>j</kbd> <kbd>k</kbd></dt><dd>Next / previous job</dd><dt><kbd>o</kbd></dt><dd>Open the posting (on a phone: open the job)</dd>
+<dt><kbd>j</kbd> <kbd>k</kbd></dt><dd>Next / previous job (or <kbd>→</kbd> <kbd>←</kbd>)</dd><dt><kbd>o</kbd></dt><dd>Open the posting</dd>
 <dt><kbd>a</kbd></dt><dd>Applied</dd><dt><kbd>s</kbd></dt><dd>Save / unsave</dd><dt><kbd>n</kbd></dt><dd>Not for me, then <kbd>1</kbd>–<kbd>7</kbd> for the reason</dd>
-<dt><kbd>u</kbd></dt><dd>Undo the last decision</dd><dt><kbd>Esc</kbd></dt><dd>Close, or back to the list</dd><dt><kbd>?</kbd></dt><dd>This list</dd></dl>
+<dt><kbd>u</kbd></dt><dd>Undo the last decision</dd><dt><kbd>Esc</kbd></dt><dd>Close</dd><dt><kbd>?</kbd></dt><dd>This list</dd></dl>
 <form method="dialog"><button class="b">Close</button></form></dialog>`;
 
+const bar = (part, whole, cls = 'fil') => { const w = whole ? Math.max(0, Math.min(100, (100 * part) / whole)) : 0; return `<svg class="bar" viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true"><rect class="trk" width="100" height="8" rx="4"/>${w ? `<rect class="${cls}" width="${w.toFixed(2)}" height="8" rx="4"/>` : ''}</svg>`; };
+
+// Today: a progress line, the "up next" strip, and one job at a time in a focus card.
 export function renderToday({ status, shown, done, counts, now, nonce, nav }) {
   const open = shown.filter((r) => r.action?.action !== 'saved');
   const saved = shown.filter((r) => r.action?.action === 'saved');
@@ -441,42 +523,40 @@ export function renderToday({ status, shown, done, counts, now, nonce, nav }) {
   const lead = counts
     ? `<span class="num">${counts.total}</span> checked · <a href="/filtered"><span class="num">${counts.hidden}</span> filtered out</a>${saved.length ? ` · <span class="num">${saved.length}</span> saved` : ''}`
     : 'No results yet. The daily run fills this page each morning.';
+  const day = new Date(now).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+  const total = open.length + done.length;
+  const strong = open.filter((r) => r.score >= 80).length;
+  const progress = counts ? `<div class="progress" role="progressbar" aria-label="Decided today" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${done.length}">
+<div class="pl"><span><b class="num">${open.length}</b> left to review${strong ? ` · <b class="num">${strong}</b> strong` : ''}</span><span class="num">${done.length} of ${total} decided</span></div>${bar(done.length, total)}</div>` : '';
   const caught = counts && !open.length ? `<div class="caught"><h2>All caught up for today</h2>
 <p><span class="num">${done.length}</span> decided today · <span class="num">${count('applied')}</span> applied · <span class="num">${saved.length}</span> saved · <span class="num">${count('not_for_me')}</span> not for me</p>
 <a href="/done">See what you decided</a><a href="/filtered">Look through filtered out</a></div>` : '';
-  const rows = (open.length ? `<div role="group" aria-label="To review">${open.map((r, i) => row(r, i, sel, now)).join('')}</div>` : '')
-    + (saved.length ? `<div role="group" aria-labelledby="saved-l"><div class="label sub" id="saved-l">Saved</div>${saved.map((r, j) => row(r, open.length + j, sel, now)).join('')}</div>` : '');
-  const strong = open.filter((r) => r.score >= 80).length;
-  const local = open.filter((r) => r.loc_class === 'dfw' || r.loc_class === 'remote_us').length;
-  const paid = open.filter((r) => r.summary.pay).length;
-  const day = new Date(now).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
-  const stats = counts ? `<div class="stats" aria-label="Today in numbers">
-<div class="stat lead"><b>${open.length}</b><span>worth a look</span></div>
-<div class="stat good"><b>${strong}</b><span>strong matches</span></div>
-<div class="stat"><b>${local}</b><span>DFW or remote</span></div>
-<div class="stat"><b>${paid}</b><span>list the pay</span></div></div>` : '';
-  const body = `<div class="hero"><div><h1>Today</h1><p class="date">${esc(day)} · ${lead}</p></div>${stats}</div>
-${ordered.length || caught ? `<div class="today" id="today">
-<div class="col">${caught}${ordered.length ? `<div class="list" role="listbox" aria-label="Jobs worth a look" id="list">${rows}</div>
-<p class="hints"><kbd>j</kbd>/<kbd>k</kbd> move · <kbd>o</kbd> open · <kbd>a</kbd> applied · <kbd>s</kbd> save · <kbd>n</kbd> not for me · <kbd>u</kbd> undo · <kbd>?</kbd> all keys</p>` : ''}</div>
-${ordered.length ? `<aside class="detail" id="detail" aria-label="Selected job">${ordered.map((r, i) => detail(r, i, sel, now)).join('')}</aside>` : ''}
+  const chips = (open.length ? `<div role="group" aria-label="To review">${open.map((r, i) => row(r, i, sel)).join('')}</div>` : '')
+    + (saved.length ? `<div role="group" aria-labelledby="saved-l"><div class="label sub" id="saved-l">Saved</div>${saved.map((r, j) => row(r, open.length + j, sel)).join('')}</div>` : '');
+  const body = `<div class="todayhead"><div><h1>Today</h1><p class="date">${esc(day)} · ${lead}</p></div>${progress}</div>
+${caught}
+${ordered.length ? `<div class="today" id="today">
+<div class="queue-wrap"><div class="qhead"><span class="label">Up next</span></div><div class="list queue" role="listbox" aria-orientation="horizontal" aria-label="Jobs worth a look" id="list">${chips}</div></div>
+<div class="focus" id="detail" aria-label="Selected job">${ordered.map((r, i) => detail(r, i, sel, now)).join('')}</div>
 </div>` : ''}
 ${REASON_POP}${KEYS}`;
   return layout({ title: 'Today', active: '/', status, nav, now, body, nonce, script: TODAY_JS });
 }
 
+// Done: a board with a lane per decision.
 export function renderDone({ status, done, saved, decidedEarlier, now, nonce, nav }) {
   const sorted = [...done].sort((a, b) => b.action.id - a.action.id);
-  const title = (r) => `<span class="t">${mono(r.company, 'sm')}<a href="${esc(safeUrl(r.url))}" target="_blank" rel="noopener noreferrer">${esc(r.title)}</a> · ${esc(r.company)}</span>`;
-  const rows = sorted.map((r) => {
-    const a = r.action;
-    const pill = a.action === 'applied' ? '<span class="status ap">Applied</span>'
-      : `<button type="button" class="status no" data-chg="${esc(r.dedupe_key)}" title="Change the reason">Not for me${a.reason ? ` · ${esc(REASON_LABEL[a.reason] || a.reason)}` : ''} ▾</button>`;
-    return `<div class="done-row">${pill}${title(r)}<span class="when num">${esc(when(a.at, now))}</span><button type="button" class="b sm" data-undo="${esc(r.dedupe_key)}">Undo</button></div>`;
-  }).concat(saved.map((r) => `<div class="done-row"><span class="status sv">Saved</span>${title(r)}<span class="when">On Today</span><button type="button" class="b sm" data-undo="${esc(r.dedupe_key)}">Unsave</button></div>`));
-  const body = `<div class="narrow"><div class="page-h"><h1>Done</h1><p>Today's decisions, newest first. Undo puts a job back on Today. Click a "Not for me" reason to change it.</p></div>
-${rows.join('') || '<p class="empty">Nothing decided yet today.</p>'}
-${decidedEarlier ? `<p class="note">${decidedEarlier} you decided on before today ${decidedEarlier === 1 ? 'is' : 'are'} not listed.</p>` : ''}</div>${REASON_POP}`;
+  const item = (r, pill, action) => `<div class="ditem">${mono(r.company, 'sm')}<div class="dbody"><div class="t"><a href="${esc(safeUrl(r.url))}" target="_blank" rel="noopener noreferrer">${esc(r.title)}</a></div><div class="co">${esc(r.company)}</div>
+<div class="row2">${pill}<span class="when num">${r.action && r.action.action !== 'saved' ? esc(when(r.action.at, now)) : 'On Today'}</span>${action}</div></div></div>`;
+  const undo = (r, label = 'Undo') => `<button type="button" class="b sm" data-undo="${esc(r.dedupe_key)}">${label}</button>`;
+  const applied = sorted.filter((r) => r.action.action === 'applied').map((r) => item(r, '<span class="status ap">Applied</span>', undo(r)));
+  const nfm = sorted.filter((r) => r.action.action === 'not_for_me').map((r) => item(r, `<button type="button" class="status no" data-chg="${esc(r.dedupe_key)}" title="Change the reason">Not for me${r.action.reason ? ` · ${esc(REASON_LABEL[r.action.reason] || r.action.reason)}` : ''} ▾</button>`, undo(r)));
+  const keep = saved.map((r) => item(r, '<span class="status sv">Saved</span>', undo(r, 'Unsave')));
+  const lane = (cls, title, items, empty) => `<section class="lane" aria-label="${title}"><h2 class="lane-h ${cls}"><span class="dotc" aria-hidden="true"></span>${title}<span class="pill num">${items.length}</span></h2>${items.join('') || `<p class="empty">${empty}</p>`}</section>`;
+  const body = `<div class="page-h"><h1>Done</h1><p>Today's decisions, newest first. Undo puts a job back on Today. Click a "Not for me" reason to change it.</p></div>
+${applied.length || nfm.length || keep.length ? '' : '<p class="empty">Nothing decided yet today.</p>'}
+<div class="board">${lane('ap', 'Applied', applied, 'No applications yet today.')}${lane('no', 'Not for me', nfm, 'Nothing passed on yet.')}${lane('sv', 'Saved', keep, 'Nothing saved.')}</div>
+${decidedEarlier ? `<p class="note">${decidedEarlier} you decided on before today ${decidedEarlier === 1 ? 'is' : 'are'} not listed.</p>` : ''}${REASON_POP}`;
   return layout({ title: 'Done', active: '/done', status, nav, now, body, nonce, script: DONE_JS });
 }
 
@@ -486,10 +566,13 @@ export function reasonText(s) {
   return String(s || '').replace(/^location:\s*/i, '').replace(/\((non_us|unknown|remote_other|us_other|texas|dfw|remote_us)\)/g, (_, id) => `(${LOC_WORDS[id]})`);
 }
 
+// Filtered out: a "why hidden" overview beside the groups.
 export function renderFiltered({ status, groups, total, now, nonce, nav }) {
   const ruleOf = (g) => (g.id?.startsWith('rule:') ? `#rule-${esc(encodeURIComponent(g.id.slice(5)))}` : '');
-  const body = `<div class="narrow"><div class="page-h"><h1>Filtered out</h1><p>${plural(total, 'job')} hidden today, each with the reason. Biggest groups first. If a group looks wrong, change it in Settings.</p></div>
-${groups.map((g) => `<details class="group"><summary>${esc(g.label)} <span class="pill num">${g.rows.length}</span>${ruleOf(g) ? `<a href="/settings${ruleOf(g)}">Change this rule →</a>` : ''}</summary>${g.rows.slice(0, 200).map((r) => `<div class="hrow"><div class="t"><a href="${esc(safeUrl(r.url))}" target="_blank" rel="noopener noreferrer">${esc(r.title)}</a><div>${esc(r.company)}${r.location ? ` · ${esc(places(r.location))}` : ''}</div></div><span class="reason" title="${esc(reasonText(r.reasons[0]))}">${esc(reasonText(r.reasons[0]))}</span></div>`).join('')}${g.rows.length > 200 ? `<p class="note more">and ${g.rows.length - 200} more</p>` : ''}</details>`).join('') || '<p class="empty">Nothing was filtered out.</p>'}</div>`;
+  const gid = (g) => `g-${esc(String(g.id || 'other').replace(/[^\w-]+/g, '-'))}`;
+  const overview = groups.length ? `<aside class="card reasons" aria-label="Why jobs were hidden"><span class="label">Why jobs were hidden</span>${groups.map((g) => `<a class="rbar" href="#${gid(g)}"><span>${esc(g.label)}</span><span class="num">${g.rows.length}</span>${bar(g.rows.length, total)}</a>`).join('')}</aside>` : '';
+  const body = `<div class="page-h"><h1>Filtered out</h1><p>${plural(total, 'job')} hidden today, each with the reason. Biggest groups first. If a group looks wrong, change it in Settings.</p></div>
+${groups.length ? `<div class="split">${overview}<div class="groups">${groups.map((g) => `<details class="group" id="${gid(g)}"><summary>${esc(g.label)} <span class="pill num">${g.rows.length}</span>${ruleOf(g) ? `<a href="/settings${ruleOf(g)}">Change this rule →</a>` : ''}</summary>${g.rows.slice(0, 200).map((r) => `<div class="hrow"><div class="t"><a href="${esc(safeUrl(r.url))}" target="_blank" rel="noopener noreferrer">${esc(r.title)}</a><div>${esc(r.company)}${r.location ? ` · ${esc(places(r.location))}` : ''}</div></div><span class="reason" title="${esc(reasonText(r.reasons[0]))}">${esc(reasonText(r.reasons[0]))}</span></div>`).join('')}${g.rows.length > 200 ? `<p class="note more">and ${g.rows.length - 200} more</p>` : ''}</details>`).join('')}</div></div>` : '<p class="empty">Nothing was filtered out.</p>'}`;
   return layout({ title: 'Filtered out', active: '/filtered', status, nav, now, body, nonce });
 }
 
@@ -501,19 +584,23 @@ const RULES = [
   ['mainframe', 'Mainframe', 'COBOL, JCL and z/OS roles.'],
 ];
 
+// Settings: filters on the left; the show line and how it works on the right.
 export function renderSettings({ status, rules, showAt, levels, nonce, profileProblem, hiddenBy = {}, now, nav }) {
   const extra = {
     seniority: `<div class="extra" role="group" aria-label="Levels to hide">${levels.map((l) => `<label class="tog"><input type="checkbox" name="seniority.level" value="${l}"${rules.seniority.levels.includes(l) ? ' checked' : ''}><span>${l[0].toUpperCase()}${l.slice(1)}</span></label>`).join('')}</div>`,
     yearsAbove: `<div class="extra"><span class="note" id="yrs-l">Hide when more than</span><span class="stepper"><button type="button" data-step="-1" aria-label="Fewer years">−</button><input type="number" name="yearsAbove.max" min="0" max="40" value="${esc(rules.yearsAbove.max)}" aria-labelledby="yrs-l yrs-r" class="num"><button type="button" data-step="1" aria-label="More years">+</button></span><span class="note" id="yrs-r">years are required</span></div>`,
   };
   const rule = ([id, name, desc]) => `<div class="rule" id="rule-${id}"><div><div class="n" id="rn-${id}">${esc(name)}</div><div class="d">${esc(desc)}</div><div class="hides">${hiddenBy[id] != null ? `Hides ${hiddenBy[id]} today` : 'Hides 0 today'}</div></div><input type="checkbox" class="switch" role="switch" name="${id}.enabled" aria-labelledby="rn-${id}"${rules[id].enabled ? ' checked' : ''}>${extra[id] || ''}</div>`;
-  const body = `<div class="narrow"><div class="page-h"><h1>Settings</h1><p>Filters hide a job before it is scored, and every hidden job shows which filter hid it. Saving re-checks today's jobs straight away.</p></div>
+  const body = `<div class="page-h"><h1>Settings</h1><p>Filters hide a job before it is scored, and every hidden job shows which filter hid it. Saving re-checks today's jobs straight away.</p></div>
 ${profileProblem ? `<p class="err">${esc(profileProblem)}</p>` : ''}
-<form class="settings" id="settings">
+<form class="settings" id="settings"><div class="settings-grid">
 <div class="card"><span class="label">Hide before scoring</span>${RULES.map(rule).join('')}</div>
+<div class="settings-side">
 <div class="card"><span class="label">Show line</span><div class="rule"><div><div class="n" id="sa-l">Show jobs scoring at least</div><div class="d">Lower it to see more jobs; raise it to see fewer.</div></div><input type="number" class="showat num" name="showAt" min="0" max="100" value="${esc(showAt)}" aria-labelledby="sa-l"></div>
 <div class="range"><span class="note num">0</span><input type="range" id="showAt-range" min="0" max="100" value="${esc(showAt)}" aria-labelledby="sa-l"><span class="note num">100</span></div></div>
-<div class="savebar"><button class="b primary" type="submit">Save and re-check</button><span id="msg" role="status" class="note"></span></div></form></div>`;
+<div class="card howto"><span class="label">How it works</span><p>Each morning Clearlist checks the jobs it found against these filters first. A job a filter hides goes to Filtered out with that filter's name; the rest are scored against your profile, and those at or above the show line appear on Today.</p></div>
+<div class="savebar"><button class="b primary" type="submit">Save and re-check</button><span id="msg" role="status" class="note"></span></div>
+</div></div></form>`;
   return layout({ title: 'Settings', active: '/settings', status, nav, now, body, nonce, script: SETTINGS_JS });
 }
 
@@ -595,36 +682,21 @@ function popKeys(e) {
   return true;
 }`;
 
-const TODAY_JS = `const home = document.getElementById('today'), list = document.getElementById('list');
+const TODAY_JS = `const list = document.getElementById('list');
 const rows = [...document.querySelectorAll('.row')], jobs = [...document.querySelectorAll('section.job')];
 const narrow = matchMedia('(max-width: 959px)');
 let sel = 0;
-const isReading = () => !!home && home.classList.contains('reading');
-function select(i, focus = true) {
+// One job at a time: the strip marks it, the focus card shows it.
+function select(i, { focus = true, toCard = false } = {}) {
   if (!rows.length) return;
   sel = Math.max(0, Math.min(rows.length - 1, i));
   rows.forEach((r, j) => r.setAttribute('aria-selected', String(j === sel)));
   jobs.forEach((s, j) => { s.hidden = j !== sel; });
-  const d = document.getElementById('detail'); if (d) d.scrollTop = 0;
-  if (isReading()) scrollTo(0, home.getBoundingClientRect().top + scrollY - document.querySelector('header.top').offsetHeight - 8);
-  else if (focus) { rows[sel].focus({ preventScroll: true }); rows[sel].scrollIntoView({ block: 'nearest' }); }
+  rows[sel].scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  if (focus) rows[sel].focus({ preventScroll: true });
+  // On a phone the card sits under the strip: bring its top into view, below the top bar.
+  if (toCard && narrow.matches) scrollTo(0, jobs[sel].getBoundingClientRect().top + scrollY - document.querySelector('.side').offsetHeight - 8);
 }
-// Phone: the job is its own page. It is a history entry, so the phone's Back button returns to the list.
-function reading(on, fromHistory = false) {
-  if (!home || !narrow.matches || on === isReading()) return;
-  home.classList.toggle('reading', on);
-  if (on) {
-    if (!fromHistory && !(history.state && history.state.reading)) history.pushState({ reading: true }, '');
-    scrollTo(0, home.getBoundingClientRect().top + scrollY - document.querySelector('header.top').offsetHeight - 8);
-    jobs[sel].querySelector('[data-back]').focus({ preventScroll: true });
-  } else {
-    if (!fromHistory && history.state && history.state.reading) history.back();
-    select(sel);
-  }
-}
-addEventListener('popstate', () => { closePop(); if (isReading()) reading(false, true); });
-if (history.state && history.state.reading) history.replaceState(null, '');
-narrow.addEventListener('change', () => { if (home) home.classList.remove('reading'); select(sel, false); });
 const job = () => jobs[sel];
 function decide(action, reason, note, s = job()) {
   if (busy || !s) return;
@@ -636,14 +708,11 @@ function decide(action, reason, note, s = job()) {
   const last = { key, place, prev: action === 'cleared' ? 'saved' : action === 'saved' ? null : wasSaved ? 'saved' : null };
   send({ key, action, reason: reason || null, note: note || null }, { last, place, toast: { msg: msg + ' · ' + title, undo: last } });
 }
-function askWhy(s) {
-  if (!s) return;
-  if (narrow.matches) reading(true);
-  openPop(s.querySelector('[data-act="not_for_me"]'), (r, n) => decide('not_for_me', r, n, s));
-}
-if (list) list.addEventListener('click', (e) => { const r = e.target.closest('.row'); if (!r) return; select(Number(r.dataset.i)); reading(true); });
+function askWhy(s) { if (s) openPop(s.querySelector('[data-act="not_for_me"]'), (r, n) => decide('not_for_me', r, n, s)); }
+if (list) list.addEventListener('click', (e) => { const r = e.target.closest('.row'); if (r) select(Number(r.dataset.i), { toCard: true }); });
 document.addEventListener('click', (e) => {
-  if (e.target.closest('[data-back]')) return reading(false);
+  const nb = e.target.closest('[data-nav]');
+  if (nb) return select(sel + Number(nb.dataset.nav), { focus: false });
   const b = e.target.closest('[data-act]'); if (!b) return;
   const s = b.closest('section.job');
   if (b.dataset.act === 'not_for_me') askWhy(s); else decide(b.dataset.act, null, null, s);
@@ -655,21 +724,17 @@ document.addEventListener('keydown', (e) => {
   if (e.target.closest('input, textarea')) return;
   const onPage = e.target === document.body || e.target.closest('.row, section.job');
   if (e.key === '?') { e.preventDefault(); keys.showModal(); }
-  else if (e.key === 'Escape') reading(false);
   else if (e.key === 'u') undo();
   else if (!jobs.length) return;
-  else if (e.key === 'j' || (e.key === 'ArrowDown' && onPage)) { e.preventDefault(); select(sel + 1); }
-  else if (e.key === 'k' || (e.key === 'ArrowUp' && onPage)) { e.preventDefault(); select(sel - 1); }
+  else if (e.key === 'j' || (onPage && (e.key === 'ArrowRight' || e.key === 'ArrowDown'))) { e.preventDefault(); select(sel + 1); }
+  else if (e.key === 'k' || (onPage && (e.key === 'ArrowLeft' || e.key === 'ArrowUp'))) { e.preventDefault(); select(sel - 1); }
   else if (e.key === 'a') decide('applied');
   else if (e.key === 's') decide(job().querySelector('[data-act="cleared"]') ? 'cleared' : 'saved');
   else if (e.key === 'n') askWhy(job());
-  else if (e.key === 'o' && onPage) {
-    if (narrow.matches && !isReading()) return reading(true);
-    const a = job().querySelector('.dh h2 a'); if (a.getAttribute('href') !== '#') window.open(a.href, '_blank', 'noopener');
-  }
+  else if (e.key === 'o' && onPage) { const a = job().querySelector('.dh h2 a'); if (a.getAttribute('href') !== '#') window.open(a.href, '_blank', 'noopener'); }
 });
 const place = store.get('clearlist.place');
-if (place && rows.length) { select(Math.min(place.sel, rows.length - 1), false); scrollTo(0, place.y); }`;
+if (place && rows.length) { select(Math.min(place.sel, rows.length - 1), { focus: false }); scrollTo(0, place.y); }`;
 
 const DONE_JS = `document.addEventListener('click', (e) => {
   const u = e.target.closest('[data-undo]');

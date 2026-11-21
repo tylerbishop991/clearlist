@@ -18,6 +18,11 @@ export function audit({ phone }) {
       const cs = getComputedStyle(e);
       if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) === 0) return false;
       if (e.hidden) return false;
+      // Scrolled out of a clipping container (a scroll strip): not on screen.
+      if (e !== el && /(hidden|auto|scroll|clip)/.test(cs.overflowX + cs.overflowY)) {
+        const c = e.getBoundingClientRect();
+        if (r.right <= c.left || r.left >= c.right || r.bottom <= c.top || r.top >= c.bottom) return false;
+      }
     }
     return true;
   };
