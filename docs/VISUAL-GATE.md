@@ -44,7 +44,7 @@ Pixel comparisons run only on the Linux CI runner, because fonts render differen
 ## Changing how a page looks
 
 1. Make the change. Locally, `npm run test:visual` must pass all the non-pixel checks.
-2. In GitHub, go to **Actions → Visual baselines → Run workflow** and pick the PR's branch. The workflow renders every scene on the CI runner and commits the PNGs to `test/visual/baselines/linux/`.
+2. Add the **update-visual-baselines** label to the PR. (Once the workflow is on main, you can also use **Actions → Visual baselines → Run workflow** on the branch.) The workflow renders every scene on the CI runner and commits the PNGs to `test/visual/baselines/linux/`.
 3. The PR now shows the image changes. Review them as part of the PR; approving the PR approves the new look.
 
 The strict checks run during that workflow too. A page with a contrast or layout defect cannot produce approved screenshots.
