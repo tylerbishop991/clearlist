@@ -94,7 +94,7 @@ function serve(port, withData, withLogs = withData) {
   if (withData) {
     rematch({ store, settings: loadSettings({ dir, env: {} }), profile: PROFILE, now: NOW });
     // Two decisions from this morning and one saved job, so Done and the Saved group have content.
-    const byTitle = (t) => store.matchResults().find((r) => r.status === 'shown' && r.title === t);
+    const byTitle = (t) => { const r = store.matchResults().find((x) => x.status === 'shown' && x.title === t); if (!r) throw new Error(`fixture: "${t}" is not shown, so its decision cannot be seeded`); return r; };
     const shown = ['QA Analyst', 'QA Automation Engineer II', 'Software Test Analyst'].map(byTitle);
     const at = (h) => new Date(FIXED - h * 3600000).toISOString();
     if (shown[0]) store.recordAction({ dedupeKey: shown[0].dedupe_key, jobId: shown[0].job_id, action: 'not_for_me', reason: 'pay', at: at(2) });

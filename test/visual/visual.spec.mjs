@@ -19,9 +19,11 @@ const SCENES = [
   // The phone job view is scrolled with a fixed action bar: capture what the phone shows, not a stitched full page.
   { name: 'today-job', path: '/', phoneOnly: true, viewportOnly: true, act: async (page) => { await page.locator('.row').nth(1).click(); await expect(page.locator('#today')).toHaveClass(/reading/); } },
   // A decision's confirmation, as it shows after the reload.
-  { name: 'today-toast', path: '/', init: () => sessionStorage.setItem('clearlist.toast', JSON.stringify({ msg: 'Not for me · Pay · Application Production Support Analyst II for Scheduling and Customer Portal Systems', undo: { key: 'x', prev: null } })), act: async (page) => { await expect(page.locator('#toast')).toBeVisible(); } },
+  { name: 'today-toast', path: '/', init: () => sessionStorage.setItem('clearlist.toast', JSON.stringify({ msg: 'Not for me · Pay · Application Production Support Analyst II for Scheduling and Customer Portal Systems', undo: { key: 'x', prev: null } })), act: async (page) => { await page.locator('#toast').hover(); await expect(page.locator('#toast')).toBeVisible(); await page.mouse.move(0, 0); await page.locator('#toast').focus().catch(() => {}); } },
   // The saved job selected: its panel offers Unsave.
-  { name: 'today-saved', path: '/', act: async (page) => { await page.locator('[aria-labelledby=saved-l] .row').first().click(); await expect(page.locator('section.job:not([hidden]) [data-act=cleared]')).toBeVisible(); } },
+  { name: 'today-saved', path: '/', act: async (page) => { await page.locator('[aria-labelledby=saved-l] .row').first().click(); await expect(page.locator('section.job:not([hidden]) [data-act=cleared]')).toBeVisible(); await page.evaluate(() => scrollTo(0, 0)); } },
+  // Phone job view scrolled to the end: the last section must clear the fixed action bar.
+  { name: 'today-job-end', path: '/', phoneOnly: true, viewportOnly: true, act: async (page) => { await page.locator('.row').nth(1).click(); await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight)); }, check: async (page) => page.evaluate(() => { const bar = document.querySelector('section.job:not([hidden]) .actions').getBoundingClientRect(); const last = [...document.querySelectorAll('section.job:not([hidden]) .sec')].pop().getBoundingClientRect(); return last.bottom > bar.top + 1 ? [`content hidden under the action bar: last section ends at ${Math.round(last.bottom)}px, bar starts at ${Math.round(bar.top)}px`] : []; }) },
   // The daily run has a problem: the banner.
   { name: 'today-banner', url: `${NO_RUN}/`, act: async (page) => { await expect(page.locator('.banner')).toBeVisible(); } },
   { name: 'done', path: '/done' },
@@ -48,6 +50,7 @@ for (const scene of SCENES) {
 
     const problems = [...errors, ...(await page.evaluate(() => window.__csp || [])).map((v) => `CSP violation: ${v}`)];
     problems.push(...(await page.evaluate(audit, { phone })));
+    if (scene.check) problems.push(...(await scene.check(page)));
 
     if (PIXELS) await expect.soft(page).toHaveScreenshot(`${info.project.name}-${scene.name}.png`, { fullPage: !scene.viewportOnly });
 

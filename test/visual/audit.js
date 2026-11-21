@@ -120,7 +120,8 @@ export function audit({ phone }) {
       if (onTop(el)) continue;
       const r = el.getBoundingClientRect();
       const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-      if (hit && !pinned(hit)) problems.push(`covered control: ${name(el)} is under ${name(hit)}`);
+      const bar = (() => { for (let e = hit; e; e = e.parentElement) { const p = getComputedStyle(e).position; if (p === 'fixed' || p === 'sticky') return e; } return null; })();
+      if (hit && (!bar || bar.contains(el))) problems.push(`covered control: ${name(el)} is under ${name(hit)}`);
     }
   }
   const interactive = all.filter((el) => (!modal || modal.contains(el)) && onTop(el));
