@@ -14,7 +14,12 @@
     "source:report": "node scripts/coverage-report.mjs",
     "scan:secrets": "node scripts/scan-secrets.mjs --tree .",
     "match": "node scripts/match-run.mjs",
-    "daily": "node scripts/daily-server.mjs"
+    "daily": "node scripts/daily-server.mjs",
+    "test:visual": "playwright test -c test/visual/playwright.config.mjs",
+    "test:visual:mutants": "node test/visual/mutants.mjs"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "devDependencies": {
+    "@playwright/test": "1.56.1"
+  }
 }

@@ -8,7 +8,7 @@ import { openStore } from '../../server/sourcing/store.js';
 import { makeJob } from '../../server/sourcing/normalize.js';
 import { createApp, rematch } from '../../server/daily/app.js';
 import { runStatus } from '../../server/daily/status.js';
-import { esc, safeUrl, evidence, reasonText, when } from '../../server/daily/render.js';
+import { esc, safeUrl, evidence, reasonText, when, monogram } from '../../server/daily/render.js';
 import { loadSettings } from '../../server/config.js';
 
 const PROFILE = {
@@ -247,6 +247,18 @@ test('escaping helpers', () => {
   assert.equal(esc('<a href="x">\'&'), '&lt;a href=&quot;x&quot;&gt;&#39;&amp;');
   assert.equal(safeUrl('javascript:alert(1)'), '#');
   assert.equal(safeUrl('https://ok.example/a?b=1'), 'https://ok.example/a?b=1');
+});
+
+test('company monograms: two letters, Unicode-safe, stable colour per company', () => {
+  assert.equal(monogram('Capital One Financial Corporation').letters, 'CO');
+  assert.equal(monogram('7-Eleven, Inc.').letters, '7E');
+  assert.equal(monogram('Banco Ofício').letters, 'BO');
+  assert.equal(monogram('ßeta').letters, 'SS');
+  assert.equal(monogram('𝔸cme Labs').letters, '𝔸L');
+  assert.equal(monogram('The Company').letters, '?');
+  assert.equal(monogram(null).letters, '?');
+  assert.equal(monogram('Acme').hue, monogram('Acme Inc').hue);
+  for (const n of ['a', 'Zeta', 'Ünïcode']) assert.ok(monogram(n).hue >= 0 && monogram(n).hue < 8);
 });
 
 test('display helpers: evidence labels, readable reasons, local times', () => {

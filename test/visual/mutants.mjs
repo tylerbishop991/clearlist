@@ -1,0 +1,32 @@
+// Proves the visual gate has teeth: each deliberate breakage below must make it fail.
+//   npm run test:visual:mutants      (restores the page source afterwards, even on error)
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const file = path.join(root, 'server', 'daily', 'render.js');
+const original = fs.readFileSync(file, 'utf8');
+const MUTANTS = [
+  ['faint muted text', (s) => s.replace('--muted:#5b5a55;', '--muted:#a9a8a3;'), /contrast/],
+  ['too-wide element', (s) => s.replace('.hints { margin-top:8px; }', '.hints { margin-top:8px; width:2000px; }'), /horizontal scroll/],
+  ['focus ring removed', (s) => s.replace(':focus-visible { outline:2px solid var(--accent); outline-offset:2px; }', ':focus-visible { outline:none; }'), /focus: no visible focus ring/],
+  ['tiny phone buttons', (s) => s.replace('  .b { min-height:44px; }', '  .b { min-height:20px; padding:2px 6px; }'), /touch target/],
+];
+let ok = true;
+try {
+  for (const [name, mutate, expect] of MUTANTS) {
+    const m = mutate(original);
+    if (m === original) { console.log(`MUTANT NOT APPLIED: ${name}`); ok = false; continue; }
+    fs.writeFileSync(file, m);
+    const r = spawnSync('npx', ['playwright', 'test', '-c', 'test/visual/playwright.config.mjs', '--reporter=line'], { cwd: root, encoding: 'utf8', shell: true });
+    const out = r.stdout + r.stderr;
+    const caught = r.status !== 0 && expect.test(out);
+    console.log(`${caught ? 'caught ' : 'MISSED '} ${name} (exit ${r.status})`);
+    if (!caught) ok = false;
+  }
+} finally {
+  fs.writeFileSync(file, original);
+}
+console.log(ok ? 'gate catches every mutant' : 'GATE HAS HOLES');
+process.exit(ok ? 0 : 1);

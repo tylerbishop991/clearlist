@@ -23,7 +23,7 @@ export const NOT_FOR_ME_REASONS = [
 ];
 const REASON_LABEL = Object.fromEntries(NOT_FOR_ME_REASONS);
 
-const TOKENS_LIGHT = '--bg:#f4f3ef; --surface:#ffffff; --surface-2:#fbfaf8; --raised:#ffffff; --ink:#16171a; --ink-2:#3b3c40; --muted:#6a6964; --line:#e5e2db; --chip:#f0eee9; --accent:#3354d1; --accent-2:#5b3fd0; --on-accent:#ffffff; --accent-soft:#e9edfc; --good:#177a4c; --good-soft:#e2f4ea; --warn:#8f5600; --warn-soft:#fcf0d9; --bad:#b0352f; --bad-soft:#fbe9e7; --shadow:0 1px 2px rgba(20,20,15,.05); --shadow-sm:0 1px 2px rgba(20,20,15,.05); --shadow-md:0 6px 18px -8px rgba(20,20,15,.18); --shadow-lg:0 18px 48px -24px rgba(20,20,15,.28); --pop:0 12px 32px rgba(20,20,15,.16); --glow:radial-gradient(1100px 420px at 12% -10%, rgba(51,84,209,.10), transparent 70%); --mono-bg:15%; --mono-fg:78%; --mono-ink:#000; --glow-panel:radial-gradient(520px 200px at 0% 0%, rgba(51,84,209,.08), transparent 70%);';
+const TOKENS_LIGHT = '--bg:#f4f3ef; --surface:#ffffff; --surface-2:#fbfaf8; --raised:#ffffff; --ink:#16171a; --ink-2:#3b3c40; --muted:#5b5a55; --line:#e5e2db; --chip:#f0eee9; --accent:#2a46bd; --accent-2:#5b3fd0; --on-accent:#ffffff; --accent-soft:#e9edfc; --good:#177a4c; --good-soft:#e2f4ea; --warn:#8f5600; --warn-soft:#fcf0d9; --bad:#b0352f; --bad-soft:#fbe9e7; --shadow:0 1px 2px rgba(20,20,15,.05); --shadow-sm:0 1px 2px rgba(20,20,15,.05); --shadow-md:0 6px 18px -8px rgba(20,20,15,.18); --shadow-lg:0 18px 48px -24px rgba(20,20,15,.28); --pop:0 12px 32px rgba(20,20,15,.16); --glow:radial-gradient(1100px 420px at 12% -10%, rgba(51,84,209,.10), transparent 70%); --mono-bg:15%; --mono-fg:78%; --mono-ink:#000; --glow-panel:radial-gradient(520px 200px at 0% 0%, rgba(51,84,209,.08), transparent 70%);';
 const TOKENS_DARK = '--bg:#0d0e10; --surface:#15171a; --surface-2:#191b1f; --raised:#1d2024; --ink:#f1f0ec; --ink-2:#d3d2cd; --muted:#9a9ba1; --line:#272a2f; --chip:#22252a; --accent:#7c9dff; --accent-2:#a27cff; --on-accent:#0b0d14; --accent-soft:#1c2541; --good:#4fd39a; --good-soft:#12301f; --warn:#f0b35a; --warn-soft:#352711; --bad:#f2766d; --bad-soft:#3d1c1a; --shadow:none; --shadow-sm:0 1px 0 rgba(255,255,255,.02); --shadow-md:0 10px 24px -12px rgba(0,0,0,.7); --shadow-lg:0 24px 60px -28px rgba(0,0,0,.9); --pop:0 12px 32px rgba(0,0,0,.6); --glow:radial-gradient(1100px 460px at 12% -12%, rgba(124,157,255,.16), transparent 70%); --mono-bg:32%; --mono-fg:45%; --mono-ink:#fff; --glow-panel:radial-gradient(560px 220px at 0% 0%, rgba(124,157,255,.12), transparent 70%); color-scheme:dark;';
 
 const CSS = `
@@ -96,7 +96,7 @@ main { padding:20px 0 96px; }
 .b.sm { min-height:32px; padding:4px 10px; font-size:13px; }
 .b.back { display:none; }
 .b:disabled { opacity:.6; cursor:default; }
-kbd { font:11px var(--font); color:inherit; opacity:.75; border:1px solid currentColor; border-radius:5px; padding:0 4px; }
+kbd { font:11px var(--font); color:inherit; border:1px solid currentColor; border-radius:5px; padding:0 4px; }
 .sec { padding:16px 24px; border-bottom:1px solid var(--line); } .sec:last-child { border-bottom:0; }
 .sec .label { margin-bottom:8px; }
 .ev { padding:3px 0; }
@@ -196,7 +196,7 @@ main { padding-top:28px; }
 .row[aria-selected="true"] { background:var(--surface); border-color:var(--accent); box-shadow:0 0 0 3px color-mix(in oklab, var(--accent) 22%, transparent), var(--shadow-md); }
 .row .t { font-size:15px; letter-spacing:-.005em; }
 .row .co { font-size:13px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:1px; }
-.row .f { display:flex; gap:6px; margin-top:7px; overflow:hidden; white-space:nowrap; }
+.row .f { display:flex; flex-wrap:wrap; gap:6px; margin-top:7px; }
 .tag { display:inline-flex; align-items:center; gap:4px; font-size:12px; font-weight:500; line-height:1; padding:4px 8px; border-radius:7px; background:var(--chip); color:var(--ink-2); white-space:nowrap; }
 .tag.pay { background:var(--good-soft); color:var(--good); font-weight:650; }
 .tag.nopay { color:var(--muted); background:transparent; border:1px dashed var(--line); }
@@ -205,16 +205,16 @@ main { padding-top:28px; }
 .tag svg { width:12px; height:12px; }
 .score { display:flex; flex-direction:column; align-items:center; justify-content:center; min-width:46px; height:46px; border-radius:12px; font-variant-numeric:tabular-nums; }
 .score b { font-size:17px; line-height:1; font-weight:700; letter-spacing:-.02em; }
-.score i { font-style:normal; font-size:10px; font-weight:600; text-transform:uppercase; letter-spacing:.06em; margin-top:3px; opacity:.85; }
+.score i { font-style:normal; font-size:10.5px; font-weight:700; text-transform:uppercase; letter-spacing:.05em; margin-top:3px; }
 .score.strong { background:var(--good-soft); color:var(--good); }
 .score.good { background:var(--accent-soft); color:var(--accent); }
 .score.fair { background:var(--chip); color:var(--muted); }
-.mono { width:40px; height:40px; border-radius:11px; display:grid; place-items:center; font:700 14px/1 var(--display); letter-spacing:.01em; background:linear-gradient(145deg, color-mix(in oklab, var(--hue) 88%, #fff), var(--hue)); color:#fff; text-shadow:0 1px 1px rgba(0,0,0,.18); box-shadow:inset 0 0 0 1px rgba(255,255,255,.12), 0 4px 10px -6px var(--hue); }
+.mono { width:40px; height:40px; border-radius:11px; display:grid; place-items:center; font:700 14px/1 var(--display); letter-spacing:.01em; background:linear-gradient(145deg, var(--hue), color-mix(in oklab, var(--hue) 80%, #000)); color:#fff; text-shadow:0 1px 1px rgba(0,0,0,.18); box-shadow:inset 0 0 0 1px rgba(255,255,255,.12), 0 4px 10px -6px var(--hue); }
 .mono.sm { width:28px; height:28px; border-radius:8px; font-size:11px; flex:none; }
 .done-row .t { display:flex; align-items:center; gap:10px; }
 .done-row .t a { overflow:hidden; text-overflow:ellipsis; }
 .mono.lg { width:60px; height:60px; border-radius:16px; font-size:21px; }
-.h0 { --hue:#3f6ae0; } .h1 { --hue:#13945f; } .h2 { --hue:#d9692a; } .h3 { --hue:#8b4fd1; } .h4 { --hue:#d13f5f; } .h5 { --hue:#0f8fb8; } .h6 { --hue:#5a55d6; } .h7 { --hue:#b9781a; }
+.h0 { --hue:#3253c4; } .h1 { --hue:#0e7650; } .h2 { --hue:#b14d14; } .h3 { --hue:#7a3fc0; } .h4 { --hue:#b52e4f; } .h5 { --hue:#0b6a8c; } .h6 { --hue:#4a43c0; } .h7 { --hue:#8c5a0c; }
 .detail { border-radius:20px; box-shadow:var(--shadow-lg); top:80px; max-height:calc(100vh - 96px); }
 .dh { padding:24px 26px 18px; grid-template-columns:auto 1fr auto; gap:18px; align-items:center; background:var(--glow-panel) no-repeat; border-radius:20px 20px 0 0; }
 .dh h2 { font-size:25px; letter-spacing:-.02em; line-height:1.2; }
@@ -248,6 +248,9 @@ main { padding-top:28px; }
 ul.asks { font-size:14.5px; } ul.asks li { margin:5px 0; } ul.asks li::marker { color:var(--muted); }
 .chip { font-size:13px; padding:4px 10px; border-radius:8px; background:var(--chip); border-color:transparent; }
 .hints { margin-top:8px; }
+.ev summary { padding:2px 0; }
+.hrow .t a, details.group > summary a, .done-row .t a { display:inline-block; padding:3px 0; }
+.range input[type=range] { height:24px; }
 .caught { border-radius:18px; padding:22px; background:linear-gradient(140deg, var(--good-soft), var(--surface)); }
 .caught h2 { font-size:20px; }
 .page-h h1 { font-size:34px; letter-spacing:-.025em; }
@@ -259,7 +262,9 @@ ul.asks { font-size:14.5px; } ul.asks li { margin:5px 0; } ul.asks li::marker { 
   .today.reading .col { display:none; }
   .detail { position:static; max-height:none; padding-bottom:76px; }
   .facts { grid-template-columns:repeat(2, minmax(0,1fr)); } .facts div:last-child:nth-child(odd) { grid-column:1 / -1; }
-  .b.back { display:inline-flex; margin:12px 16px 0; }
+  .b.back { display:inline-flex; margin:12px 16px 0; min-height:44px; }
+  nav a { min-height:44px; }
+  .b { min-height:44px; } .stepper button { width:44px; height:44px; }
   .today.reading .actions { position:fixed; left:0; right:0; bottom:0; top:auto; z-index:4; border-top:1px solid var(--line); border-bottom:0; padding:10px 16px; flex-wrap:nowrap; }
   .actions .b { min-height:44px; flex:1 1 auto; justify-content:center; padding:8px 10px; white-space:nowrap; gap:6px; }
   .actions kbd, .actions .wide { display:none; }
@@ -353,32 +358,39 @@ function layout({ title, active, status, nav, now, body, nonce, script = '' }) {
 ${script ? `<script nonce="${nonce}">${POST}\n${TOAST_JS}\n${script}</script>` : ''}</body></html>`;
 }
 
-const CO_NOISE = /\b(inc|incorporated|llc|ltd|corp|corporation|co|company|group|the|of|and|&)\b\.?/gi;
+const CO_NOISE = new Set(['inc', 'incorporated', 'llc', 'ltd', 'corp', 'corporation', 'co', 'company', 'group', 'the', 'of', 'and', 'plc', 'lp', 'llp']);
 export function monogram(company) {
-  const words = String(company || '?').replace(CO_NOISE, ' ').replace(/[^\p{L}\p{N} ]/gu, ' ').trim().split(/\s+/).filter(Boolean);
-  const letters = (words.length > 1 ? words[0][0] + words[1][0] : (words[0] || '?').slice(0, 2)).toUpperCase();
-  let h = 0; for (const c of String(company || '')) h = (h * 31 + c.codePointAt(0)) >>> 0;
+  const all = String(company || '').normalize('NFC').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const words = all.filter((w) => !CO_NOISE.has(w.toLowerCase()));
+  const first = (w) => Array.from(w)[0] || '';
+  const raw = words.length > 1 ? first(words[0]) + first(words[1]) : Array.from(words[0] || '').slice(0, 2).join('');
+  // Upper-casing must not grow the monogram ("ß" becomes "SS"), so keep at most two characters.
+  const letters = Array.from(raw.toLocaleUpperCase('en-US')).slice(0, 2).join('') || '?';
+  let h = 0; for (const c of words.join(' ').toLowerCase()) h = (h * 31 + c.codePointAt(0)) >>> 0;
   return { letters, hue: h % 8 };
 }
 const mono = (company, size = '') => { const m = monogram(company); return `<span class="mono h${m.hue}${size === true ? ' lg' : size ? ` ${size}` : ''}" aria-hidden="true">${esc(m.letters)}</span>`; };
 function score(r) {
   const n = Math.max(0, Math.min(100, Math.round(Number(r.score) || 0)));
   const [cls, word] = band(n);
-  return `<span class="score ${cls}" title="Match ${n} of 100 (${r.confidence === 'limited' ? 'limited details' : word})"><b>${n}</b><i>${word}</i></span>`;
+  const label = `Match ${n} of 100, ${word}${r.confidence === 'limited' ? ', limited details' : ''}`;
+  return `<span class="score ${cls}" role="img" aria-label="${label}" title="${label}"><b aria-hidden="true">${n}</b><i aria-hidden="true">${word}</i></span>`;
 }
 
 function row(r, i, sel, now) {
   const s = r.summary;
   const age = daysAgo(r.posted_at || r.first_seen_at, now);
   const saved = r.action?.action === 'saved';
-  const watch = r.watch_out.length || s.flags.length || r.reposts;
+  const watch = r.watch_out.length + s.flags.length + (r.reposts ? 1 : 0);
   const tags = [
     s.pay ? `<span class="tag pay num">${esc(s.pay)}</span>` : '<span class="tag nopay">Pay not listed</span>',
     s.setup || LOC_SHORT[r.loc_class] ? `<span class="tag">${esc(s.setup || LOC_SHORT[r.loc_class])}</span>` : '',
     age !== null ? `<span class="tag num">${age === 0 ? 'Today' : `${age}d ago`}</span>` : '',
+    watch ? `<span class="tag warn" title="Things to watch out for">${SVG.dot}${watch} to watch</span>` : '',
+    r.confidence === 'limited' ? '<span class="tag" title="The posting has few details">Few details</span>' : '',
     saved ? `<span class="tag saved">${SVG.saved}Saved</span>` : '',
   ].filter(Boolean).join('');
-  return `<button type="button" class="row" role="option" id="row-${i}" aria-selected="${i === sel}" aria-controls="job-${i}" data-i="${i}" title="${watch ? 'Has watch-outs' : ''}">${mono(r.company)}<div><div class="t">${esc(r.title)}</div><div class="co">${esc(r.company)}</div><div class="f">${tags}</div></div>${score(r)}</button>`;
+  return `<button type="button" class="row" role="option" id="row-${i}" aria-selected="${i === sel}" aria-controls="job-${i}" data-i="${i}">${mono(r.company)}<div><div class="t">${esc(r.title)}</div><div class="co">${esc(r.company)}</div><div class="f">${tags}</div></div>${score(r)}</button>`;
 }
 
 function detail(r, i, sel, now) {
@@ -592,7 +604,7 @@ function select(i, focus = true) {
   rows.forEach((r, j) => r.setAttribute('aria-selected', String(j === sel)));
   jobs.forEach((s, j) => { s.hidden = j !== sel; });
   const d = document.getElementById('detail'); if (d) d.scrollTop = 0;
-  if (isReading()) scrollTo(0, home.getBoundingClientRect().top + scrollY - 64);
+  if (isReading()) scrollTo(0, home.getBoundingClientRect().top + scrollY - document.querySelector('header.top').offsetHeight - 8);
   else if (focus) { rows[sel].focus({ preventScroll: true }); rows[sel].scrollIntoView({ block: 'nearest' }); }
 }
 // Phone: the job is its own page. It is a history entry, so the phone's Back button returns to the list.
@@ -601,7 +613,7 @@ function reading(on, fromHistory = false) {
   home.classList.toggle('reading', on);
   if (on) {
     if (!fromHistory && !(history.state && history.state.reading)) history.pushState({ reading: true }, '');
-    scrollTo(0, home.getBoundingClientRect().top + scrollY - 64);
+    scrollTo(0, home.getBoundingClientRect().top + scrollY - document.querySelector('header.top').offsetHeight - 8);
     jobs[sel].querySelector('[data-back]').focus({ preventScroll: true });
   } else {
     if (!fromHistory && history.state && history.state.reading) history.back();

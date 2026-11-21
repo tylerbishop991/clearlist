@@ -1,0 +1,33 @@
+# Re-approve the visual gate's screenshots: Actions -> Visual baselines -> Run workflow, on the PR's
+# branch. It renders every scene on the same Linux runner image the gate uses and commits the PNGs
+# to test/visual/baselines/linux on that branch, so the change shows as image diffs in the PR for
+# review. The strict checks still have to pass; nothing is approved if they fail.
+name: Visual baselines
+
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+jobs:
+  baselines:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium
+      - name: Render and approve
+        run: npm run test:visual -- --update-snapshots
+      - name: Commit the screenshots to this branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add test/visual/baselines/linux
+          if git diff --cached --quiet; then echo "screenshots unchanged"; exit 0; fi
+          git commit -m "test(visual): approve screenshots for ${GITHUB_SHA::7}"
+          git push
