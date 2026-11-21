@@ -228,12 +228,17 @@ try {
   $exitCode = 0
   Write-Log "$($status.result) to $target"
 
+  # The switch is done: from here on a problem is a warning, never a failed update.
   $step = 'prune'
-  $keep = @($target, $currentTag) | Where-Object { $_ }
-  $releases = @(Get-ChildItem -Directory $Root | Where-Object { $_.Name -match '^v\d+\.\d+\.\d+$' } | Sort-Object { [version]$_.Name.Substring(1) } -Descending)
-  $releases | Select-Object -Skip $KeepReleases | Where-Object { $keep -notcontains $_.Name } | ForEach-Object {
-    Remove-Item -Recurse -Force $_.FullName
-    Write-Log "removed old release $($_.Name)"
+  try {
+    $keep = @($target, $currentTag) | Where-Object { $_ }
+    $releases = @(Get-ChildItem -Directory $Root | Where-Object { $_.Name -match '^v\d+\.\d+\.\d+$' } | Sort-Object { [version]$_.Name.Substring(1) } -Descending)
+    $releases | Select-Object -Skip $KeepReleases | Where-Object { $keep -notcontains $_.Name } | ForEach-Object {
+      Remove-Item -Recurse -Force $_.FullName
+      Write-Log "removed old release $($_.Name)"
+    }
+  } catch {
+    Write-Log "warning: could not prune old releases: $($_.Exception.Message)"
   }
 } catch [System.OperationCanceledException] {
   # Normal early exits (up to date, dry run, deferred): status already set.

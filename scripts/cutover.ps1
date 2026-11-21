@@ -31,8 +31,8 @@ param(
   [string]$CopilotDir = (Join-Path $env:USERPROFILE 'resume-copilot'),
   [string]$TaskName = 'ResumeCopilot-Daily',
   [string]$Node = 'C:\Program Files\nodejs\node.exe',
-  # Sandbox tests only: leave the scheduled task and the user environment alone.
   [string]$BusyPattern = 'clearlist|resume-copilot',
+  # Sandbox tests only: leave the scheduled task and the user environment alone.
   [switch]$SkipTask,
   [switch]$SkipUserEnv
 )

@@ -31,7 +31,7 @@ The daily run on the PC only ever runs a **released, smoke-tested** version. Dev
    - seeds and settings load;
    - the engine runs over the open jobs;
    - the previous release can still read the migrated copy.
-6. If Clearlist or Resume Copilot is running, it waits for the next run instead of switching (**deferred**).
+6. If a node process is running code from under the releases folder (a sourcing or matching run), it waits for the next run instead of switching (**deferred**). Run the updater only from the daily task or by hand when nothing else is running: Resume Copilot's own `server\daily.js` is not detected.
 7. Backs up the store (`scripts\backup.mjs`), then repoints `current` and verifies the live store read-only. If any step fails, `current` goes back to where it was.
 8. Removes release folders beyond the newest 5, never touching `current` or the previous release.
 
@@ -69,7 +69,7 @@ With `-Apply`, it:
 4. Sets the `CLEARLIST_DATA` user variable.
 5. Sets the task to wake the PC, run after a missed start, and run on battery.
 
-To undo, run `cutover.ps1 -Rollback <the manifest folder it printed>`. This restores the old `run-daily.bat`, the link, the variable and the task settings. The original store in `clearlist\data` is never changed.
+To undo, run `cutover.ps1 -Rollback <the manifest folder it printed>`. If you apply again after a rollback, delete `clearlist-data\sourcing.db` first if the old store has changed since, otherwise the earlier copy is kept. This restores the old `run-daily.bat`, the link, the variable and the task settings. The original store in `clearlist\data` is never changed.
 
 **Notes**
 
