@@ -22,6 +22,7 @@ const MUTANTS = [
   // The original bug: speed measured from the moment the drag activated, and no minimum distance.
   ['nudge decides', (s) => s.replace('const v = Math.abs(d.dx - x0) / Math.max(16, performance.now() - t0);', 'const v = Math.abs(d.dx) / Math.max(1, performance.now() - t0);').replace('(v > 0.5 && Math.abs(d.dx) > 40)', '(v > 0.5)'), /nudge made a decision/],
   ['phone bar on desktop', (s) => s.replace('.actions.phonebar { display:none; }', ''), /decision bars are visible at once/],
+  ['toast over the decision bar', (s) => s.replace('.toast { position:fixed; left:50%; top:72px;', '.toast { position:fixed; left:50%; top:auto; bottom:28px;'), /the toast covers the/],
   // Pixel-only: passes every strict check, so only the screenshot comparison can catch it (Linux).
   ['subtle colour shift', (s) => s.replace('--paper:#FBF8F2;', '--paper:#F1EEE8;'), /pixels \(ratio/, 'desktop-light', true],
   ['rounder corners', (s) => s.replace('section.job { z-index:3; border-radius:16px;', 'section.job { z-index:3; border-radius:6px;'), /pixels \(ratio/, 'desktop-light', true],

@@ -14,7 +14,8 @@ const browser = await chromium.launch();
 const sizes = [['wide', 1600, 1000], ['laptop', 1280, 800], ['tablet', 820, 1100], ['phone', 390, 844]];
 for (const [name, width, height] of sizes) {
   const page = await browser.newPage({ viewport: { width, height }, colorScheme: 'dark', reducedMotion: 'no-preference' });
-  const shot = (tag) => page.screenshot({ path: path.join(out, `${name}-${tag}.png`) });
+  // A frame taken while the page reloads after a decision can fail; skip it rather than stop.
+  const shot = (tag) => page.screenshot({ path: path.join(out, `${name}-${tag}.png`) }).catch(() => {});
   await page.goto(base + '/');
   await shot('load-000'); await page.waitForTimeout(150); await shot('load-150'); await page.waitForTimeout(250); await shot('load-400');
   await page.keyboard.press('j'); await page.waitForTimeout(90); await shot('next-090'); await page.waitForTimeout(200); await shot('next-290');

@@ -23,7 +23,7 @@ export const NOT_FOR_ME_REASONS = [
 ];
 const REASON_LABEL = Object.fromEntries(NOT_FOR_ME_REASONS);
 
-const TOKENS_LIGHT = '--desk:#E4DCCD; --desk-2:#EDE7DA; --desk-ink:#1A1814; --desk-muted:#564F45; --desk-line:#CFC4B0; --paper:#FBF8F2; --paper-2:#F4EFE6; --ink:#1A1814; --muted:#5E574C; --rule:#E3DBCC; --verm:#B8321A; --green:#0F6B47; --blue:#23479E; --amber:#8A5A00; --green-soft:#E3EEE6; --amber-soft:#F5EAD3; --verm-soft:#F6E1DA; --card-shadow:0 24px 48px -20px rgba(60,45,20,.28), 0 2px 6px rgba(60,45,20,.12); --slip-shadow:0 1px 2px rgba(60,45,20,.10); --lamp:none; --focus:#1A1814; --tick-ap:#0F6B47; --tick-no:#B8321A;';
+const TOKENS_LIGHT = '--desk:#D3C7B1; --desk-2:#DED4C2; --desk-ink:#1A1814; --desk-muted:#564F45; --desk-line:#CFC4B0; --paper:#FBF8F2; --paper-2:#F4EFE6; --ink:#1A1814; --muted:#5E574C; --rule:#E3DBCC; --verm:#B8321A; --green:#0F6B47; --blue:#23479E; --amber:#8A5A00; --green-soft:#E3EEE6; --amber-soft:#F5EAD3; --verm-soft:#F6E1DA; --card-shadow:0 28px 56px -22px rgba(60,45,20,.42), 0 2px 6px rgba(60,45,20,.16); --slip-shadow:0 1px 2px rgba(60,45,20,.10); --lamp:none; --focus:#1A1814; --tick-ap:#0F6B47; --tick-no:#B8321A;';
 const TOKENS_DARK = '--desk:#100F0D; --desk-2:#1A1815; --desk-ink:#EDE6D8; --desk-muted:#A69E90; --desk-line:#2E2A24; --paper:#F3EDE2; --paper-2:#EAE3D6; --rule:#D9D0C0; --card-shadow:inset 0 1px 0 #fff, 0 30px 60px -20px rgba(0,0,0,.7), 0 8px 16px rgba(0,0,0,.35); --slip-shadow:0 2px 8px rgba(0,0,0,.35); --lamp:radial-gradient(60% 50% at 50% 30%, rgba(255,214,150,.10), transparent); --focus:#F3EDE2; --tick-ap:#3FB57E; --tick-no:#E0573B; color-scheme:dark;';
 
 // "The Docket" (docs/DESIGN.md): each job is a lit paper card on a desk, and you stamp it. The card
@@ -82,6 +82,7 @@ button.tick[aria-selected="true"] i { background:var(--desk-ink); box-shadow:non
 .under { position:absolute; inset:0; border-radius:16px; border:1px solid var(--rule); transform-origin:50% 100%; box-shadow:var(--slip-shadow); }
 .under.u1 { z-index:1; transform:translateY(26px) scale(.97) rotate(.6deg); }
 .under.u2 { z-index:0; transform:translateY(50px) scale(.94) rotate(-.8deg); }
+.under .peek span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .under .peek { position:absolute; left:28px; right:28px; bottom:4px; display:flex; justify-content:space-between; gap:12px; font:500 11px/16px var(--mono); letter-spacing:.08em; text-transform:uppercase; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .under[hidden] { display:none; }
 section.job { z-index:3; border-radius:16px; border:1px solid var(--rule); box-shadow:var(--card-shadow); }
@@ -126,7 +127,7 @@ ul.asks { margin:0; padding-left:20px; } ul.asks li { margin:5px 0; } ul.asks li
 .b.navb[aria-disabled="true"] { opacity:.4; cursor:default; }
 .b.sm { min-height:36px; padding:0 12px; font-size:14px; }
 kbd { font:500 11px var(--mono); border:1px solid currentColor; border-radius:4px; padding:0 4px; }
-.stamp { position:absolute; z-index:4; top:30px; right:40px; padding:6px 14px; border:4px solid currentColor; border-radius:8px; font:500 22px var(--mono); letter-spacing:.12em; text-transform:uppercase; opacity:0; pointer-events:none; filter:url(#rough); background:color-mix(in oklab, var(--paper) 70%, transparent); transform:rotate(-8deg); }
+.stamp { position:absolute; z-index:4; top:44px; right:232px; padding:6px 14px; border:4px solid currentColor; border-radius:8px; font:500 22px var(--mono); letter-spacing:.12em; text-transform:uppercase; opacity:0; pointer-events:none; filter:url(#rough); background:color-mix(in oklab, var(--paper) 70%, transparent); transform:rotate(-8deg); }
 .stamp.ap { color:var(--green); } .stamp.no { color:var(--verm); transform:rotate(6deg); } .stamp.sv { color:var(--amber); }
 section.job.dragging { cursor:grabbing; transition:none; user-select:none; }
 body.dragging { user-select:none; }
@@ -145,7 +146,7 @@ body.dragging { user-select:none; }
 .pop .chips button { font:500 14px var(--sans); text-align:left; min-height:40px; padding:6px 10px; border:1px solid var(--rule); border-radius:8px; background:var(--paper); color:var(--ink); cursor:pointer; }
 .pop .chips button:hover { border-color:var(--verm); color:var(--verm); }
 .pop input { width:100%; margin-top:10px; font:14px var(--sans); padding:8px 10px; border:1px solid var(--rule); border-radius:8px; background:var(--paper); color:var(--ink); }
-.toast { position:fixed; left:50%; bottom:28px; transform:translateX(-50%); z-index:9; display:flex; align-items:center; gap:14px; max-width:calc(100vw - 32px); padding:8px 8px 8px 16px; border-radius:12px; background:var(--ink); color:var(--paper); box-shadow:0 12px 32px rgba(0,0,0,.35); font-size:14px; white-space:nowrap; }
+.toast { position:fixed; left:50%; top:72px; transform:translateX(-50%); z-index:9; display:flex; align-items:center; gap:14px; max-width:calc(100vw - 32px); padding:8px 8px 8px 16px; border-radius:12px; background:var(--ink); color:var(--paper); box-shadow:0 12px 32px rgba(0,0,0,.35); font-size:14px; white-space:nowrap; }
 .toast span { overflow:hidden; text-overflow:ellipsis; }
 .toast button { font:600 14px var(--sans); color:var(--paper); background:none; border:1px solid color-mix(in oklab, var(--paper) 40%, transparent); border-radius:8px; min-height:32px; padding:0 10px; cursor:pointer; }
 .toast[hidden] { display:none; }
@@ -208,14 +209,15 @@ details.group > summary a { order:4; font:500 13px var(--sans); color:var(--desk
 .range input[type=range] { width:100%; height:24px; accent-color:var(--ink); margin:0; }
 .range svg { display:block; width:100%; height:6px; margin-top:2px; }
 .range .fair { fill:#C38A1A; } .range .good { fill:#3D63C4; } .range .strong { fill:#2E9E6A; }
-.range .ends { display:flex; justify-content:space-between; font:500 11px var(--mono); color:var(--muted); margin-top:4px; }
+.range .ends { display:grid; grid-template-columns:65fr 15fr 20fr; font:500 11px var(--mono); color:var(--muted); margin-top:4px; }
+.range .ends span:last-child { text-align:right; }
 .savebar { display:flex; align-items:center; gap:14px; padding:18px 24px; border-top:1px solid var(--rule); background:var(--paper-2); }
 .savebar .note { color:var(--muted); }
 .err { color:var(--verm); } .ok { color:var(--green); }
 p.err { max-width:640px; margin:0 auto 16px; padding:10px 14px; border-radius:10px; background:var(--verm-soft); color:#7A1E0E; }
 @keyframes rise { from { opacity:0; transform:translateY(12px); } }
 @keyframes pop { from { opacity:0; transform:scale(.96); } }
-@keyframes toastIn { from { opacity:0; transform:translate(-50%, 14px); } to { opacity:1; transform:translate(-50%, 0); } }
+@keyframes toastIn { from { opacity:0; transform:translate(-50%, -12px); } to { opacity:1; transform:translate(-50%, 0); } }
 @keyframes peekIn { from { opacity:0; } }
 @media (prefers-reduced-motion: no-preference) {
   .dateline, .page-h, .lede { animation:rise .3s var(--ease-out) both; }
@@ -237,6 +239,7 @@ p.err { max-width:640px; margin:0 auto 16px; padding:10px 14px; border-radius:10
   main { padding:20px 12px 140px; }
   .dateline { margin-bottom:16px; }
   .tick, button.tick { width:44px; height:44px; }
+  .dateline > .ticks { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; margin:0 -12px; padding:0 12px; }
   .deck { margin-bottom:40px; }
   .under.u2 { display:none; }
   .cardhead { grid-template-columns:1fr; gap:6px; padding:22px 20px 18px; }
@@ -253,7 +256,7 @@ p.err { max-width:640px; margin:0 auto 16px; padding:10px 14px; border-radius:10
   .actions .b { flex:1 1 0; justify-content:center; min-height:56px; padding:0 8px; }
   .actions .navb, .actions .spacer, .actions kbd, .actions .wide { display:none; }
   .pop .chips button { min-height:48px; }
-  .toast { bottom:96px; } .toast button { min-height:44px; }
+  .toast { top:auto; bottom:96px; } .toast button { min-height:44px; }
   .slip { grid-template-columns:minmax(0,1fr) auto; } .slip .stampcell { grid-column:1 / -1; } .slip .when { text-align:left; }
   .b.sm, button.status { min-height:44px; }
   .hrow, .more { margin-left:0; grid-template-columns:1fr; }
@@ -495,7 +498,7 @@ ${profileProblem ? `<p class="err">${esc(profileProblem)}</p>` : ''}
 <form class="settings" id="settings"><div class="sheet paper">
 <div class="head"><span class="label">Hide before scoring</span></div>${RULES.map(rule).join('')}
 <div class="showline"><div class="row2"><div><div class="label" id="sa-l">Show jobs scoring at least</div><div class="d">Lower it to see more jobs; raise it to see fewer.</div></div><input type="number" class="showat num" name="showAt" min="0" max="100" value="${esc(showAt)}" aria-labelledby="sa-l"></div>
-<div class="range"><input type="range" id="showAt-range" min="0" max="100" value="${esc(showAt)}" aria-labelledby="sa-l"><svg viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><rect class="fair" x="0" width="65" height="6"/><rect class="good" x="65" width="15" height="6"/><rect class="strong" x="80" width="20" height="6"/></svg><div class="ends"><span>0</span><span>Fair · Good 65 · Strong 80</span><span>100</span></div></div></div>
+<div class="range"><input type="range" id="showAt-range" min="0" max="100" value="${esc(showAt)}" aria-labelledby="sa-l"><svg viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><rect class="fair" x="0" width="65" height="6"/><rect class="good" x="65" width="15" height="6"/><rect class="strong" x="80" width="20" height="6"/></svg><div class="ends"><span>Fair · 0–64</span><span>Good</span><span>Strong · 80+</span></div></div></div>
 <div class="savebar"><button class="b primary" type="submit">Save and re-check</button><span id="msg" role="status" class="note"></span></div>
 </div></form>`;
   return layout({ title: 'Settings', active: '/settings', status, nav, now, body, nonce, script: SETTINGS_JS });

@@ -19,7 +19,11 @@ const SCENES = [
   // The phone job view is scrolled with a fixed action bar: capture what the phone shows, not a stitched full page.
   { name: 'today-job', path: '/', phoneOnly: true, viewportOnly: true, act: async (page) => { await page.locator('.row').nth(1).click(); await expect(page.locator('#job-1')).toBeVisible(); } },
   // A decision's confirmation, as it shows after the reload.
-  { name: 'today-toast', path: '/', init: () => sessionStorage.setItem('clearlist.toast', JSON.stringify({ msg: 'Not for me · Pay · Application Production Support Analyst II for Scheduling and Customer Portal Systems', undo: { key: 'x', prev: null } })), act: async (page) => { await page.locator('#toast').hover(); await expect(page.locator('#toast')).toBeVisible(); await page.mouse.move(0, 0); await page.locator('#toast').focus().catch(() => {}); } },
+  { name: 'today-toast', path: '/', init: () => sessionStorage.setItem('clearlist.toast', JSON.stringify({ msg: 'Not for me · Pay · Application Production Support Analyst II for Scheduling and Customer Portal Systems', undo: { key: 'x', prev: null } })), act: async (page) => { await page.locator('#toast').hover(); await expect(page.locator('#toast')).toBeVisible(); await page.mouse.move(0, 0); await page.locator('#toast').focus().catch(() => {}); }, check: async (page) => page.evaluate(() => {
+    // The toast must never sit over the decision buttons (you decide again right after a stamp).
+    const t = document.getElementById('toast').getBoundingClientRect();
+    return [...document.querySelectorAll('.actions .b')].filter((b) => { const r = b.getBoundingClientRect(); return r.height && r.left < t.right && r.right > t.left && r.top < t.bottom && r.bottom > t.top; }).map((b) => 'the toast covers the "' + b.textContent.trim().replace(/s+/g, ' ') + '" button');
+  }) },
   // The saved job selected: its panel offers Unsave.
   { name: 'today-saved', path: '/', act: async (page) => { await page.locator('[aria-labelledby=saved-l] .row').first().click(); await expect(page.locator('[data-act=cleared]:visible').first()).toBeVisible(); await page.evaluate(() => scrollTo(0, 0)); } },
   // Phone job view scrolled to the end: the last section must clear the fixed action bar.
