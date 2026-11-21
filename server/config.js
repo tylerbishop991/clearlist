@@ -32,5 +32,16 @@ export function loadSettings({ dir = dataDir(), env = process.env } = {}) {
   const fromFile = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
   const backup = { ...DEFAULT_SETTINGS.backup, ...(fromFile.backup || {}) };
   if (env.CLEARLIST_BACKUP_COPY) backup.copyTo = env.CLEARLIST_BACKUP_COPY;
+  const problems = settingsProblems(backup);
+  if (problems.length) throw new Error(`${file}: ${problems.join('; ')}`);
   return { ...fromFile, backup };
+}
+
+/** Bad backup limits would quietly delete backups, so they are rejected instead. */
+function settingsProblems({ keep, maxMB, copyTo }) {
+  const out = [];
+  if (!Number.isInteger(keep) || keep < 1) out.push(`backup.keep must be a whole number of at least 1 (got ${JSON.stringify(keep)})`);
+  if (typeof maxMB !== 'number' || !(maxMB > 0)) out.push(`backup.maxMB must be a number above 0 (got ${JSON.stringify(maxMB)})`);
+  if (copyTo !== null && (typeof copyTo !== 'string' || !copyTo.trim())) out.push(`backup.copyTo must be a folder path or null (got ${JSON.stringify(copyTo)})`);
+  return out;
 }

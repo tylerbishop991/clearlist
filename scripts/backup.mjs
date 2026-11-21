@@ -13,6 +13,8 @@ try {
   const r = backupStore(values.db, { dir: dataPath('backups'), keep: backup.keep, maxMB: backup.maxMB, copyTo: backup.copyTo });
   console.log(`backup ok: ${r.file} (${Math.round(r.bytes / 1024)} KB, integrity ${r.integrity}; limits ${backup.keep} files / ${backup.maxMB} MB)`);
   if (r.copiedTo) console.log(`copied to ${r.copiedTo}`);
+  // The local backup is good either way; a failed second copy is a warning, not a failure.
+  if (r.copyError) console.warn(`warning: second copy to ${backup.copyTo} failed: ${r.copyError}`);
   if (r.pruned.length) console.log(`removed ${r.pruned.length} old backup(s)`);
 } catch (err) {
   console.error(`backup FAILED: ${err.message}`);

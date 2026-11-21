@@ -1,4 +1,4 @@
-// Coverage report from data/sourcing.db: how many seed employers have a readable job source,
+// Coverage report from the job store (<data>/sourcing.db): how many seed employers have a readable job source,
 // which ATSs block or are unsupported, and what the open jobs look like. Usage: npm run source:report
 import fs from 'node:fs';
 import path from 'node:path';
@@ -34,7 +34,7 @@ const runStats = lastRun ? JSON.parse(lastRun.stats || '{}') : {};
 const lines = [
   `# Sourcing coverage report`,
   ``,
-  `Generated ${new Date().toISOString()} from data/sourcing.db. Last run: ${lastRun?.run_id ?? 'none'} (${lastRun?.started_at ?? ''} to ${lastRun?.finished_at ?? ''}).`,
+  `Generated ${new Date().toISOString()} from ${dataPath('sourcing.db')}. Last run: ${lastRun?.run_id ?? 'none'} (${lastRun?.started_at ?? ''} to ${lastRun?.finished_at ?? ''}).`,
   ``,
   `| Measure | Value |`,
   `| --- | --- |`,

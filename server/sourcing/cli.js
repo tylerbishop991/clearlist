@@ -30,6 +30,10 @@ const day = new Date().toISOString().slice(0, 10);
 const logger = createLogger({ file: dataPath('logs', `sourcing-${day}.jsonl`), console: !values.quiet });
 const http = createHttpClient({ logger });
 const store = openStore(values.db);
+if (store.schema.applied.length) logger.info('store migrated', store.schema);
+// A store from a newer release still works (migrations are additive), but say so: it usually
+// means this release was rolled back.
+if (store.schema.ahead) logger.warn('store schema is newer than this release', store.schema);
 
 let employers = loadSeeds(values.seeds);
 if (values.only) {

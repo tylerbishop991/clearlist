@@ -112,7 +112,8 @@ export const MIGRATIONS = [
 export function openStore(file) {
   if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
-  db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+  // busy_timeout: a second process opening the store during a migration waits instead of failing.
+  db.exec('PRAGMA busy_timeout = 10000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
   const schema = migrate(db, MIGRATIONS);
   const now = () => new Date().toISOString();
 
