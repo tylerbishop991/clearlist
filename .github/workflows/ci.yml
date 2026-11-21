@@ -65,3 +65,12 @@ jobs:
       - name: Tests
         if: runner.os == 'Windows'
         run: npm test
+
+      - name: Deploy scripts (sandboxed updater and cutover)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          powershell -NoProfile -File test/deploy/update.tests.ps1
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          powershell -NoProfile -File test/deploy/cutover.tests.ps1
+          if ($LASTEXITCODE -ne 0) { exit 1 }

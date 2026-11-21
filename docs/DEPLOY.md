@@ -1,0 +1,92 @@
+# Releasing and deploying Clearlist
+
+The daily run on the PC only ever runs a **released, smoke-tested** version. Development happens in
+`C:\Users\tyler\clearlist`; the daily run uses `C:\Users\tyler\clearlist-releases\current`.
+
+## Layout on the PC
+
+| Path | What it is |
+| --- | --- |
+| `clearlist-releases\_repo.git` | Bare mirror of the GitHub repo. The only part that uses the network. |
+| `clearlist-releases\vX.Y.Z\` | One folder per release, extracted from its tag. |
+| `clearlist-releases\current` | Junction to the release the daily run uses. |
+| `clearlist-data\` | `sourcing.db`, `settings.json`, `backups\`, `logs\`, `update-status.json`. Shared by every release (`CLEARLIST_DATA`). |
+
+## Cut a release
+
+1. Merge the work to `main` through a green PR.
+2. In a PR, bump `"version"` in `package.json` (minor for features, patch for fixes).
+3. Go to GitHub, then Actions, then **Release**, then **Run workflow** on `main`. It runs the tests, then tags `v<version>` and publishes release notes generated from the merged PR titles. It refuses to reuse a version.
+
+## How the PC updates
+
+`scripts\update.ps1` runs at the start of every daily run (see `scripts\deploy\run-daily.bat.template`):
+
+1. Takes a lock. If another update holds it, the update is **deferred** (exit 2).
+2. Fetches tags. If the network is down, it carries on with the tags it already has.
+3. Picks the newest `vX.Y.Z`, or the one given with `-Version`. If that is already `current`, it reports **up-to-date**.
+4. Extracts the tag into its own folder and checks that `package.json` matches the tag.
+5. **Smoke test** (`scripts\smoke.mjs`), offline, against a copy of the store:
+   - the copy migrates with no lost rows and passes its integrity checks;
+   - seeds and settings load;
+   - the engine runs over the open jobs;
+   - the previous release can still read the migrated copy.
+6. If Clearlist or Resume Copilot is running, it waits for the next run instead of switching (**deferred**).
+7. Backs up the store (`scripts\backup.mjs`), then repoints `current` and verifies the live store read-only. If any step fails, `current` goes back to where it was.
+8. Removes release folders beyond the newest 5, never touching `current` or the previous release.
+
+The result goes to `clearlist-data\update-status.json`, and the full log to `clearlist-data\logs\update-*.log`.
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | updated, rolled back, up to date, or dry run |
+| 1 | failed, and `current` is untouched |
+| 2 | deferred |
+
+## Roll back
+
+```powershell
+powershell -NoProfile -File C:\Users\tyler\clearlist-releases\current\scripts\update.ps1 -Version v0.1.0
+```
+
+Migrations are additive only, so an older release still reads the newer store and no data is lost. If `current` itself is broken, run the same command from the dev checkout instead: `C:\Users\tyler\clearlist\scripts\update.ps1`.
+
+## One-time cutover from the dev checkout
+
+`scripts\cutover.ps1` moves the scheduled task from the dev folder to released code. Every change it makes is recorded first, so it can be undone.
+
+```powershell
+powershell -NoProfile -File C:\Users\tyler\clearlist\scripts\update.ps1                      # 1. install the first release
+powershell -NoProfile -File C:\Users\tyler\clearlist-releases\current\scripts\cutover.ps1    # 2. dry run: read the plan
+powershell -NoProfile -File C:\Users\tyler\clearlist-releases\current\scripts\cutover.ps1 -Apply
+```
+
+With `-Apply`, it:
+
+1. Copies the store into `clearlist-data` (never moves it), then copies `settings.json` and the labels.
+2. Rewrites `run-daily.bat` from the template.
+3. Points `resume-copilot\node_modules\clearlist` at `current`.
+4. Sets the `CLEARLIST_DATA` user variable.
+5. Sets the task to wake the PC, run after a missed start, and run on battery.
+
+To undo, run `cutover.ps1 -Rollback <the manifest folder it printed>`. This restores the old `run-daily.bat`, the link, the variable and the task settings. The original store in `clearlist\data` is never changed.
+
+**Notes**
+
+- `npm install` in `resume-copilot` resets `node_modules\clearlist` to `..\clearlist` (the dev checkout). If you run it, run the cutover again.
+- Waking the PC also needs "Allow wake timers" turned on in the Windows power plan.
+- Fetching from the private repo uses Git Credential Manager. If it fails, the update reports "fetch failed" and keeps the current version.
+
+## Tests
+
+- `node --test` covers `smoke.mjs`.
+- `test\deploy\update.tests.ps1` runs the whole updater against a fake remote, in a temp sandbox:
+  - install, then update;
+  - a broken release is refused;
+  - rollback loses no data;
+  - a held lock or a running process defers;
+  - an offline run still works;
+  - a dry run changes nothing.
+- `test\deploy\cutover.tests.ps1` runs the cutover in a sandbox: dry run, apply, then rollback restores files byte-identical.
+
+CI runs both PowerShell tests on Windows.

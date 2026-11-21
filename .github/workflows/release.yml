@@ -1,0 +1,38 @@
+# Manual release: Actions -> Release -> Run workflow (on main). Tags v<package.json version> and
+# publishes a GitHub Release with notes from the merged PR titles. Bump "version" in package.json
+# in a PR first; the job refuses to reuse a version. The PC picks releases up with scripts/update.ps1.
+name: Release
+
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Tests
+        run: npm test
+
+      - name: Tag and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="v$(node -p "require('./package.json').version")"
+          if git rev-parse -q --verify "refs/tags/$v" >/dev/null; then
+            echo "::error::$v already exists: bump version in package.json first"
+            exit 1
+          fi
+          gh release create "$v" --target "$GITHUB_SHA" --title "$v" --generate-notes
