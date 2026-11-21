@@ -82,6 +82,7 @@ test('Today lists shown jobs with reasons and buttons, escaped, with a strict CS
   assert.match(r.text, /<header class="side">[\s\S]*class="runcard"/);
   assert.match(r.text, /class="list queue" role="listbox" aria-orientation="horizontal"/);
   assert.match(r.text, /<div class="actions dock">[\s\S]*?data-nav="1"/);
+  assert.match(r.text, /<div role="progressbar" aria-labelledby="prog-l" aria-valuemin="0" aria-valuemax="[1-9]/);
 });
 
 test('Filtered out puts every hidden job under one group with its reason', async () => {

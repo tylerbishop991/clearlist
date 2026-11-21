@@ -189,7 +189,6 @@ main { padding-top:28px; }
 .stat.lead { background:linear-gradient(140deg, var(--accent), var(--accent-2)); border-color:transparent; color:var(--on-accent); box-shadow:0 10px 24px -12px var(--accent); }
 .stat.lead span { color:color-mix(in oklab, var(--on-accent) 80%, transparent); }
 .stat.good b { color:var(--good); }
-.today { grid-template-columns:minmax(360px,440px) 1fr; gap:28px; }
 .list, .list > [role=group] { gap:8px; }
 .row { grid-template-columns:40px 1fr auto; gap:12px; padding:12px 14px; border-radius:14px; box-shadow:var(--shadow-sm); transition:background .15s ease-out, border-color .15s ease-out, box-shadow .15s ease-out, transform .15s ease-out; }
 .row:hover { border-color:color-mix(in oklab, var(--accent) 40%, var(--line)); transform:translateY(-1px); box-shadow:var(--shadow-md); }
@@ -255,7 +254,7 @@ ul.asks { font-size:14.5px; } ul.asks li { margin:5px 0; } ul.asks li::marker { 
 .caught h2 { font-size:20px; }
 .page-h h1 { font-size:34px; letter-spacing:-.025em; }
 .done-row, details.group, .card { border-radius:14px; box-shadow:var(--shadow-sm); }
-.toast { border-radius:12px; padding:8px 8px 8px 16px; }
+.toast { border-radius:12px; padding:8px 8px 8px 16px; bottom:104px; }
 .toast button { min-height:32px; padding:4px 10px; border-radius:8px; }
 /* ---- Layout v2: app shell, focus card, board (docs/DESIGN.md "Layout v2") ---- */
 .shell { display:grid; grid-template-columns:248px minmax(0,1fr); min-height:100vh; }
@@ -441,7 +440,7 @@ function layout({ title, active, status, nav, now, body, nonce, script = '' }) {
   const fresh = last ? `<div class="fresh${status.problems.length ? ' stale' : ''}" title="${esc(status.update?.current || '')}"><i></i><span>Updated ${esc(when(last, now))}</span></div>` : '<div class="fresh stale"><i></i><span>No run yet</span></div>';
   const run = nav && nav.total != null ? `<div class="runcard"><span class="label">Today's run</span><dl>
 <div><dt>Checked</dt><dd class="num">${nav.total}</dd></div><div><dt>Worth a look</dt><dd class="num">${nav.today}</dd></div>
-<div><dt>Filtered out</dt><dd class="num">${nav.hidden}</dd></div><div><dt>Decided</dt><dd class="num">${nav.done}</dd></div></dl></div>` : '';
+<div><dt>Filtered out</dt><dd class="num">${nav.hidden}</dd></div><div><dt>Decided</dt><dd class="num">${nav.decided ?? nav.done}</dd></div></dl></div>` : '';
   const keyline = active === '/' ? '<p class="keyline"><kbd>j</kbd>/<kbd>k</kbd> move · <kbd>a</kbd> applied · <kbd>s</kbd> save · <kbd>n</kbd> not for me · <kbd>u</kbd> undo · <kbd>?</kbd> all keys</p>' : '';
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)} · Clearlist</title><style nonce="${nonce}">${CSS}</style></head><body>
@@ -526,8 +525,8 @@ export function renderToday({ status, shown, done, counts, now, nonce, nav }) {
   const day = new Date(now).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
   const total = open.length + done.length;
   const strong = open.filter((r) => r.score >= 80).length;
-  const progress = counts ? `<div class="progress" role="progressbar" aria-label="Decided today" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${done.length}">
-<div class="pl"><span><b class="num">${open.length}</b> left to review${strong ? ` · <b class="num">${strong}</b> strong` : ''}</span><span class="num">${done.length} of ${total} decided</span></div>${bar(done.length, total)}</div>` : '';
+  const progress = counts && total ? `<div class="progress">
+<div class="pl"><span><b class="num">${open.length}</b> left to review${strong ? ` · <b class="num">${strong}</b> strong` : ''}</span><span class="num" id="prog-l">${done.length} of ${total} decided</span></div><div role="progressbar" aria-labelledby="prog-l" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${done.length}">${bar(done.length, total)}</div></div>` : '';
   const caught = counts && !open.length ? `<div class="caught"><h2>All caught up for today</h2>
 <p><span class="num">${done.length}</span> decided today · <span class="num">${count('applied')}</span> applied · <span class="num">${saved.length}</span> saved · <span class="num">${count('not_for_me')}</span> not for me</p>
 <a href="/done">See what you decided</a><a href="/filtered">Look through filtered out</a></div>` : '';
@@ -537,7 +536,7 @@ export function renderToday({ status, shown, done, counts, now, nonce, nav }) {
 ${caught}
 ${ordered.length ? `<div class="today" id="today">
 <div class="queue-wrap"><div class="qhead"><span class="label">Up next</span></div><div class="list queue" role="listbox" aria-orientation="horizontal" aria-label="Jobs worth a look" id="list">${chips}</div></div>
-<div class="focus" id="detail" aria-label="Selected job">${ordered.map((r, i) => detail(r, i, sel, now)).join('')}</div>
+<div class="focus" role="region" aria-label="Selected job">${ordered.map((r, i) => detail(r, i, sel, now)).join('')}</div>
 </div>` : ''}
 ${REASON_POP}${KEYS}`;
   return layout({ title: 'Today', active: '/', status, nav, now, body, nonce, script: TODAY_JS });
@@ -554,8 +553,7 @@ export function renderDone({ status, done, saved, decidedEarlier, now, nonce, na
   const keep = saved.map((r) => item(r, '<span class="status sv">Saved</span>', undo(r, 'Unsave')));
   const lane = (cls, title, items, empty) => `<section class="lane" aria-label="${title}"><h2 class="lane-h ${cls}"><span class="dotc" aria-hidden="true"></span>${title}<span class="pill num">${items.length}</span></h2>${items.join('') || `<p class="empty">${empty}</p>`}</section>`;
   const body = `<div class="page-h"><h1>Done</h1><p>Today's decisions, newest first. Undo puts a job back on Today. Click a "Not for me" reason to change it.</p></div>
-${applied.length || nfm.length || keep.length ? '' : '<p class="empty">Nothing decided yet today.</p>'}
-<div class="board">${lane('ap', 'Applied', applied, 'No applications yet today.')}${lane('no', 'Not for me', nfm, 'Nothing passed on yet.')}${lane('sv', 'Saved', keep, 'Nothing saved.')}</div>
+${applied.length || nfm.length || keep.length ? `<div class="board">${lane('ap', 'Applied', applied, 'No applications yet today.')}${lane('no', 'Not for me', nfm, 'Nothing passed on yet.')}${lane('sv', 'Saved', keep, 'Nothing saved.')}</div>` : '<p class="empty">Nothing decided yet today.</p>'}
 ${decidedEarlier ? `<p class="note">${decidedEarlier} you decided on before today ${decidedEarlier === 1 ? 'is' : 'are'} not listed.</p>` : ''}${REASON_POP}`;
   return layout({ title: 'Done', active: '/done', status, nav, now, body, nonce, script: DONE_JS });
 }
@@ -573,7 +571,7 @@ export function renderFiltered({ status, groups, total, now, nonce, nav }) {
   const overview = groups.length ? `<aside class="card reasons" aria-label="Why jobs were hidden"><span class="label">Why jobs were hidden</span>${groups.map((g) => `<a class="rbar" href="#${gid(g)}"><span>${esc(g.label)}</span><span class="num">${g.rows.length}</span>${bar(g.rows.length, total)}</a>`).join('')}</aside>` : '';
   const body = `<div class="page-h"><h1>Filtered out</h1><p>${plural(total, 'job')} hidden today, each with the reason. Biggest groups first. If a group looks wrong, change it in Settings.</p></div>
 ${groups.length ? `<div class="split">${overview}<div class="groups">${groups.map((g) => `<details class="group" id="${gid(g)}"><summary>${esc(g.label)} <span class="pill num">${g.rows.length}</span>${ruleOf(g) ? `<a href="/settings${ruleOf(g)}">Change this rule →</a>` : ''}</summary>${g.rows.slice(0, 200).map((r) => `<div class="hrow"><div class="t"><a href="${esc(safeUrl(r.url))}" target="_blank" rel="noopener noreferrer">${esc(r.title)}</a><div>${esc(r.company)}${r.location ? ` · ${esc(places(r.location))}` : ''}</div></div><span class="reason" title="${esc(reasonText(r.reasons[0]))}">${esc(reasonText(r.reasons[0]))}</span></div>`).join('')}${g.rows.length > 200 ? `<p class="note more">and ${g.rows.length - 200} more</p>` : ''}</details>`).join('')}</div></div>` : '<p class="empty">Nothing was filtered out.</p>'}`;
-  return layout({ title: 'Filtered out', active: '/filtered', status, nav, now, body, nonce });
+  return layout({ title: 'Filtered out', active: '/filtered', status, nav, now, body, nonce, script: FILTERED_JS });
 }
 
 const RULES = [
@@ -635,9 +633,7 @@ async function send(body, opts = {}) {
   if (opts.last !== undefined) writeLast(opts.last);
   if (opts.place) store.set('clearlist.place', opts.place);
   if (opts.toast) store.set('clearlist.toast', opts.toast);
-  // Leaving the phone job view: step back out of its history entry first, so Back never goes nowhere.
-  if (history.state && history.state.reading) { addEventListener('popstate', () => location.reload(), { once: true }); history.back(); }
-  else location.reload();
+  location.reload();
 }
 function undo() {
   const t = undoTarget || readLast();
@@ -712,7 +708,7 @@ function askWhy(s) { if (s) openPop(s.querySelector('[data-act="not_for_me"]'), 
 if (list) list.addEventListener('click', (e) => { const r = e.target.closest('.row'); if (r) select(Number(r.dataset.i), { toCard: true }); });
 document.addEventListener('click', (e) => {
   const nb = e.target.closest('[data-nav]');
-  if (nb) return select(sel + Number(nb.dataset.nav), { focus: false });
+  if (nb) { const d = nb.dataset.nav; select(sel + Number(d), { focus: false }); job().querySelector('[data-nav="' + d + '"]').focus({ preventScroll: true }); return; }
   const b = e.target.closest('[data-act]'); if (!b) return;
   const s = b.closest('section.job');
   if (b.dataset.act === 'not_for_me') askWhy(s); else decide(b.dataset.act, null, null, s);
@@ -728,6 +724,8 @@ document.addEventListener('keydown', (e) => {
   else if (!jobs.length) return;
   else if (e.key === 'j' || (onPage && (e.key === 'ArrowRight' || e.key === 'ArrowDown'))) { e.preventDefault(); select(sel + 1); }
   else if (e.key === 'k' || (onPage && (e.key === 'ArrowLeft' || e.key === 'ArrowUp'))) { e.preventDefault(); select(sel - 1); }
+  else if (onPage && e.key === 'Home') { e.preventDefault(); select(0); }
+  else if (onPage && e.key === 'End') { e.preventDefault(); select(rows.length - 1); }
   else if (e.key === 'a') decide('applied');
   else if (e.key === 's') decide(job().querySelector('[data-act="cleared"]') ? 'cleared' : 'saved');
   else if (e.key === 'n') askWhy(job());
@@ -735,6 +733,9 @@ document.addEventListener('keydown', (e) => {
 });
 const place = store.get('clearlist.place');
 if (place && rows.length) { select(Math.min(place.sel, rows.length - 1), { focus: false }); scrollTo(0, place.y); }`;
+
+const FILTERED_JS = `function openTarget() { const d = location.hash && document.getElementById(location.hash.slice(1)); if (d && d.tagName === 'DETAILS') { d.open = true; d.querySelector('summary').focus({ preventScroll: true }); } }
+addEventListener('hashchange', openTarget); openTarget();`;
 
 const DONE_JS = `document.addEventListener('click', (e) => {
   const u = e.target.closest('[data-undo]');
