@@ -13,16 +13,17 @@ import { matchJob } from '../server/matching/engine.js';
 import { pickSample, LABELS } from '../server/matching/eval.js';
 import { summarize } from '../server/matching/summary.js';
 import { classifyRole } from '../server/sourcing/classify.js';
+import { dataPath } from '../server/config.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const { values } = parseArgs({
   options: {
     profile: { type: 'string' },
-    db: { type: 'string', default: path.join(root, 'data', 'sourcing.db') },
+    db: { type: 'string', default: dataPath('sourcing.db') },
     size: { type: 'string', default: '60' },
     seed: { type: 'string', default: '1' },
     port: { type: 'string', default: '4317' },
-    dir: { type: 'string', default: path.join(root, 'data', 'labels') },
+    dir: { type: 'string', default: dataPath('labels') },
   },
 });
 if (!values.profile) {

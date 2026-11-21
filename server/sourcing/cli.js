@@ -9,6 +9,7 @@ import { createLogger } from './log.js';
 import { openStore } from './store.js';
 import { loadSeeds } from './seeds.js';
 import { runPipeline } from './pipeline.js';
+import { dataPath } from '../config.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -17,7 +18,7 @@ const { values } = parseArgs({
     limit: { type: 'string' },
     only: { type: 'string' },
     rediscover: { type: 'boolean', default: false },
-    db: { type: 'string', default: path.join(root, 'data', 'sourcing.db') },
+    db: { type: 'string', default: dataPath('sourcing.db') },
     seeds: { type: 'string', default: path.join(root, 'data', 'seeds', 'dfw-employers.json') },
     concurrency: { type: 'string', default: '8' },
     quiet: { type: 'boolean', default: false },
@@ -26,7 +27,7 @@ const { values } = parseArgs({
 });
 
 const day = new Date().toISOString().slice(0, 10);
-const logger = createLogger({ file: path.join(root, 'data', 'logs', `sourcing-${day}.jsonl`), console: !values.quiet });
+const logger = createLogger({ file: dataPath('logs', `sourcing-${day}.jsonl`), console: !values.quiet });
 const http = createHttpClient({ logger });
 const store = openStore(values.db);
 
@@ -60,5 +61,5 @@ const lines = [
   }),
 ];
 console.log(lines.join('\n'));
-fs.mkdirSync(path.join(root, 'data', 'logs'), { recursive: true });
-fs.writeFileSync(path.join(root, 'data', 'logs', `sourcing-run-${stats.runId}.json`), JSON.stringify(stats, null, 2));
+fs.mkdirSync(dataPath('logs'), { recursive: true });
+fs.writeFileSync(dataPath('logs', `sourcing-run-${stats.runId}.json`), JSON.stringify(stats, null, 2));

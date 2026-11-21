@@ -5,9 +5,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openStore } from '../server/sourcing/store.js';
 import { UNSUPPORTED_REASON } from '../server/sourcing/ats/detect.js';
+import { dataPath } from '../server/config.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const store = openStore(path.join(root, 'data', 'sourcing.db'));
+const store = openStore(dataPath('sourcing.db'));
 const db = store.db;
 const q = (sql, ...a) => db.prepare(sql).all(...a);
 
@@ -70,7 +71,7 @@ const lines = [
   ...(errors.length ? errors.map((e) => `- ${e.name} (${e.ats} ${e.board_key}): ${e.last_error}`) : ['None.']),
   '',
 ];
-const outDir = path.join(root, 'data', 'reports');
+const outDir = dataPath('reports');
 fs.mkdirSync(outDir, { recursive: true });
 const file = path.join(outDir, `coverage-${new Date().toISOString().slice(0, 10)}.md`);
 fs.writeFileSync(file, lines.join('\n'));
