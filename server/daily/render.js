@@ -122,7 +122,7 @@ function card(r, i, now) {
 const ACTION_LABEL = { applied: 'Applied', not_for_me: 'Not for me', saved: 'Saved' };
 
 export function renderToday({ status, shown, done, counts, now, nonce }) {
-  const body = `<h1>Today</h1><p class="lead">${shown.length ? `${shown.length} job${shown.length === 1 ? '' : 's'} worth a look` : 'Nothing new to review'}${counts ? `, out of ${counts.total} checked. ${counts.hidden} were filtered out with a reason${counts.decidedEarlier ? `, and ${counts.decidedEarlier} you decided on before today are not listed` : ''}.` : '.'}</p>
+  const body = `<h1>Today</h1><p class="lead">${shown.length ? `${shown.length} job${shown.length === 1 ? '' : 's'} worth a look` : 'Nothing new to review'}${counts ? `, out of ${counts.total} checked. ${counts.hidden} were filtered out with a reason${counts.decidedEarlier ? `, and ${counts.decidedEarlier} you decided on before today ${counts.decidedEarlier === 1 ? 'is' : 'are'} not listed` : ''}.` : '.'}</p>
 ${shown.length ? shown.map((r, i) => card(r, i, now)).join('') : '<p class="empty">You are all caught up. Filtered-out jobs are one click away if you want to double-check.</p>'}
 ${done.length ? `<h2>Done</h2><ul class="done">${[...done].sort((a, b) => b.action.id - a.action.id).map((r) => `<li><span class="tag">${esc(ACTION_LABEL[r.action.action] || r.action.action)}${r.action.reason ? ` · ${esc(r.action.reason)}` : ''}</span><a href="${esc(safeUrl(r.url))}" target="_blank" rel="noopener noreferrer">${esc(r.title)}</a> <span class="sub">${esc(r.company)}</span> <button data-undo="${esc(r.dedupe_key)}">Undo</button></li>`).join('')}</ul>` : ''}
 <dialog id="nfm"><form method="dialog"><p><strong>Why not?</strong> This helps tune what you see.</p>

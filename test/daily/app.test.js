@@ -190,7 +190,7 @@ test('status API, unknown paths and methods, and the earlier-decisions count', a
   const key = store.matchResults().find((r) => r.status === 'shown').dedupe_key;
   store.recordAction({ dedupeKey: key, action: 'applied', at: '2020-01-01T12:00:00Z' });
   const page = (await call('GET', '/')).text;
-  assert.match(page, /1 you decided on before today are not listed/);
+  assert.match(page, /1 you decided on before today is not listed/);
   assert.match(page, /<kbd>u<\/kbd> undo/);
   store.recordAction({ dedupeKey: key, action: 'cleared' });
 });
