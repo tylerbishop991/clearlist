@@ -18,6 +18,11 @@ export function audit({ phone }) {
       const cs = getComputedStyle(e);
       if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) === 0) return false;
       if (e.hidden) return false;
+      // Scrolled out of a clipping container (a scroll strip): not on screen.
+      if (e !== el && /(hidden|auto|scroll|clip)/.test(cs.overflowX + cs.overflowY)) {
+        const c = e.getBoundingClientRect();
+        if (r.right <= c.left || r.left >= c.right || r.bottom <= c.top || r.top >= c.bottom) return false;
+      }
     }
     return true;
   };
@@ -77,7 +82,8 @@ export function audit({ phone }) {
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {
     const el = n.parentElement;
     if (!el || seen.has(el) || !n.textContent.trim() || !visible(el)) continue;
-    if (el.closest('script, style, [disabled], option, input')) continue;
+    // Inactive controls are exempt from contrast (WCAG 1.4.3).
+    if (el.closest('script, style, [disabled], [aria-disabled="true"], option, input')) continue;
     seen.add(el);
     const cs = getComputedStyle(el);
     const fg = parse(el.closest('svg') ? cs.fill : cs.color);

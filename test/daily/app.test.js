@@ -77,7 +77,12 @@ test('Today lists shown jobs with reasons and buttons, escaped, with a strict CS
   for (const page of ['/', '/done', '/filtered', '/settings']) assert.doesNotMatch((await call('GET', page)).text, /\sstyle="/, page);
   assert.match(r.text, /role="listbox"[\s\S]*role="option"/);
   assert.match(r.text, /<section class="job" id="job-0"[^>]*>/);
-  assert.match(r.text, /href="\/filtered">Filtered<span class="wide"> out<\/span> <span class="pill num">2<\/span>/);
+  assert.match(r.text, /href="\/filtered"><svg[^]*?<\/svg><span>Filtered out<\/span><span class="pill num">2<\/span>/);
+  // Layout: the sidebar with today's run, the up-next strip, the focus card with its dock.
+  assert.match(r.text, /<header class="side">[\s\S]*class="runcard"/);
+  assert.match(r.text, /class="list queue" role="listbox" aria-orientation="horizontal"/);
+  assert.match(r.text, /<div class="actions dock">[\s\S]*?data-nav="1"/);
+  assert.match(r.text, /<div role="progressbar" aria-labelledby="prog-l" aria-valuemin="0" aria-valuemax="[1-9]/);
 });
 
 test('Filtered out puts every hidden job under one group with its reason', async () => {

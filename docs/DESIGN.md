@@ -91,3 +91,17 @@ The type is the system UI stack: 15 px body, 28 px page title, 22 px job title a
 - **Facts as chips:** pay is a green chip when listed and a dashed "Pay not listed" chip when not. Setup and age are neutral chips. The job's facts are a chip row instead of a grid.
 - **Sections:** sections are tinted cards: green for "Why it's a match", amber for "Watch out", and neutral for the rest.
 - **Type:** headings use Segoe UI Variable Display with tight tracking, and the body uses Segoe UI Variable Text.
+
+## Layout v2 (v0.4)
+
+This supersedes the earlier "Today: list + detail" layout. The look tokens above still apply.
+
+- **Shell:** a left sidebar holds the brand, the views (with icons and counts), a "Today's run" card (checked, worth a look, filtered out, decided), the keys and freshness. On a phone it becomes a sticky top bar with the views in a row.
+- **Today:** one job at a time.
+  - The header pairs the date and counts with a progress bar of decided against total.
+  - An "Up next" strip is a horizontal, scrollable listbox of job chips (avatar, title, company, score). Saved jobs come last under a "Saved" label.
+  - The focus card shows the header (avatar, title, dial) and the fact chips. Below them, a two-column grid has "Why it's a match" on the left and "Watch out" plus "They ask for" on the right, with skills underneath.
+  - A decision dock (previous and next, Not for me, Save, Applied, Open posting) is sticky at the bottom of the card. On a phone it is fixed to the bottom of the screen.
+- **Done:** a board with three lanes (Applied, Not for me, Saved), each with a count and its cards.
+- **Filtered out:** a "Why jobs were hidden" overview of groups with proportional bars, which link to the groups beside it.
+- **Settings:** the filters card on the left. The show line, how-it-works and save sit on the right.

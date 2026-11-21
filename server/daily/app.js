@@ -90,7 +90,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     shown.sort((a, b) => (a.action ? 1 : 0) - (b.action ? 1 : 0) || b.score - a.score);
     const hidden = results.length - results.filter((r) => r.status === 'shown').length;
     const saved = shown.filter((r) => r.action?.action === 'saved').length;
-    return { shown, done, decidedEarlier, counts: results.length ? { total: results.length, hidden, decidedEarlier } : null, nav: { today: shown.length - saved, done: done.length + saved, hidden } };
+    return { shown, done, decidedEarlier, counts: results.length ? { total: results.length, hidden, decidedEarlier } : null, nav: { today: shown.length - saved, done: done.length + saved, hidden, total: results.length, decided: done.length } };
   }
 
   function filteredModel() {
