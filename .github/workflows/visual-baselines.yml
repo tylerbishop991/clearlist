@@ -25,6 +25,9 @@ jobs:
     container:
       image: mcr.microsoft.com/playwright:v1.65.1-noble # must match the "visual" job in ci.yml
     timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
     env:
       BRANCH: ${{ github.head_ref || github.ref_name }}
     steps:
