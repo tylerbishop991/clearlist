@@ -30,6 +30,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
 
 /** Validate raw settings (as stored) and resolve them over the defaults. Throws on any problem. */
 export function settingsFrom(raw, env = process.env, label = 'settings.json') {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error(`${label}: must be a JSON object`);
+  if (raw.backup !== undefined && (!raw.backup || typeof raw.backup !== 'object' || Array.isArray(raw.backup))) throw new Error(`${label}: backup must be an object`);
   const backup = { ...DEFAULT_SETTINGS.backup, ...(raw.backup || {}) };
   if (env.CLEARLIST_BACKUP_COPY) backup.copyTo = env.CLEARLIST_BACKUP_COPY;
   const matching = { ...DEFAULT_SETTINGS.matching, ...(raw.matching || {}) };

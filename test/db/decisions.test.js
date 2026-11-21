@@ -151,6 +151,9 @@ test('review cases: saveSettings validates the file without env overrides and me
   const saved = saveSettings({ rejectRules: { seniority: { levels: ['lead'] } } }, { dir, env: {} });
   assert.deepEqual(saved.rejectRules.seniority, { enabled: false, levels: ['lead'] });
   assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).rejectRules.seniority, { enabled: false, levels: ['lead'] });
+  assert.throws(() => saveSettings({ backup: 'x' }, { dir, env: {} }), /backup must be an object/);
+  fs.writeFileSync(file, 'null');
+  assert.throws(() => loadSettings({ dir, env: {} }), /must be a JSON object/);
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
