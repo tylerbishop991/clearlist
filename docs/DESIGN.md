@@ -130,3 +130,46 @@ The motion check in the visual gate fails if:
 - anything is still moving after 1 s;
 - a hover response is slower than 200 ms;
 - anything animates under reduced motion.
+
+## The Docket (v0.6)
+
+This supersedes "Look" and "Layout v2". The Motion timings and the visual gate still apply.
+
+**Concept:** each job is a lit paper card on a desk, and you stamp it. The card is paper in both themes; only the desk changes (dark `#100F0D` with one warm lamp glow, light `#E4DCCD`). The spec came from Fable's art direction, after four rounds of feedback that earlier passes were too small.
+
+**Brand**
+- **Wordmark:** "Clearlist" in Fraunces 600, beside a three-bar deck logo whose top bar is vermilion and offset as if mid-swipe. The logo is inline SVG.
+- **Colour:**
+  - paper `#F3EDE2` (dark) or `#FBF8F2` (light);
+  - ink `#1A1814`;
+  - vermilion `#B8321A` for the brand and Pass;
+  - green `#0F6B47` for Strong and Applied;
+  - blue `#23479E` for Good;
+  - amber `#8A5A00` for Fair, Saved and watch-outs.
+  - The primary button is ink, not blue.
+- **Type:** Fraunces (display), Geist (text), Geist Mono (labels and stamps). All three are OFL fonts to be self-hosted. Until they ship, local fallbacks are used: Palatino/Georgia, Segoe UI and Cascadia Mono/Consolas.
+- **Material:** inline-SVG paper grain (`feTurbulence`) at 5%. Stamps have a rough edge from `feDisplacementMap`. There are no image files.
+
+**Today**
+- **Dateline:** a mono line: date, how many are left, how many are strong, checked, filtered out.
+- **Progress ticks:** one tick per job. Decided jobs are coloured marks; jobs still to decide are a listbox of buttons, so a tick jumps to its job.
+- **The deck:** the top card, with the next two jobs peeking beneath it ("Next · company · score").
+- **The card:**
+  - a kicker line (company · place);
+  - the title in 40px Fraunces;
+  - a mono facts line divided by hairlines;
+  - the score as a 128px numeral in its band colour, with a 20-tick ruler;
+  - ruled sections: why it matches, watch out (amber rule), they ask for, skills (yours underlined in green);
+  - an action footer that stays visible while you scroll the card.
+- **Stamps:**
+  - `a`: APPLIED slams on (140 ms), the card dips, holds, and flies right.
+  - `n`: asks why, then PASSED, and the card flies left.
+  - `s`: SAVED, and the card lifts away.
+  - **Drag:** the card follows the pointer, rotating up to 12°, and the stamp fades in with distance. Release past 110 px, or flick fast, to commit: right for Applied, left to Pass.
+  - **Failed save:** the card comes back and the stamp clears.
+- **Empty state:** "Desk clear." in 72px display type, with the day's tally.
+
+**Other pages**
+- **Done:** a ledger of slips under Applied, Passed and Saved. Each slip has a small rotated stamp, a Fraunces title, the score and Undo. Click a Pass stamp to change its reason.
+- **Filtered out:** "N jobs never reached your desk." Each reason is a row with a large Fraunces count and a bar. It opens to struck-through slips with the exact reason.
+- **Settings:** one paper sheet of ruled rows. Switches are 52×32 with an ink track when on. The show line is a 56px Fraunces number with a ruler slider coloured by band.

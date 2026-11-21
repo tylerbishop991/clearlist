@@ -8,19 +8,20 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 const file = path.join(root, 'server', 'daily', 'render.js');
 const original = fs.readFileSync(file, 'utf8');
 const MUTANTS = [
-  ['faint muted text', (s) => s.replace('--muted:#5b5a55;', '--muted:#a9a8a3;'), /contrast/],
-  ['too-wide element', (s) => s.replace('.todayhead { display:flex;', '.todayhead { width:3000px; display:flex;'), /horizontal scroll/],
-  ['focus ring removed', (s) => s.replace(':focus-visible { outline:2px solid var(--accent); outline-offset:2px; }', ':focus-visible { outline:none; }'), /focus: no visible focus ring/],
-  ['tiny phone buttons', (s) => s.replace('  .b, .b.sm { min-height:44px; }', '  .b, .b.sm { min-height:20px; padding:2px 6px; }'), /touch target/, 'phone-light'],
-  ['content under the phone bar', (s) => s.replace('  .content main { padding:20px 0 120px; }', '  .content main { padding:20px 0 0; }'), /content hidden under the action bar/, 'phone-light'],
-  ['no motion between jobs', (s) => s.replace("if (sel !== was && !calm.matches) {", "if (false) {"), /moving to the next job does not animate the card/],
-  ['sluggish motion', (s) => s.replace("{ duration: 240, easing: EASE }", "{ duration: 900, easing: EASE }"), /next-job animation too long/],
-  ['press hidden by hover', (s) => s.replace('  .b:not(:disabled):not([aria-disabled="true"]):hover:active { transform:scale(.96); transition-duration:.08s; }', ''), /press does not shrink the button/],
-  ['card lost after a failed save', (s) => s.replace('undoAnim: () => { if (anim) anim.cancel();', 'undoAnim: () => { if (false) anim.cancel();'), /after a failed save the card is not restored/],
-  ['board lanes do not animate in', (s) => s.replace('.focus, .board .lane, .reasons', '.focus, .reasons'), /done: .board .lane has no entrance animation/],
+  ['faint muted text', (s) => s.replace('--muted:#5E574C;', '--muted:#B5AFA6;'), /contrast/],
+  ['too-wide element', (s) => s.replace('.dateline { max-width:760px;', '.dateline { width:3000px; max-width:none;'), /horizontal scroll/],
+  ['focus ring removed', (s) => s.replace(':focus-visible { outline:2px solid var(--focus); outline-offset:2px; }', ':focus-visible { outline:none; }'), /focus: no visible focus ring/],
+  ['tiny phone buttons', (s) => s.replace('  .b.sm, button.status { min-height:44px; }', ''), /touch target/, 'phone-light'],
+  ['content under the phone bar', (s) => s.replace('  main { padding:20px 12px 140px; }', '  main { padding:20px 12px 0; }'), /content hidden under the action bar/, 'phone-light'],
+  ['no motion between jobs', (s) => s.replace("if (sel !== was && !calm.matches) {", "if (false) {"), /moving to the next job does not animate the chosen chip/],
+  ['sluggish motion', (s) => s.replace("{ duration: 180, easing: EASE }", "{ duration: 900, easing: EASE }"), /next-job animation too long/],
+  ['press does nothing', (s) => s.replace('.b:active { transform:translateY(1px); transition-duration:.08s; }', ''), /press does not move the button/],
+  // Both safeguards removed: the stamp is not cancelled and the fly-out is not stopped.
+  ['card lost after a failed save', (s) => s.replace("cancelled = true; if (fly) fly.cancel();\n    const st = s.querySelector('.stamp'); st.getAnimations().forEach((a) => a.cancel());", "const st = s.querySelector('.stamp');"), /after a failed save the card is not restored/],
+  ['ledger does not animate in', (s) => s.replace('.ledger section, .shred details.group, .sheet {', '.shred details.group, .sheet {'), /done: .ledger section has no entrance animation/],
   // Pixel-only: passes every strict check, so only the screenshot comparison can catch it (Linux).
-  ['subtle colour shift', (s) => s.replace('--surface:#ffffff;', '--surface:#f1f1f1;'), /pixels \(ratio/, 'desktop-light', true],
-  ['rounder corners', (s) => s.replace('section.job { background:var(--surface); border:1px solid var(--line); border-radius:22px;', 'section.job { background:var(--surface); border:1px solid var(--line); border-radius:8px;'), /pixels \(ratio/, 'desktop-light', true],
+  ['subtle colour shift', (s) => s.replace('--paper:#FBF8F2;', '--paper:#F1EEE8;'), /pixels \(ratio/, 'desktop-light', true],
+  ['rounder corners', (s) => s.replace('section.job { z-index:3; border-radius:16px;', 'section.job { z-index:3; border-radius:6px;'), /pixels \(ratio/, 'desktop-light', true],
 ];
 const pixels = process.platform === 'linux' || process.env.VISUAL_PIXELS === '1';
 let ok = true;

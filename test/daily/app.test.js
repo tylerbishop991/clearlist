@@ -76,10 +76,14 @@ test('Today lists shown jobs with reasons and buttons, escaped, with a strict CS
   // The CSP allows only the nonced <style>: no style="" attribute may appear on any page.
   for (const page of ['/', '/done', '/filtered', '/settings']) assert.doesNotMatch((await call('GET', page)).text, /\sstyle="/, page);
   assert.match(r.text, /role="listbox"[\s\S]*role="option"/);
-  assert.match(r.text, /<section class="job" id="job-0"[^>]*>/);
-  assert.match(r.text, /href="\/filtered"><svg[^]*?<\/svg><span>Filtered out<\/span><span class="pill num">2<\/span>/);
+  assert.match(r.text, /<section class="job paper" id="job-0"[^>]*>/);
+  assert.match(r.text, /href="\/filtered"><span>Filtered out<\/span><span class="n num" data-count="hidden">2<\/span>/);
   // Layout: the sidebar with today's run, the up-next strip, the focus card with its dock.
-  assert.match(r.text, /<header class="side">[\s\S]*class="runcard"/);
+  // The Docket: a top bar, a deck (top card plus the cards beneath), a stamp on every card.
+  assert.match(r.text, /<header class="top">[\s\S]*<nav class="tabs"/);
+  assert.match(r.text, /<div class="deck" id="deck"><div class="under u1 paper" aria-hidden="true">/);
+  assert.match(r.text, /<section class="job paper" id="job-0"[^>]*>\s*<div class="stamp" aria-hidden="true"><\/div>/);
+  assert.match(r.text, /<div class="score (strong|good|fair)" role="img" aria-label="Match \d+ of 100/);
   assert.match(r.text, /class="list queue" role="listbox" aria-orientation="horizontal"/);
   assert.match(r.text, /<div class="actions dock">[\s\S]*?data-nav="1"/);
   assert.match(r.text, /<div role="progressbar" aria-labelledby="prog-l" aria-valuemin="0" aria-valuemax="[1-9]/);
@@ -210,7 +214,7 @@ test('status API, unknown paths and methods, and the earlier-decisions count', a
   const key = store.matchResults().find((r) => r.status === 'shown').dedupe_key;
   store.recordAction({ dedupeKey: key, action: 'applied', at: '2020-01-01T12:00:00Z' });
   assert.match((await call('GET', '/done')).text, /1 you decided on before today is not listed/);
-  assert.match((await call('GET', '/')).text, /<kbd>u<\/kbd> undo/);
+  assert.match((await call('GET', '/')).text, /<dt><kbd>u<\/kbd><\/dt><dd>Undo the last decision/);
   store.recordAction({ dedupeKey: key, action: 'cleared' });
 });
 

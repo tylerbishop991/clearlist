@@ -1,0 +1,22 @@
+// Local design review helper: full-page screenshots of every page against the running fixture
+// (node test/visual/fixture-server.mjs). Not part of the gate.
+//   node test/visual/shots.mjs [outDir] [baseUrl]
+import fs from 'node:fs';
+import path from 'node:path';
+import { chromium } from '@playwright/test';
+
+const out = process.argv[2] || '.visual/shots';
+const base = process.argv[3] || 'http://127.0.0.1:4399';
+fs.mkdirSync(out, { recursive: true });
+const browser = await chromium.launch();
+for (const [name, vp, scheme] of [['desktop-dark', { width: 1440, height: 900 }, 'dark'], ['desktop-light', { width: 1440, height: 900 }, 'light'], ['phone-dark', { width: 390, height: 844 }, 'dark']]) {
+  const page = await browser.newPage({ viewport: vp, colorScheme: scheme, reducedMotion: 'reduce', timezoneId: 'America/Chicago' });
+  for (const p of ['/', '/done', '/filtered', '/settings']) {
+    await page.goto(base + p);
+    if (p === '/filtered') await page.evaluate(() => { const d = document.querySelector('details.group'); if (d) d.open = true; });
+    await page.screenshot({ path: path.join(out, `${name}${p === '/' ? '-today' : p.replace('/', '-')}.png`), fullPage: !name.startsWith('phone') });
+  }
+  await page.close();
+}
+await browser.close();
+console.log('shots in', out);
