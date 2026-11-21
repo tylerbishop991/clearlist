@@ -37,6 +37,10 @@ test('end to end: discovery -> adapter -> store, with failures isolated per empl
   const run = store.db.prepare('SELECT stats FROM sourcing_runs WHERE run_id = ?').get('r1');
   assert.equal(JSON.parse(run.stats).totals.inserted, 2);
 
+  const rejects = store.db.prepare('SELECT title, reason FROM rejections').all();
+  assert.deepEqual(rejects.map((r) => r.title), ['Senior Marketing Manager'], 'title rejects are stored with a reason');
+  assert.equal(stats.totals.rejected, 1);
+
   const cands = toCandidates(open);
   assert.ok(cands.every((c) => c.source === 'Direct:greenhouse' && c.url && c.jd));
 });

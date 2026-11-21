@@ -1,6 +1,6 @@
 // One normalized job shape for every ATS, plus the keys used to de-duplicate.
 import crypto from 'node:crypto';
-import { classifyRole, classifyLocation, seniorityOf } from './classify.js';
+import { classifyRole, classifyLocation, seniorityOf, rejectionFor } from './classify.js';
 
 const ENTITIES = { '&lt;': '<', '&gt;': '>', '&amp;': '&', '&#39;': "'", '&#x27;': "'", '&quot;': '"', '&nbsp;': ' ' };
 
@@ -84,4 +84,10 @@ export function mapJobs(items, fn) {
   }
   if (skipped) jobs.skipped = skipped;
   return jobs;
+}
+
+/** A rejected posting as stored for "hidden because": identity, what it was, and why. */
+export function toRejection({ externalId, title, location, url }) {
+  const { reason, nearMiss } = rejectionFor(title);
+  return { externalId: String(externalId), title: String(title || '').trim(), location: location || '', url: url || null, reason, nearMiss };
 }

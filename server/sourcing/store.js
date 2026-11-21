@@ -67,6 +67,23 @@ const SCHEMA = `
   CREATE INDEX IF NOT EXISTS idx_sourced_jobs_dedupe ON sourced_jobs (dedupe_key);
   CREATE INDEX IF NOT EXISTS idx_sourced_jobs_open ON sourced_jobs (closed_at, loc_class);
 
+  -- Postings dropped by the title filter, one row per posting, so every hidden job has a reason.
+  -- Near-misses are kept; the rest expire 30 days after they were last seen.
+  CREATE TABLE IF NOT EXISTS rejections (
+    employer_id   INTEGER REFERENCES employers(id),
+    ats           TEXT NOT NULL,
+    board_key     TEXT NOT NULL,
+    external_id   TEXT NOT NULL,
+    title         TEXT NOT NULL,
+    location      TEXT,
+    url           TEXT,
+    reason        TEXT NOT NULL,
+    near_miss     INTEGER NOT NULL,
+    first_seen_at TEXT NOT NULL,
+    last_seen_at  TEXT NOT NULL,
+    PRIMARY KEY (ats, board_key, external_id)
+  );
+
   CREATE TABLE IF NOT EXISTS sourcing_runs (
     run_id       TEXT PRIMARY KEY,
     started_at   TEXT NOT NULL,
@@ -177,6 +194,27 @@ export function openStore(file) {
     `).all(...locClasses, cutoff);
   }
 
+  /** Upsert the postings one board fetch rejected, and expire old non-near-miss rows. */
+  function syncBoardRejections(employerId, ats, boardKey, rejections, seenAt = now(), keepDays = 30) {
+    const up = db.prepare(`
+      INSERT INTO rejections (employer_id, ats, board_key, external_id, title, location, url, reason, near_miss, first_seen_at, last_seen_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(ats, board_key, external_id) DO UPDATE SET title = excluded.title, location = excluded.location,
+        url = excluded.url, reason = excluded.reason, near_miss = excluded.near_miss, last_seen_at = excluded.last_seen_at
+    `);
+    const cutoff = new Date(Date.parse(seenAt) - keepDays * 86400000).toISOString();
+    db.exec('BEGIN');
+    try {
+      for (const r of rejections) up.run(employerId, ats, boardKey, r.externalId, r.title, r.location, r.url, r.reason, r.nearMiss ? 1 : 0, seenAt, seenAt);
+      const expired = db.prepare('DELETE FROM rejections WHERE ats = ? AND board_key = ? AND near_miss = 0 AND last_seen_at < ?').run(ats, boardKey, cutoff);
+      db.exec('COMMIT');
+      return { stored: rejections.length, expired: Number(expired.changes) };
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
+  }
+
   function startRun(runId) {
     db.prepare('INSERT INTO sourcing_runs (run_id, started_at) VALUES (?, ?)').run(runId, now());
   }
@@ -185,5 +223,5 @@ export function openStore(file) {
     db.prepare('UPDATE sourcing_runs SET finished_at = ?, stats = ? WHERE run_id = ?').run(now(), JSON.stringify(stats), runId);
   }
 
-  return { db, upsertEmployer, upsertBoard, boardsFor, markBoard, recordDiscovery, lastDiscoveryAt, syncBoardJobs, openJobs, startRun, finishRun, close: () => db.close() };
+  return { db, upsertEmployer, upsertBoard, boardsFor, markBoard, recordDiscovery, lastDiscoveryAt, syncBoardJobs, syncBoardRejections, openJobs, startRun, finishRun, close: () => db.close() };
 }

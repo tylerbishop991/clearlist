@@ -80,6 +80,9 @@ test('workday: fetchJobs searches, filters titles, fetches detail only for relev
   assert.equal(desk.postedAt, '2026-11-17T00:00:00.000Z');
   assert.equal(desk.url, 'https://examplecorp.wd5.myworkdayjobs.com/External/job/Dallas-TX---Headquarters/IT-Service-Desk-Analyst_JR100001');
 
+  const { rejected } = await workday.fetchJobs(key, { http, company: 'Example Corp', queries: ['support'], now: new Date('2026-11-20T12:00:00Z') });
+  assert.deepEqual(rejected.map((r) => [r.externalId, r.title, r.reason]), [['JR100002', 'Accounting Manager', 'excluded title term "Manager"']]);
+
   const listCall = http.calls.find((c) => c.method === 'POST');
   assert.deepEqual(Object.keys(listCall.body).sort(), ['appliedFacets', 'limit', 'offset', 'searchText']);
 });

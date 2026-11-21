@@ -81,3 +81,13 @@ test('a board whose ATS gains an adapter becomes fetchable on the next upsert', 
   assert.equal(b.supported, 1);
   assert.equal(b.status, 'new');
 });
+
+test('rejections: upserted per posting; non-near-misses expire after 30 days, near-misses stay', () => {
+  const { store, employerId } = setup();
+  const rej = (id, nearMiss) => ({ externalId: id, title: `T${id}`, location: 'Dallas, TX', url: `https://x/${id}`, reason: 'no target role family', nearMiss });
+  store.syncBoardRejections(employerId, 'greenhouse', 'acme', [rej('1', false), rej('2', true)], '2026-10-01T00:00:00.000Z');
+  const again = store.syncBoardRejections(employerId, 'greenhouse', 'acme', [rej('3', false)], '2026-11-15T00:00:00.000Z');
+  assert.deepEqual(again, { stored: 1, expired: 1 });
+  const rows = store.db.prepare('SELECT external_id, near_miss FROM rejections ORDER BY external_id').all();
+  assert.deepEqual(rows.map((r) => r.external_id), ['2', '3']);
+});
