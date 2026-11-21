@@ -191,7 +191,7 @@ main { padding-top:28px; }
 .stat.good b { color:var(--good); }
 .today { grid-template-columns:minmax(360px,440px) 1fr; gap:28px; }
 .list, .list > [role=group] { gap:8px; }
-.row { grid-template-columns:40px 1fr auto; gap:12px; padding:12px 14px; border-radius:14px; box-shadow:var(--shadow-sm); transition:background .15s ease-out, border-color .15s ease-out, box-shadow .15s ease-out, transform .15s ease-out; }
+.row { grid-template-columns:40px 1fr auto; gap:12px; padding:12px 14px; border-radius:6px; box-shadow:var(--shadow-sm); transition:background .15s ease-out, border-color .15s ease-out, box-shadow .15s ease-out, transform .15s ease-out; }
 .row:hover { border-color:color-mix(in oklab, var(--accent) 40%, var(--line)); transform:translateY(-1px); box-shadow:var(--shadow-md); }
 .row[aria-selected="true"] { background:var(--surface); border-color:var(--accent); box-shadow:0 0 0 3px color-mix(in oklab, var(--accent) 22%, transparent), var(--shadow-md); }
 .row .t { font-size:15px; letter-spacing:-.005em; }
