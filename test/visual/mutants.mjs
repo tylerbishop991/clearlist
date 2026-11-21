@@ -13,6 +13,8 @@ const MUTANTS = [
   ['focus ring removed', (s) => s.replace(':focus-visible { outline:2px solid var(--accent); outline-offset:2px; }', ':focus-visible { outline:none; }'), /focus: no visible focus ring/],
   ['tiny phone buttons', (s) => s.replace('  .b, .b.sm { min-height:44px; }', '  .b, .b.sm { min-height:20px; padding:2px 6px; }'), /touch target/, 'phone-light'],
   ['content under the phone bar', (s) => s.replace('  .content main { padding:20px 0 120px; }', '  .content main { padding:20px 0 0; }'), /content hidden under the action bar/, 'phone-light'],
+  ['no motion between jobs', (s) => s.replace("if (sel !== was && !calm.matches) {", "if (false) {"), /moving to the next job does not animate the card/],
+  ['sluggish motion', (s) => s.replace("{ duration: 240, easing: EASE }", "{ duration: 900, easing: EASE }"), /next-job animation too long/],
   // Pixel-only: passes every strict check, so only the screenshot comparison can catch it (Linux).
   ['subtle colour shift', (s) => s.replace('--surface:#ffffff;', '--surface:#f1f1f1;'), /pixels \(ratio/, 'desktop-light', true],
   ['rounder corners', (s) => s.replace('section.job { background:var(--surface); border:1px solid var(--line); border-radius:22px;', 'section.job { background:var(--surface); border:1px solid var(--line); border-radius:8px;'), /pixels \(ratio/, 'desktop-light', true],

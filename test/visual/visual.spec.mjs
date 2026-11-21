@@ -65,3 +65,45 @@ for (const scene of SCENES) {
     expect.soft(problems, `${problems.length} visual problem(s) on ${scene.name} (${info.project.name}):\n  ${problems.join('\n  ')}`).toEqual([]);
   });
 }
+
+// Motion gate (desktop-light only): with motion allowed, moving between jobs must animate, every
+// animation must be short (<= 400 ms) and settle; hovers must respond in
+// <= 200 ms; with reduced motion nothing may animate.
+test('motion: runs, stays short, settles, and respects reduced motion', async ({ browser }, info) => {
+  test.skip(info.project.name !== 'desktop-light', 'one project is enough');
+  const base = info.project.use.baseURL;
+  const running = (page) => page.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running').map((a) => ({ name: a.animationName || a.constructor.name, d: a.effect.getTiming().duration, delay: a.effect.getTiming().delay || 0 })));
+  const problems = [];
+
+  const live = await browser.newContext({ baseURL: base, viewport: { width: 1440, height: 900 }, reducedMotion: 'no-preference', timezoneId: 'America/Chicago', locale: 'en-US' });
+  const page = await live.newPage();
+  await page.goto('/');
+  const entrance = await running(page);
+  if (!entrance.length) problems.push('no entrance animation on load');
+  for (const a of entrance) if (a.d + a.delay > 560) problems.push(`entrance too long: ${a.name} ${a.d}ms + ${a.delay}ms`);
+  await page.waitForTimeout(1000);
+  const settled = await running(page);
+  if (settled.length) problems.push(`animations still running 1s after load: ${settled.map((a) => a.name).join(', ')}`);
+  await page.keyboard.press('j');
+  const move = await running(page);
+  // The card itself must slide in, and the chosen chip must respond (not just the ring redrawing).
+  const own = await page.evaluate(() => ({ card: document.querySelector('section.job:not([hidden])').getAnimations({ subtree: false }).length, chip: document.querySelector('.row[aria-selected="true"]').getAnimations({ subtree: false }).length }));
+  if (!own.card) problems.push('moving to the next job does not animate the card');
+  if (!own.chip) problems.push('moving to the next job does not animate the chosen chip');
+  for (const a of move) if (a.d > 400) problems.push(`next-job animation too long: ${a.d}ms`);
+  await page.waitForTimeout(450);
+  if ((await running(page)).length) problems.push('next-job animation does not settle within 450 ms');
+  const hover = await page.evaluate(() => { const b = document.querySelector('section.job:not([hidden]) [data-act="saved"]'); return parseFloat(getComputedStyle(b).transitionDuration) * 1000; });
+  if (!(hover > 0 && hover <= 200)) problems.push(`button hover transition ${hover}ms (want 1-200)`);
+  await live.close();
+
+  const still = await browser.newContext({ baseURL: base, viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+  const calm = await still.newPage();
+  await calm.goto('/');
+  await calm.keyboard.press('j');
+  const moving = (await running(calm)).filter((a) => a.d > 20);
+  if (moving.length) problems.push(`reduced motion still animates: ${moving.map((a) => `${a.name} ${a.d}ms`).join(', ')}`);
+  await still.close();
+
+  expect(problems, problems.join('\n')).toEqual([]);
+});
