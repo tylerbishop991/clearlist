@@ -3,6 +3,7 @@
 import { discoverBoards } from './careers.js';
 import { getAdapter, UNSUPPORTED_REASON } from './ats/index.js';
 import { ELIGIBLE_LOCATIONS } from './classify.js';
+import { toRejection } from './normalize.js';
 import { silentLogger } from './log.js';
 
 async function pool(items, limit, fn) {
@@ -128,10 +129,14 @@ export async function runPipeline({ employers, store, http, logger = silentLogge
         const blog = log.child({ ats: board.ats, board: board.board_key });
         const started = Date.now();
         try {
-          const { jobs, total } = await adapter.fetchJobs(board.board_key, { http, company: seed.name, logger: blog });
+          const { jobs, total, rejected = [] } = await adapter.fetchJobs(board.board_key, { http, company: seed.name, logger: blog });
           const relevant = jobs.filter((j) => j.roleFamily);
           const eligible = relevant.filter((j) => ELIGIBLE_LOCATIONS.has(j.locClass));
+          // Full-feed adapters return every posting; the others report their title rejects separately.
+          const rejects = [...jobs.filter((j) => !j.roleFamily).map(toRejection), ...rejected];
           const sync = store.syncBoardJobs(employerId, board.ats, board.board_key, relevant, now());
+          store.syncBoardRejections(employerId, board.ats, board.board_key, rejects, now());
+          totals.rejected = (totals.rejected || 0) + rejects.length;
           store.markBoard(board.id, { status: 'ok', jobCount: total });
           const b = { ats: board.ats, boardKey: board.board_key, status: 'ok', total, relevant: relevant.length, eligible: eligible.length, ...sync, ms: Date.now() - started };
           row.boards.push(b);

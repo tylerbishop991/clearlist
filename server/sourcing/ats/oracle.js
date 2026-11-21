@@ -1,7 +1,7 @@
 // Oracle Recruiting Cloud (Fusion HCM) candidate-experience REST API, the public JSON the
 // employer's own careers site calls. boardKey is "host|siteNumber" (siteNumber may be empty,
 // in which case the common site numbers are tried).
-import { makeJob } from '../normalize.js';
+import { makeJob, toRejection } from '../normalize.js';
 import { classifyRole, mightBeEligible } from '../classify.js';
 
 export const ats = 'oracle_hcm';
@@ -92,5 +92,7 @@ export async function fetchJobs(boardKey, { http, company, logger, queries = DEF
     }
     jobs.push(toJob(req, detail, { boardKey, host, site, company }));
   }
-  return { jobs, total: Math.max(total, reqs.size) };
+  const rejected = [...reqs.values()].filter((r) => !classifyRole(r.Title).family)
+    .map((r) => toRejection({ externalId: r.Id, title: r.Title, location: r.PrimaryLocation, url: publicUrl(host, site, r.Id) }));
+  return { jobs, total: Math.max(total, reqs.size), rejected };
 }

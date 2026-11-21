@@ -1,6 +1,6 @@
 // ADP Workforce Now career centers: the public staffing API the career-center page calls.
 // boardKey is the career-center "cid" (a GUID), optionally "cid|ccId".
-import { makeJob } from '../normalize.js';
+import { makeJob, toRejection } from '../normalize.js';
 import { classifyRole, mightBeEligible } from '../classify.js';
 
 export const ats = 'adp';
@@ -79,5 +79,7 @@ export async function fetchJobs(boardKey, { http, company, logger, maxPages = 10
     }
     jobs.push(toJob(req, detail, { boardKey, company }));
   }
-  return { jobs, total: Math.max(total, reqs.length) };
+  const rejected = reqs.filter((r) => !classifyRole(r.requisitionTitle).family)
+    .map((r) => toRejection({ externalId: r.itemID, title: r.requisitionTitle, location: locationText(r), url: publicUrl(boardKey, r.itemID) }));
+  return { jobs, total: Math.max(total, reqs.length), rejected };
 }

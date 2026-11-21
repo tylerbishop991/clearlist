@@ -1,7 +1,7 @@
 // Jobvite hosted careers pages (jobs.jobvite.com/<company>/jobs): server-rendered HTML.
 // boardKey is the company slug. jobs.jobvite.com has no robots.txt (404), so crawling is unrestricted;
 // we still rate-limit and only open detail pages for target-role titles.
-import { makeJob, stripHtml } from '../normalize.js';
+import { makeJob, stripHtml, toRejection } from '../normalize.js';
 import { classifyRole } from '../classify.js';
 
 export const ats = 'jobvite';
@@ -52,5 +52,7 @@ export async function fetchJobs(slug, { http, company, logger, maxDetails = 60, 
       makeJob({ ats, boardKey: slug, externalId: j.id, company, title: j.title, location: j.location || d.location, url: BASE + j.path, postedAt: null, description: d.description, department: d.department })
     );
   }
-  return { jobs, total: stubs.size };
+  const rejected = [...stubs.values()].filter((j) => !classifyRole(j.title).family)
+    .map((j) => toRejection({ externalId: j.id, title: j.title, location: j.location, url: BASE + j.path }));
+  return { jobs, total: stubs.size, rejected };
 }

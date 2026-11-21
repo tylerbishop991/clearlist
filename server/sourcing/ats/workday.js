@@ -3,7 +3,7 @@
 //
 // Workday has no "list everything" call, so we search a fixed set of role keywords,
 // keep titles that classify into a target family, then fetch details only for those.
-import { makeJob } from '../normalize.js';
+import { makeJob, toRejection } from '../normalize.js';
 import { classifyRole, mightBeEligible } from '../classify.js';
 
 export const ats = 'workday';
@@ -155,5 +155,7 @@ export async function fetchJobs(boardKey, { http, company, logger, queries, page
     jobs.push(parseDetail(s, detail, { boardKey, company, now }));
   }
   if (details >= maxDetails) logger?.warn('workday detail cap reached', { boardKey, relevant: relevant.length, maxDetails });
-  return { jobs, total: stubs.size, searched };
+  const rejected = [...stubs.values()].filter((s) => classifyRole(s.title).excluded)
+    .map((s) => toRejection({ externalId: s.reqId || s.externalPath, title: s.title, location: s.locationsText, url: publicUrl(boardKey, s.externalPath) }));
+  return { jobs, total: stubs.size, searched, rejected };
 }

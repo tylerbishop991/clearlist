@@ -82,3 +82,13 @@ export const ELIGIBLE_LOCATIONS = new Set(['dfw', 'remote_us']);
 export function mightBeEligible(location, opts) {
   return !['us_other', 'non_us', 'texas'].includes(classifyLocation(location, opts));
 }
+
+// Words that put a rejected title close to the target roles. Near-misses are kept in full and
+// sampled for evaluation, because that is where a filter wrongly hides a good job.
+const NEAR_MISS = /\b(support|qa|quality|test(er|ing)?|systems?|it|devops|reliability|sre|network|help ?desk|service ?desk|analyst|administrator|operations|infrastructure|platform|cloud|technician)\b/i;
+
+/** Why a title was rejected, and whether it is a near-miss worth keeping for review. */
+export function rejectionFor(title) {
+  const { reason } = classifyRole(title);
+  return { reason, nearMiss: NEAR_MISS.test(String(title || '')) };
+}

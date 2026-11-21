@@ -1,6 +1,6 @@
 // Eightfold careers API (/api/apply/v2/jobs), which the employer's careers site loads and which
 // the tenant's robots.txt explicitly allows. boardKey is "tenant|domain", e.g. "fluor|fluor.com".
-import { makeJob } from '../normalize.js';
+import { makeJob, toRejection } from '../normalize.js';
 import { classifyRole, mightBeEligible } from '../classify.js';
 
 export const ats = 'eightfold';
@@ -68,5 +68,7 @@ export async function fetchJobs(boardKey, { http, company, logger, queries = DEF
     }
     jobs.push(toJob(p, detail, { boardKey, company }));
   }
-  return { jobs, total: Math.max(total, positions.size) };
+  const rejected = [...positions.values()].filter((p) => !classifyRole(p.posting_name || p.name).family)
+    .map((p) => toRejection({ externalId: p.ats_job_id || p.id, title: p.posting_name || p.name, location: p.location, url: p.canonicalPositionUrl }));
+  return { jobs, total: Math.max(total, positions.size), rejected };
 }

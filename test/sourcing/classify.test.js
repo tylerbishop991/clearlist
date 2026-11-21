@@ -74,3 +74,10 @@ test('tightened filter: IT-qualified titles still pass', () => {
     assert.ok(classifyRole(title).family, title);
   }
 });
+
+test('rejection reasons and near-misses', async () => {
+  const { rejectionFor } = await import('../../server/sourcing/classify.js');
+  assert.deepEqual(rejectionFor('Accounting Manager'), { reason: 'excluded title term "Manager"', nearMiss: false });
+  assert.equal(rejectionFor('Customer Support Representative').nearMiss, true);
+  assert.equal(rejectionFor('Pastry Chef').reason, 'no target role family');
+});
