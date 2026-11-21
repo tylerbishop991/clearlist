@@ -84,7 +84,8 @@ export function backupStore(dbFile, { dir, keep = 14, maxMB = 200, copyTo = null
       prune(copyTo, keep, maxBytes);
       copiedTo = target;
     } catch (err) {
-      fs.rmSync(`${target}.partial`, { force: true });
+      // Best effort: on Linux the cleanup itself throws ENOTDIR when the folder could not be made.
+      try { fs.rmSync(`${target}.partial`, { force: true }); } catch { /* nothing was written */ }
       copyError = err.message;
     }
   }
