@@ -19,7 +19,7 @@ jobs:
   checks:
     name: checks (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
@@ -66,25 +66,6 @@ jobs:
         if: runner.os == 'Windows'
         run: npm test
 
-      # Visual gate: every page x light/dark x desktop/phone. Strict checks (contrast, overflow,
-      # clipping, touch targets, overlaps, focus rings, console/CSP errors) plus a pixel comparison
-      # with the approved screenshots in test/visual/baselines/linux (made on this runner image by
-      # the "Visual baselines" workflow). Any miss fails the PR; the report and diffs are uploaded.
-      - name: Visual gate
-        if: runner.os == 'Linux'
-        run: |
-          npm ci --no-audit --no-fund
-          npx playwright install --with-deps chromium
-          npm run test:visual
-
-      - name: Upload visual report and diffs
-        if: failure() && runner.os == 'Linux'
-        uses: actions/upload-artifact@v4
-        with:
-          name: visual-report
-          path: .visual/
-          retention-days: 14
-
       - name: Deploy scripts (sandboxed updater and cutover)
         if: runner.os == 'Windows'
         shell: powershell
@@ -93,3 +74,28 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           powershell -NoProfile -File test/deploy/cutover.tests.ps1
           if ($LASTEXITCODE -ne 0) { exit 1 }
+
+  # Visual gate, on a pinned runner image so the approved screenshots (made by the "Visual
+  # baselines" workflow on the same image) stay comparable. Every page x light/dark x
+  # desktop/phone: strict checks (contrast, overflow, clipping, touch targets, overlaps, focus
+  # rings, console/CSP errors) plus a pixel comparison. Any miss fails the PR; diffs are uploaded.
+  visual:
+    name: visual gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium
+      - name: Visual gate
+        run: npm run test:visual
+      - name: Upload visual report and diffs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-report
+          path: .visual/
+          retention-days: 14

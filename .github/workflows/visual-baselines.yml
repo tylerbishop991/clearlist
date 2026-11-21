@@ -15,7 +15,7 @@ permissions:
 jobs:
   baselines:
     if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'update-visual-baselines'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # must match the "visual" job in ci.yml
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
