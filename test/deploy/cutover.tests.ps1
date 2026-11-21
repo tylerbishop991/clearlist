@@ -10,6 +10,7 @@ $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $sandbox = Join-Path ([IO.Path]::GetTempPath()) ("clearlist-cutover-test-" + [guid]::NewGuid().ToString('N').Substring(0, 8))
 $root = Join-Path $sandbox 'releases'; $data = Join-Path $sandbox 'data'; $src = Join-Path $sandbox 'old-data'
 $copilot = Join-Path $sandbox 'copilot'; $oldTarget = Join-Path $sandbox 'old-clearlist'
+$profileFile = Join-Path $sandbox 'profile.json'; $startup = Join-Path $sandbox 'Startup'; $startMenu = Join-Path $sandbox 'Programs'
 $failures = 0
 function Check([bool]$ok, [string]$what) { if ($ok) { Write-Host "  ok   $what" } else { Write-Host "  FAIL $what" -ForegroundColor Red; $script:failures++ } }
 function Junction([string]$path, [string]$target) { $null = cmd /c mklink /J "`"$path`"" "`"$target`"" 2>&1 }
@@ -17,7 +18,8 @@ function Target([string]$path) { [string]((Get-Item -LiteralPath $path -Force).T
 function Cutover([string[]]$extra) {
   $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
   $a = @('-NoProfile', '-File', (Join-Path $repoRoot 'scripts\cutover.ps1'), '-Root', $root, '-DataDir', $data, '-SourceDataDir', $src,
-    '-CopilotDir', $copilot, '-Node', (Get-Command node).Source, '-BusyPattern', 'no-such-process-zz', '-SkipTask', '-SkipUserEnv') + $extra
+    '-CopilotDir', $copilot, '-Node', (Get-Command node).Source, '-BusyPattern', 'no-such-process-zz', '-SkipTask', '-SkipUserEnv',
+    '-ProfilePath', $profileFile, '-StartupDir', $startup, '-StartMenuDir', $startMenu, '-NoStart') + $extra
   $out = & powershell @a 2>&1 | ForEach-Object { "$_" }
   $code = $LASTEXITCODE; $ErrorActionPreference = $eap
   return @{ code = $code; out = ($out -join "`n") }
@@ -32,6 +34,7 @@ try {
   & node -e "import('file:///' + process.argv[1].replace(/\\/g,'/') + '/server/sourcing/store.js').then(({openStore})=>{const s=openStore(process.argv[2]);s.upsertEmployer({slug:'acme',name:'Acme'});s.close();})" $repoRoot (Join-Path $src 'sourcing.db')
   '{"backup":{"keep":3}}' | Set-Content (Join-Path $src 'settings.json')
   $srcHash = (Get-FileHash (Join-Path $src 'sourcing.db')).Hash
+  '{"targetFamilies":["qa_test"],"eligibleLocations":["dfw"],"skills":{}}' | Set-Content $profileFile
 
   Write-Host '1. dry run changes nothing'
   $r = Cutover @()
@@ -46,6 +49,10 @@ try {
   Check ((Target (Join-Path $copilot 'node_modules\clearlist')) -eq (Join-Path $root 'current')) 'node_modules\clearlist -> current'
   Check ((Test-Path (Join-Path $data 'sourcing.db')) -and (Test-Path (Join-Path $data 'settings.json'))) 'store and settings copied'
   Check ((Get-FileHash (Join-Path $src 'sourcing.db')).Hash -eq $srcHash) 'old store unchanged'
+  Check ($bat -match 'scripts\\deploy\\daily-run\.cmd' -and $bat -match 'RC_UPDATE=%ERRORLEVEL%' -and $bat -notmatch 'exit /b') 'bat is a shim: update, then the release''s daily-run.cmd'
+  $settings = Get-Content (Join-Path $data 'settings.json') -Raw | ConvertFrom-Json
+  Check ($settings.profilePath -eq $profileFile -and $settings.backup.keep -eq 3) 'profilePath set, other settings kept'
+  Check ((Test-Path (Join-Path $startup 'Clearlist page.cmd')) -and (Test-Path (Join-Path $startMenu 'Clearlist.url'))) 'Startup entry and Start menu link written'
   $mdir = (Get-ChildItem (Join-Path $data 'cutover') | Select-Object -First 1).FullName
 
   Write-Host '3. a second apply is refused (its manifest would record the switched state)'
@@ -59,6 +66,8 @@ try {
   Check ([IO.File]::ReadAllText((Join-Path $copilot 'run-daily.bat')) -eq $origBat) 'run-daily.bat byte-identical'
   Check ((Target (Join-Path $copilot 'node_modules\clearlist')) -eq $oldTarget) 'link restored'
   Check ((Get-FileHash (Join-Path $src 'sourcing.db')).Hash -eq $srcHash) 'old store still unchanged'
+  Check (-not (Test-Path (Join-Path $startup 'Clearlist page.cmd')) -and -not (Test-Path (Join-Path $startMenu 'Clearlist.url'))) 'Startup entry and link removed'
+  Check ($null -eq (Get-Content (Join-Path $data 'settings.json') -Raw | ConvertFrom-Json).profilePath) 'profilePath cleared'
 
   Write-Host '5. after a rollback, a fresh apply is allowed again'
   Remove-Item -Force (Join-Path $data 'sourcing.db')

@@ -144,6 +144,10 @@ test('status: freshness needs both a sourcing run and a matching run within 26 h
   // Matching again (as a Settings re-check would through the store) does not count; only logs do.
   log('match-run-2026-11-22.json', at + 26 * 3600000);
   assert.match(runStatus({ dir: sdir, now: plus(28) }).problems[0], /last collected 28 hours ago/);
+  fs.writeFileSync(path.join(logs, 'daily-run-2026-11-21.json'), JSON.stringify({ at: plus(0), steps: [{ name: 'update', exit: 2, ok: true, note: 'deferred' }, { name: 'backup', exit: 1, ok: false, note: 'exited with 1' }] }));
+  const named = runStatus({ dir: sdir, now: plus(1) }).problems.join(' ');
+  assert.match(named, /the backup step did not finish: exited with 1/);
+  assert.doesNotMatch(named, /update step/);
   fs.writeFileSync(path.join(sdir, 'update-status.json'), '﻿' + JSON.stringify({ result: 'failed', failedStep: 'smoke', error: 'boom', current: 'v0.1.0' }));
   assert.match(runStatus({ dir: sdir, now: plus(1) }).problems.join(), /update failed at "smoke": boom/);
   fs.rmSync(sdir, { recursive: true, force: true });

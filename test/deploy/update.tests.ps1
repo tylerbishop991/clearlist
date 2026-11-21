@@ -120,6 +120,21 @@ try {
   $st = Get-Content (Join-Path $data 'update-status.json') -Raw | ConvertFrom-Json
   Check ($code -eq 2 -and $st.result -eq 'deferred' -and $st.deferredSince -and (CurrentTag) -eq 'v0.1.0') "deferred while a release is running (exit $code, $($st.result))"
 
+  Write-Host '6b. the daily page server does not block an update and is restarted on the new release'
+  $page = Start-Process -FilePath (Get-Command node).Source -ArgumentList @('-e', 'setTimeout(()=>{},120000)', (Join-Path $root 'current\scripts\daily-server.mjs')) -PassThru -WindowStyle Hidden
+  Start-Sleep -Milliseconds 500
+  $r = Update @('-Version', 'v0.1.1')
+  $old = Get-Process -Id $page.Id -ErrorAction SilentlyContinue
+  $new = @()
+  for ($i = 0; $i -lt 20 -and -not $new.Count; $i++) {
+    Start-Sleep -Milliseconds 500
+    $new = @(Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine -match 'daily-server\.mjs' -and $_.CommandLine -match [regex]::Escape($root) -and $_.ProcessId -ne $page.Id })
+  }
+  Check ($r.code -eq 0 -and $r.status.result -eq 'updated' -and $r.status.pageRestarted -and -not $old -and $new.Count -ge 1) "updated with the page running; page restarted (exit $($r.code), $($r.status.result), restarted $($r.status.pageRestarted))"
+  $new | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+  if ($old) { Stop-Process -Id $page.Id -Force -ErrorAction SilentlyContinue }
+  Update @('-Version', 'v0.1.0') | Out-Null
+
   Write-Host '7. remote unreachable'
   $r = Update @('-Version', 'v0.1.0') (Join-Path $sandbox 'no-such-remote.git')
   Check ($r.code -eq 0 -and $r.status.fetchOk -eq $false -and $r.status.result -eq 'up-to-date') "offline still works (exit $($r.code), fetchOk $($r.status.fetchOk), $($r.status.result))"

@@ -94,7 +94,7 @@ function Set-Junction([string]$path, [string]$target) {
 $status = [ordered]@{
   schema = 1; checkedAt = (Get-Date).ToUniversalTime().ToString('o'); result = 'failed'
   current = $null; previous = $null; target = $null; failedStep = $null; error = $null; deferredSince = $null
-  fetchOk = $null; smoke = $null; backupFile = $null; log = "logs/update-$stamp.log"; lastGood = $null
+  fetchOk = $null; smoke = $null; backupFile = $null; pageRestarted = $false; log = "logs/update-$stamp.log"; lastGood = $null
 }
 $step = 'start'
 $exitCode = 1
@@ -183,8 +183,10 @@ try {
   Write-Log "smoke ok: $json"
 
   $step = 'busy'
+  # The daily page server runs from the release too, but it is restarted after the switch, so
+  # it never blocks one.
   $busy = @(Get-CimInstance Win32_Process -Filter "Name='node.exe'" -ErrorAction SilentlyContinue |
-    Where-Object { $_.CommandLine -and $_.CommandLine -match $BusyPattern })
+    Where-Object { $_.CommandLine -and $_.CommandLine -match $BusyPattern -and $_.CommandLine -notmatch 'daily-server\.mjs' })
   if ($busy.Count) {
     $status.result = 'deferred'; $status.error = "a Clearlist release is in use (pid $($busy[0].ProcessId)); will switch next time"; $exitCode = 2
     if (-not $status.deferredSince) { $status.deferredSince = (Get-Date).ToUniversalTime().ToString('o') }
@@ -229,6 +231,24 @@ try {
   Write-Log "$($status.result) to $target"
 
   # The switch is done: from here on a problem is a warning, never a failed update.
+  $step = 'page'
+  try {
+    $pages = @(Get-CimInstance Win32_Process -Filter "Name='node.exe'" -ErrorAction SilentlyContinue |
+      Where-Object { $_.CommandLine -and $_.CommandLine -match 'daily-server\.mjs' -and $_.CommandLine -match [regex]::Escape($Root) })
+    if ($pages.Count) {
+      $pages | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+      foreach ($p in $pages) { Wait-Process -Id $p.ProcessId -Timeout 10 -ErrorAction SilentlyContinue }
+      $starter = Join-Path $current 'scripts\deploy\start-page.ps1'
+      if (Test-Path $starter) {
+        # Detached: the page server must not inherit (and hold open) this script's output pipe.
+        Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'RemoteSigned', '-File', "`"$starter`"", '-Root', "`"$Root`"", '-DataDir', "`"$DataDir`"", '-Node', "`"$Node`"") | Out-Null
+        $status.pageRestarted = $true
+        Write-Log 'restarted the daily page on the new release'
+      }
+    }
+  } catch {
+    Write-Log "warning: could not restart the daily page: $($_.Exception.Message)"
+  }
   $step = 'prune'
   try {
     $keep = @($target, $currentTag) | Where-Object { $_ }

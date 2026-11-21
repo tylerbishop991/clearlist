@@ -1,14 +1,15 @@
 @echo off
-REM Launched by the "ResumeCopilot-Daily" scheduled task each morning. Written by
-REM clearlist\scripts\cutover.ps1 from scripts\deploy\run-daily.bat.template; edit the template.
+REM Launched by the "ResumeCopilot-Daily" scheduled task each morning. Written ONCE by
+REM clearlist\scripts\cutover.ps1 from scripts\deploy\run-daily.bat.template. The Clearlist steps
+REM live in the release (scripts\deploy\daily-run.cmd), so they change with each release; this
+REM file only updates, hands over, and then runs Resume Copilot's own step.
 cd /d "%~dp0"
 set "CLEARLIST_DATA={{DATA_DIR}}"
 set "CLEARLIST_CURRENT={{RELEASES_DIR}}\current"
-REM 1. Install the newest release if it passes its smoke test. Its result never blocks the run.
+REM 1. Install the newest release if it passes its smoke test (0 ok, 1 failed, 2 deferred).
 powershell -NoProfile -ExecutionPolicy RemoteSigned -File "%CLEARLIST_CURRENT%\scripts\update.ps1" -Root "{{RELEASES_DIR}}" -DataDir "%CLEARLIST_DATA%" -Node "{{NODE}}" >> "data\shortlists\daily.log" 2>&1
-REM 2. Refresh the Clearlist job store (polite, robots-aware; capped at 40 minutes).
-"{{NODE}}" "%CLEARLIST_CURRENT%\server\sourcing\cli.js" --quiet --max-minutes 40 >> "data\shortlists\daily.log" 2>&1
-REM 3. Back up the store (rotated by count and size).
-"{{NODE}}" "%CLEARLIST_CURRENT%\scripts\backup.mjs" >> "data\shortlists\daily.log" 2>&1
-REM 4. Build today's shortlist.
+set "RC_UPDATE=%ERRORLEVEL%"
+REM 2. Clearlist: sourcing, backup, matching, run summary (from whichever release is current now).
+call "%CLEARLIST_CURRENT%\scripts\deploy\daily-run.cmd" "{{NODE}}" >> "data\shortlists\daily.log" 2>&1
+REM 3. Resume Copilot's shortlist.
 "{{NODE}}" server\daily.js >> "data\shortlists\daily.log" 2>&1
