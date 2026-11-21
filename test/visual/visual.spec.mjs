@@ -15,7 +15,8 @@ const SCENES = [
   { name: 'today', path: '/' },
   { name: 'today-reason', path: '/', act: async (page) => { await page.keyboard.press('n'); await expect(page.locator('#pop')).toBeVisible(); } },
   { name: 'today-keys', path: '/', act: async (page) => { await page.keyboard.press('?'); await expect(page.locator('#keys')).toBeVisible(); } },
-  { name: 'today-job', path: '/', phoneOnly: true, act: async (page) => { await page.locator('.row').nth(1).click(); await expect(page.locator('#today')).toHaveClass(/reading/); } },
+  // The phone job view is scrolled with a fixed action bar: capture what the phone shows, not a stitched full page.
+  { name: 'today-job', path: '/', phoneOnly: true, viewportOnly: true, act: async (page) => { await page.locator('.row').nth(1).click(); await expect(page.locator('#today')).toHaveClass(/reading/); } },
   { name: 'done', path: '/done' },
   { name: 'filtered', path: '/filtered', act: async (page) => { for (const d of await page.locator('details.group').all()) await d.evaluate((e) => { e.open = true; }); } },
   { name: 'settings', path: '/settings' },
@@ -51,6 +52,6 @@ for (const scene of SCENES) {
     await focusPage.close();
 
     expect.soft(problems, `${problems.length} visual problem(s) on ${scene.name} (${info.project.name}):\n  ${problems.join('\n  ')}`).toEqual([]);
-    if (PIXELS) await expect.soft(page).toHaveScreenshot(`${info.project.name}-${scene.name}.png`, { fullPage: true });
+    if (PIXELS) await expect.soft(page).toHaveScreenshot(`${info.project.name}-${scene.name}.png`, { fullPage: !scene.viewportOnly });
   });
 }
