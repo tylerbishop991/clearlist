@@ -40,7 +40,7 @@ export function runStatus({ dir, now = new Date().toISOString() }) {
   else if (!lastRunAt) problems.push('Jobs have never been collected (no sourcing run found).');
   else if (!lastMatchAt) problems.push('Jobs were collected but never matched (no matching run found).');
   else if (stale) {
-    const which = hours(lastRunAt) > STALE_HOURS ? 'collected' : 'matched';
+    const which = hours(lastRunAt) >= hours(lastMatchAt) ? 'collected' : 'matched';
     problems.push(`Jobs were last ${which} ${Math.round(hoursSince)} hours ago. Check that the daily task ran.`);
   }
   if (update?.result === 'failed') problems.push(`The last update failed at "${update.failedStep}": ${update.error}. Still on ${update.current || 'the previous version'}.`);

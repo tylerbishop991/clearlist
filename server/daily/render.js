@@ -122,14 +122,14 @@ function card(r, i, now) {
 const ACTION_LABEL = { applied: 'Applied', not_for_me: 'Not for me', saved: 'Saved' };
 
 export function renderToday({ status, shown, done, counts, now, nonce }) {
-  const body = `<h1>Today</h1><p class="lead">${shown.length ? `${shown.length} job${shown.length === 1 ? '' : 's'} worth a look` : 'Nothing new to review'}${counts ? `, out of ${counts.total} checked. ${counts.hidden} were filtered out with a reason.` : '.'}</p>
+  const body = `<h1>Today</h1><p class="lead">${shown.length ? `${shown.length} job${shown.length === 1 ? '' : 's'} worth a look` : 'Nothing new to review'}${counts ? `, out of ${counts.total} checked. ${counts.hidden} were filtered out with a reason${counts.decidedEarlier ? `, and ${counts.decidedEarlier} you decided on before today are not listed` : ''}.` : '.'}</p>
 ${shown.length ? shown.map((r, i) => card(r, i, now)).join('') : '<p class="empty">You are all caught up. Filtered-out jobs are one click away if you want to double-check.</p>'}
-${done.length ? `<h2>Done</h2><ul class="done">${done.map((r) => `<li><span class="tag">${esc(ACTION_LABEL[r.action.action] || r.action.action)}${r.action.reason ? ` · ${esc(r.action.reason)}` : ''}</span><a href="${esc(safeUrl(r.url))}" target="_blank" rel="noopener noreferrer">${esc(r.title)}</a> <span class="sub">${esc(r.company)}</span> <button data-undo="${esc(r.dedupe_key)}">Undo</button></li>`).join('')}</ul>` : ''}
+${done.length ? `<h2>Done</h2><ul class="done">${[...done].sort((a, b) => b.action.id - a.action.id).map((r) => `<li><span class="tag">${esc(ACTION_LABEL[r.action.action] || r.action.action)}${r.action.reason ? ` · ${esc(r.action.reason)}` : ''}</span><a href="${esc(safeUrl(r.url))}" target="_blank" rel="noopener noreferrer">${esc(r.title)}</a> <span class="sub">${esc(r.company)}</span> <button data-undo="${esc(r.dedupe_key)}">Undo</button></li>`).join('')}</ul>` : ''}
 <dialog id="nfm"><form method="dialog"><p><strong>Why not?</strong> This helps tune what you see.</p>
 ${NOT_FOR_ME_REASONS.map(([v, l], i) => `<label><input type="radio" name="reason" value="${v}"${i === 0 ? ' checked' : ''}> ${l}</label>`).join('')}
 <label>Note (optional)<textarea name="note" maxlength="500"></textarea></label>
-<div class="acts"><button value="cancel">Cancel</button><button class="primary" value="ok">Save</button></div></form></dialog>
-<p class="sub"><kbd>j</kbd>/<kbd>k</kbd> move · <kbd>o</kbd> open · <kbd>a</kbd> applied · <kbd>s</kbd> save · <kbd>n</kbd> not for me</p>`;
+<div class="acts"><button class="primary" value="ok">Save</button><button value="cancel">Cancel</button></div></form></dialog>
+<p class="sub"><kbd>j</kbd>/<kbd>k</kbd> move · <kbd>o</kbd> open · <kbd>a</kbd> applied · <kbd>s</kbd> save · <kbd>n</kbd> not for me · <kbd>u</kbd> undo the latest decision</p>`;
   return layout({ title: 'Today', active: '/', status, body, nonce, script: TODAY_JS });
 }
 
@@ -199,6 +199,7 @@ document.addEventListener('keydown', (e) => {
   else if (c && e.key === 'a') act(c, 'applied');
   else if (c && e.key === 's') act(c, c.querySelector('button[data-act="cleared"]') ? 'cleared' : 'saved');
   else if (c && e.key === 'n') act(c, 'not_for_me');
+  else if (e.key === 'u') { const u = document.querySelector('button[data-undo]'); if (u) u.click(); }
 });
 let place = null;
 try { place = JSON.parse(sessionStorage.getItem('clearlist.place')); sessionStorage.removeItem('clearlist.place'); } catch {}

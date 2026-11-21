@@ -180,6 +180,21 @@ test('review cases: bad bodies, hidden jobs, Unsave, Done is today only, warning
   fs.writeFileSync(file, saved);
 });
 
+test('status API, unknown paths and methods, and the earlier-decisions count', async () => {
+  const s = await call('GET', '/api/status');
+  assert.equal(s.status, 200);
+  assert.ok(Array.isArray(s.json().problems));
+  assert.equal((await call('GET', '/nope')).status, 404);
+  assert.equal((await call('DELETE', '/')).status, 405);
+  assert.equal((await post('/api/nope', {})).status, 404);
+  const key = store.matchResults().find((r) => r.status === 'shown').dedupe_key;
+  store.recordAction({ dedupeKey: key, action: 'applied', at: '2020-01-01T12:00:00Z' });
+  const page = (await call('GET', '/')).text;
+  assert.match(page, /1 you decided on before today are not listed/);
+  assert.match(page, /<kbd>u<\/kbd> undo/);
+  store.recordAction({ dedupeKey: key, action: 'cleared' });
+});
+
 test('an empty store re-check says so instead of reporting zero jobs', async () => {
   const empty = openStore(':memory:');
   const emptyApp = createApp({ store: empty, dir, port, now: () => NOW });

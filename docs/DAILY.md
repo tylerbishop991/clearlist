@@ -29,6 +29,7 @@ A banner appears when:
 | `a` | applied |
 | `s` | save |
 | `n` | not for me |
+| `u` | undo the latest decision in Done |
 
 ## Setup
 

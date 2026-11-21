@@ -70,6 +70,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     const today = localDate(now());
     const shown = [];
     const done = [];
+    let decidedEarlier = 0;
     for (const r of results) {
       if (r.status !== 'shown') continue;
       const action = actions.get(r.dedupe_key) || null;
@@ -77,6 +78,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
       if (action && action.action !== 'saved') {
         // Done lists today's decisions; older ones stay out of the way (and out of the list).
         if (localDate(action.at) === today) done.push(row);
+        else decidedEarlier += 1;
       } else {
         // One odd posting must not take the whole page down.
         let summary;
@@ -87,7 +89,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     // Saved jobs stay in the list, after the ones not yet looked at.
     shown.sort((a, b) => (a.action ? 1 : 0) - (b.action ? 1 : 0) || b.score - a.score);
     const hidden = results.length - results.filter((r) => r.status === 'shown').length;
-    return { shown, done, counts: results.length ? { total: results.length, hidden } : null };
+    return { shown, done, counts: results.length ? { total: results.length, hidden, decidedEarlier } : null };
   }
 
   function filteredModel() {
@@ -136,7 +138,12 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     } catch (err) {
       return json(res, 200, { ok: true, shown: null, warning: `Saved, but jobs were not re-checked: ${err.message}` });
     }
-    const r = rematch({ store, settings, profile, now: now() });
+    let r;
+    try {
+      r = rematch({ store, settings, profile, now: now() });
+    } catch (err) {
+      return json(res, 200, { ok: true, shown: null, warning: `Saved, but re-checking failed: ${err.message}` });
+    }
     if (!r.saved) return json(res, 200, { ok: true, shown: null, warning: 'Saved, but there were no open jobs to re-check yet.' });
     return json(res, 200, { ok: true, shown: r.shown });
   }
@@ -158,8 +165,8 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
       if (url.pathname === '/') return send(res, 200, 'text/html; charset=utf-8', renderToday({ status, now: now(), nonce, ...todayModel() }), nonce);
       if (url.pathname === '/filtered') return send(res, 200, 'text/html; charset=utf-8', renderFiltered({ status, nonce, ...filteredModel() }), nonce);
       if (url.pathname === '/settings') {
-        // A broken settings.json must not take down the page that helps fix it: show the problem
-        // and the defaults; saving from here writes a valid file.
+        // A broken settings.json must not take down the page: show the problem and the defaults.
+        // Saving is refused until the file is fixed or deleted (it may hold settings we cannot see).
         let settings;
         let profileProblem = null;
         try {
@@ -167,7 +174,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
           try { loadProfile(settings); } catch (err) { profileProblem = err.message; }
         } catch (err) {
           settings = settingsFrom({}, {});
-          profileProblem = `settings.json could not be read, so defaults are shown: ${err.message}`;
+          profileProblem = `settings.json could not be read, so defaults are shown and saving is refused until it is fixed or deleted: ${err.message}`;
         }
         return send(res, 200, 'text/html; charset=utf-8', renderSettings({ status, nonce, rules: settings.rejectRules, showAt: settings.matching.showAt, levels: LEVELS, profileProblem }), nonce);
       }
