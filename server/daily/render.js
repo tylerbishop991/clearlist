@@ -255,7 +255,8 @@ ul.asks { font-size:14.5px; } ul.asks li { margin:5px 0; } ul.asks li::marker { 
 .caught h2 { font-size:20px; }
 .page-h h1 { font-size:34px; letter-spacing:-.025em; }
 .done-row, details.group, .card { border-radius:14px; box-shadow:var(--shadow-sm); }
-.toast { border-radius:12px; padding:12px 16px; }
+.toast { border-radius:12px; padding:8px 8px 8px 16px; }
+.toast button { min-height:32px; padding:4px 10px; border-radius:8px; }
 @media (max-width:959px) {
   .today { grid-template-columns:1fr; }
   .today:not(.reading) .detail { display:none; }
@@ -265,6 +266,7 @@ ul.asks { font-size:14.5px; } ul.asks li { margin:5px 0; } ul.asks li::marker { 
   .b.back { display:inline-flex; margin:12px 16px 0; min-height:44px; }
   nav a { min-height:44px; }
   .b { min-height:44px; } .stepper button { width:44px; height:44px; }
+  .toast button { min-height:44px; }
   .today.reading .actions { position:fixed; left:0; right:0; bottom:0; top:auto; z-index:4; border-top:1px solid var(--line); border-bottom:0; padding:10px 16px; flex-wrap:nowrap; }
   .actions .b { min-height:44px; flex:1 1 auto; justify-content:center; padding:8px 10px; white-space:nowrap; gap:6px; }
   .actions kbd, .actions .wide { display:none; }

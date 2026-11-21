@@ -80,7 +80,7 @@ export function audit({ phone }) {
     if (el.closest('script, style, [disabled], option, input')) continue;
     seen.add(el);
     const cs = getComputedStyle(el);
-    const fg = parse(cs.color);
+    const fg = parse(el.closest('svg') ? cs.fill : cs.color);
     if (!fg) { problems.push(`contrast: cannot read colour "${cs.color}" on ${name(el)}`); continue; }
     const size = parseFloat(cs.fontSize), bold = Number(cs.fontWeight) >= 700;
     const need = size >= 24 || (bold && size >= 18.66) ? 3 : 4.5;
@@ -111,8 +111,19 @@ export function audit({ phone }) {
     return !!hit && (hit === el || el.contains(hit) || hit.contains(el));
   };
   const modal = document.querySelector('dialog[open]');
-  const interactive = [...document.querySelectorAll('a[href], button, summary, input:not([type=hidden]), select, textarea, [role=option], [tabindex]:not([tabindex="-1"])')]
-    .filter((el) => visible(el) && (!modal || modal.contains(el)) && onTop(el));
+  const overlayOpen = modal || [...document.querySelectorAll('[role=dialog]')].some(visible);
+  const pinned = (el) => { for (let e = el; e; e = e.parentElement) { const p = getComputedStyle(e).position; if (p === 'fixed' || p === 'sticky') return true; } return false; };
+  const all = [...document.querySelectorAll('a[href], button, summary, input:not([type=hidden]), select, textarea, [role=option], [tabindex]:not([tabindex="-1"])')].filter(visible);
+  // A control covered by something other than an open overlay or a pinned bar is a layout bug.
+  if (!overlayOpen) {
+    for (const el of all) {
+      if (onTop(el)) continue;
+      const r = el.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      if (hit && !pinned(hit)) problems.push(`covered control: ${name(el)} is under ${name(hit)}`);
+    }
+  }
+  const interactive = all.filter((el) => (!modal || modal.contains(el)) && onTop(el));
   for (const el of interactive) {
     if (el.closest('p, li, .orig') && el.tagName === 'A') continue; // inline links in text are exempt
     const r = el.getBoundingClientRect();
@@ -122,6 +133,7 @@ export function audit({ phone }) {
   }
 
   // 5. Interactive elements must not overlap each other (nested ones excepted).
+  const pinnedFixed = (el) => { for (let e = el; e; e = e.parentElement) if (getComputedStyle(e).position === 'fixed') return true; return false; };
   const rects = interactive.map((el) => [el, el.getBoundingClientRect()]);
   for (let i = 0; i < rects.length; i += 1) {
     for (let j = i + 1; j < rects.length; j += 1) {
@@ -129,13 +141,16 @@ export function audit({ phone }) {
       if (a.contains(b) || b.contains(a)) continue;
       // A popover or dialog floats over the page by design.
       if (!!a.closest('[role=dialog], dialog') !== !!b.closest('[role=dialog], dialog')) continue;
+      // So does a fixed layer (the toast, the phone action bar).
+      if (pinnedFixed(a) !== pinnedFixed(b)) continue;
       const w = Math.min(ra.right, rb.right) - Math.max(ra.left, rb.left);
       const h = Math.min(ra.bottom, rb.bottom) - Math.max(ra.top, rb.top);
       if (w > 2 && h > 2) problems.push(`overlap ${Math.round(w)}×${Math.round(h)}px: ${name(a)} and ${name(b)}`);
     }
   }
 
-  // 6. Images and icons need text alternatives; buttons and links need a name.
+  // 6. Images need text alternatives; buttons and links need a name.
+  for (const img of document.querySelectorAll('img')) if (visible(img) && !img.hasAttribute('alt')) problems.push(`image without alt: ${name(img)}`);
   for (const el of interactive) {
     const label = (el.getAttribute('aria-label') || el.innerText || el.getAttribute('title') || el.value || '').trim();
     const labelled = el.getAttribute('aria-labelledby') || (el.id && document.querySelector(`label[for="${el.id}"]`)) || el.closest('label');
@@ -149,6 +164,8 @@ export function focusRing() {
   const el = document.activeElement;
   if (!el || el === document.body) return null;
   const cs = getComputedStyle(el);
-  const ring = cs.outlineStyle !== 'none' && parseFloat(cs.outlineWidth) >= 2;
+  const color = String(cs.outlineColor);
+  const clear = color === 'transparent' || /rgba\([^)]*,\s*0\)$/.test(color) || /\/\s*0\)$/.test(color);
+  const ring = cs.outlineStyle !== 'none' && parseFloat(cs.outlineWidth) >= 2 && !clear;
   return ring ? null : `no visible focus ring on ${el.tagName.toLowerCase()}${el.className ? `.${String(el.className).split(/\s+/).join('.')}` : ''} "${(el.innerText || '').trim().slice(0, 30)}"`;
 }

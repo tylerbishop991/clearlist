@@ -75,23 +75,28 @@ jobs:
           powershell -NoProfile -File test/deploy/cutover.tests.ps1
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
-  # Visual gate, on a pinned runner image so the approved screenshots (made by the "Visual
-  # baselines" workflow on the same image) stay comparable. Every page x light/dark x
+  # Visual gate, in a pinned browser container so the approved screenshots (made by the "Visual
+  # baselines" workflow in the same container) stay comparable. Every page x light/dark x
   # desktop/phone: strict checks (contrast, overflow, clipping, touch targets, overlaps, focus
   # rings, console/CSP errors) plus a pixel comparison. Any miss fails the PR; diffs are uploaded.
   visual:
     name: visual gate
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # The browser and its fonts come from Playwright's own image, pinned to the same version as
+    # package.json, so approved screenshots cannot drift when the runner image updates.
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.1-noble
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
       - run: npm ci --no-audit --no-fund
-      - run: npx playwright install --with-deps chromium
       - name: Visual gate
         run: npm run test:visual
+      - name: The gate still catches planted defects
+        run: npm run test:visual:mutants
       - name: Upload visual report and diffs
         if: failure()
         uses: actions/upload-artifact@v4

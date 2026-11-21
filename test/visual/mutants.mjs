@@ -11,15 +11,20 @@ const MUTANTS = [
   ['faint muted text', (s) => s.replace('--muted:#5b5a55;', '--muted:#a9a8a3;'), /contrast/],
   ['too-wide element', (s) => s.replace('.hints { margin-top:8px; }', '.hints { margin-top:8px; width:2000px; }'), /horizontal scroll/],
   ['focus ring removed', (s) => s.replace(':focus-visible { outline:2px solid var(--accent); outline-offset:2px; }', ':focus-visible { outline:none; }'), /focus: no visible focus ring/],
-  ['tiny phone buttons', (s) => s.replace('  .b { min-height:44px; }', '  .b { min-height:20px; padding:2px 6px; }'), /touch target/],
+  ['tiny phone buttons', (s) => s.replace('  .b { min-height:44px; }', '  .b { min-height:20px; padding:2px 6px; }'), /touch target/, 'phone-light'],
+  // Pixel-only: passes every strict check, so only the screenshot comparison can catch it (Linux).
+  ['subtle colour shift', (s) => s.replace('--surface:#ffffff;', '--surface:#f1f1f1;'), /pixels \(ratio/, 'desktop-light', true],
+  ['rounder corners', (s) => s.replace('border-radius:14px; box-shadow:var(--shadow-sm); transition:', 'border-radius:6px; box-shadow:var(--shadow-sm); transition:'), /pixels \(ratio/, 'desktop-light', true],
 ];
+const pixels = process.platform === 'linux' || process.env.VISUAL_PIXELS === '1';
 let ok = true;
 try {
-  for (const [name, mutate, expect] of MUTANTS) {
+  for (const [name, mutate, expect, project = 'desktop-light', pixelOnly = false] of MUTANTS) {
+    if (pixelOnly && !pixels) { console.log(`skipped ${name} (screenshots are compared on Linux only)`); continue; }
     const m = mutate(original);
     if (m === original) { console.log(`MUTANT NOT APPLIED: ${name}`); ok = false; continue; }
     fs.writeFileSync(file, m);
-    const r = spawnSync('npx', ['playwright', 'test', '-c', 'test/visual/playwright.config.mjs', '--reporter=line'], { cwd: root, encoding: 'utf8', shell: true });
+    const r = spawnSync('npx', ['playwright', 'test', '-c', 'test/visual/playwright.config.mjs', '--reporter=line', `--project=${project}`], { cwd: root, encoding: 'utf8', shell: true });
     const out = r.stdout + r.stderr;
     const caught = r.status !== 0 && expect.test(out);
     console.log(`${caught ? 'caught ' : 'MISSED '} ${name} (exit ${r.status})`);
