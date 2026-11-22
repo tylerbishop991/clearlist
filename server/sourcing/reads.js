@@ -93,3 +93,23 @@ export function appliedJobs(db) {
     WHERE a.action = 'applied' AND a.id = (SELECT MAX(id) FROM user_actions b WHERE b.dedupe_key = a.dedupe_key)
     ORDER BY a.at DESC`).all();
 }
+
+/**
+ * Every open job in the latest run, one per dedupe key, for the Jobs rack: score, place, why it
+ * is hidden, and your latest decision. No descriptions, no paging (about 1,000 small rows).
+ */
+export function jobField(db, runDate = null) {
+  const run = runDate || db.prepare('SELECT MAX(run_date) AS d FROM match_results').get().d;
+  if (!run) return { runDate: null, jobs: [] };
+  const rows = db.prepare(`SELECT m.dedupe_key, j.title, j.company, j.loc_class, m.score, m.status, m.reason_group, m.reasons, a.action
+    FROM match_results m
+    JOIN sourced_jobs j ON j.id = (SELECT c.id FROM sourced_jobs c WHERE c.dedupe_key = m.dedupe_key ORDER BY (c.closed_at IS NULL) DESC, c.id LIMIT 1)
+    LEFT JOIN user_actions a ON a.id = (SELECT MAX(id) FROM user_actions b WHERE b.dedupe_key = m.dedupe_key)
+    WHERE m.run_date = ? AND j.closed_at IS NULL
+    ORDER BY m.score DESC, m.dedupe_key`).all(run);
+  return {
+    runDate: run,
+    jobs: rows.map((r) => ({ key: r.dedupe_key, title: r.title, company: r.company, place: r.loc_class || 'unknown', score: Math.max(0, Math.min(100, Number(r.score) || 0)),
+      status: r.status, group: r.reason_group, reasons: parse(r.reasons, []), action: r.action === 'cleared' ? null : r.action })),
+  };
+}

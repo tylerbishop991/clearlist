@@ -214,3 +214,51 @@ test('motion: press, decisions, failure recovery, counts, other pages', async ({
   await still.close();
   expect(problems, problems.join('\n')).toEqual([]);
 });
+
+test('motion: the Jobs rack line drags, recounts, previews in the tray and peeks on hover', async ({ browser }, info) => {
+  test.skip(!['desktop-light', 'phone-dark'].includes(info.project.name), 'one desktop and one phone');
+  const phone = info.project.name.startsWith('phone');
+  const ctx = await browser.newContext({ baseURL: info.project.use.baseURL, viewport: phone ? { width: 390, height: 844 } : { width: 1440, height: 900 }, hasTouch: phone, reducedMotion: 'no-preference', timezoneId: 'America/Chicago', locale: 'en-US' });
+  const page = await ctx.newPage();
+  const problems = [];
+  page.on('pageerror', (e) => problems.push(`script error: ${e.message}`));
+  await page.goto('/jobs');
+  const svg = page.locator(phone ? 'svg.rack-svg.phone' : 'svg.rack-svg.desk');
+  await expect(svg).toBeVisible();
+  const count = () => page.locator('#rack-count').textContent();
+  const tray = () => page.locator('#tray-h').textContent();
+  const before = await count();
+  // Drag the line itself toward a lower score: the count rises while dragging, and the tray lists what it adds.
+  const rule = await svg.locator('g.line .rule').boundingBox();
+  const start = { x: rule.x + rule.width / 2, y: rule.y + rule.height / 2 };
+  const end = phone ? { x: start.x - 60, y: start.y } : { x: start.x, y: start.y + 60 };
+  await page.mouse.move(start.x, start.y); await page.mouse.down();
+  await page.mouse.move((start.x + end.x) / 2, (start.y + end.y) / 2, { steps: 4 });
+  const mid = await count();
+  await page.mouse.move(end.x, end.y, { steps: 4 }); await page.mouse.up();
+  const after = await count();
+  const n = (s) => Number(/(\d+) ON TODAY/.exec(s)?.[1]);
+  if (!(n(mid) >= n(before)) || !(n(after) > n(before))) problems.push(`line drag did not recount upward: ${before} -> ${mid} -> ${after}`);
+  const lineOf = (s) => Number(/LINE (\d+)/.exec(s)?.[1]);
+  if (!(lineOf(mid) < lineOf(before) && lineOf(after) < lineOf(mid))) problems.push(`the line did not follow the pointer while dragging: ${before} -> ${mid} -> ${after}`);
+  if (!/adds \d+ job/.test(await tray())) problems.push(`tray did not preview the change: ${await tray()}`);
+  if (await page.locator('#rack-use').isHidden()) problems.push('"Use this line" did not appear after moving the line');
+  const val = Number(await page.locator('#rack-line').inputValue());
+  if (val !== Number(/LINE (\d+)/.exec(after)?.[1])) problems.push('the slider and the line disagree');
+  // Slips below the new line dim; at the saved line they would not.
+  const dim = await svg.locator('rect.s.below').count();
+  // Keyboard: the range input moves the same line.
+  await page.locator('#rack-line').focus();
+  await page.keyboard.press('End');
+  if (n(await count()) !== 0 && !/LINE 100/.test(await count())) problems.push('keyboard did not move the line');
+  if ((await svg.locator('rect.s.below').count()) <= dim) problems.push('raising the line did not dim more slips');
+  if (!phone) {
+    const slip = await svg.locator('rect.s').first().boundingBox();
+    await page.mouse.move(slip.x + slip.width / 2, slip.y + slip.height / 2);
+    await expect(page.locator('#rack-peek')).toBeVisible();
+    await page.mouse.click(slip.x + slip.width / 2, slip.y + slip.height / 2);
+    if (!(await page.locator('#tray-l li.picked').count())) problems.push('clicking a slip did not put it first in the tray');
+  }
+  await ctx.close();
+  expect(problems, problems.join('\n')).toEqual([]);
+});

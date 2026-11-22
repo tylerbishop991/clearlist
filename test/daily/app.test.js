@@ -384,3 +384,22 @@ test('product pages: review cases (copies, bad links, odd profiles, foreign data
   store.db.prepare('UPDATE sourced_jobs SET description = ? WHERE id = ?').run(`${DESC}\nPay: $90,000 - $110,000 per year`, open.id);
   assert.notEqual((await call('GET', '/insights')).text, before);
 });
+
+test('Jobs rack: every open job once as a slip, safe data, and a search shows the list alone', async () => {
+  const r = await call('GET', '/jobs');
+  assert.equal(r.status, 200);
+  assert.match(r.text, /<section class="rack"/);
+  const data = JSON.parse(/<script type="application\/json" id="rack-data">([\s\S]*?)<\/script>/.exec(r.text)[1]);
+  const keys = data.rows.map((row) => row[0]);
+  assert.equal(new Set(keys).size, keys.length, 'one row per job');
+  const open = store.db.prepare("SELECT COUNT(DISTINCT m.dedupe_key) AS n FROM match_results m JOIN sourced_jobs j ON j.dedupe_key = m.dedupe_key AND j.closed_at IS NULL WHERE m.run_date = (SELECT MAX(run_date) FROM match_results)").get().n;
+  assert.equal(keys.length, open);
+  // Store text is escaped in the SVG and cannot end the data script.
+  assert.doesNotMatch(r.text, /<script>alert/);
+  assert.ok(data.rows.some((row) => row[1].includes('<script>')), 'the title survives as data');
+  assert.doesNotMatch(/id="rack-data">([\s\S]*?)<\/script>/.exec(r.text)[1], /</);
+  assert.equal((r.text.match(/<rect class="s /g) || []).length >= keys.length, true, 'every job is drawn (desktop and phone)');
+  assert.match(r.text, /id="rack-line" type="range" min="0" max="100" step="1" value="\d+"/);
+  assert.doesNotMatch((await call('GET', '/jobs?q=support')).text, /class="rack"/);
+  assert.doesNotMatch((await call('GET', '/jobs?offset=50')).text, /class="rack"/);
+});

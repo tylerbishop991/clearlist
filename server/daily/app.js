@@ -11,9 +11,9 @@ import { runMatching, groupLabel, localDate } from '../matching/run.js';
 import { summarize } from '../matching/summary.js';
 import { ACTIONS } from '../sourcing/store.js';
 import { runStatus } from './status.js';
-import { renderToday, renderDone, renderFiltered, renderSettings, NOT_FOR_ME_REASONS } from './render.js';
+import { renderToday, renderDone, renderFiltered, renderSettings, NOT_FOR_ME_REASONS, reasonText } from './render.js';
 import { renderJob, renderJobs, renderCompanies, renderCompany, renderProfile, renderInsights, renderApplications, renderResumes, renderWelcome } from './pages.js';
-import { jobByKey, searchJobs, companies, companyBySlug, insightsInputs, appliedJobs } from '../sourcing/reads.js';
+import { jobField, jobByKey, searchJobs, companies, companyBySlug, insightsInputs, appliedJobs } from '../sourcing/reads.js';
 import { SKILL_NAMES } from '../matching/summary.js';
 import { DatabaseSync } from 'node:sqlite';
 import { annualPay } from './pay.js';
@@ -298,7 +298,21 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         if (!m) return send(res, 404, 'text/plain', 'job not found');
         return html(renderJob({ ...page, model: { ...m, summary: safeSummary(m.job) } }));
       }
-      if (url.pathname === '/jobs') { const query = jobsQuery(url.searchParams); return html(renderJobs({ ...page, query, model: searchJobs(store.db, query) })); }
+      if (url.pathname === '/jobs') {
+        const query = jobsQuery(url.searchParams);
+        // The rack shows the whole open market; a search or filter shows the list on its own.
+        const plain = !query.q && !query.loc && !query.shown && !query.min && query.status === 'open' && !query.offset;
+        let field = null;
+        if (plain) {
+          let showAt = 60;
+          try { showAt = loadSettings({ dir }).matching.showAt; } catch { /* default line */ }
+          const { profile } = currentProfile();
+          const raw = jobField(store.db);
+          field = { showAt, eligible: Array.isArray(profile?.eligibleLocations) ? profile.eligibleLocations : null,
+            jobs: raw.jobs.map((j) => ({ ...j, reason: j.status === 'shown' ? '' : reasonText(j.reasons[0]) })) };
+        }
+        return html(renderJobs({ ...page, query, field, model: searchJobs(store.db, query) }));
+      }
       if (url.pathname === '/companies') return html(renderCompanies({ ...page, model: companies(store.db) }));
       if (url.pathname.startsWith('/company/')) {
         const slug = decodePath(url.pathname.slice(9));
