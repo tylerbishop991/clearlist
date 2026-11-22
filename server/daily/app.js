@@ -304,7 +304,21 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         const model = boardModel(jobBoard(store.db).rows, query, t);
         // Pay for the rows on screen only (summaries read the whole posting).
         const texts = jobTexts(store.db, model.list.map((r) => r.job_id));
-        for (const r of model.list) { const j = texts.get(r.job_id); r.summary = j ? safeSummary(j) : null; }
+        for (const r of model.list) {
+          const j = texts.get(r.job_id);
+          r.summary = j ? safeSummary(j) : null;
+          // Plain facts read from the posting itself, so nothing on the page is guessed.
+          const degreeLines = String(j?.description || '').split('\n').filter((l) => /degree/i.test(l)).join(' ');
+          r.equiv = /equivalent/i.test(degreeLines);
+          r.deadline = /(apply by|closing date|application deadline|deadline to apply)/i.test(String(j?.description || ''));
+        }
+        // What the detail pane needs about you and the market.
+        const { profile } = currentProfile();
+        let market = null;
+        try { const pay = marketModel().pay; if (pay.length) market = { n: pay.length, median: pay[Math.floor(pay.length / 2)].mid }; } catch { /* reference only */ }
+        const shownRows = model.all.filter((r) => r.status === 'shown').sort((x, y) => y.score - x.score);
+        const openByCo = new Map(store.db.prepare('SELECT company, COUNT(DISTINCT dedupe_key) AS n FROM sourced_jobs WHERE closed_at IS NULL GROUP BY company').all().map((x) => [x.company, x.n]));
+        model.ctx = { mine: profileNames(profile), years: Number.isFinite(Number(profile?.totalYears)) ? Number(profile.totalYears) : null, rank: new Map(shownRows.map((x, k) => [x.dedupe_key, k + 1])), shownN: shownRows.length, market, openByCo };
         return html(renderJobsBoard({ ...page, query, model }));
       }
       if (url.pathname === '/companies') return html(renderCompanies({ ...page, model: companies(store.db) }));
