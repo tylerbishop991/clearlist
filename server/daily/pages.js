@@ -2,6 +2,7 @@
 // Companies, Company, Profile, Insights, Applications, Résumés and Welcome. Server-rendered from
 // models built in app.js; every store value goes through esc() or safeUrl(). Wave 1 is read-only:
 // the pipeline, profile editing and résumé tailoring arrive as separate reviewed steps.
+import { rackHtml, RACK_JS } from './rack.js';
 import { esc, safeUrl, when, evidence, reasonText, pageLayout as layout, band, places, plural, daysAgo, shorten, scoreOf, ruler, LOC_SHORT, SVG } from './render.js';
 
 const LOC_NAME = { dfw: 'DFW', remote_us: 'Remote (US)', texas: 'Texas', us_other: 'Elsewhere in the US', remote_other: 'Remote (non-US)', non_us: 'Outside the US', unknown: 'Unclear' };
@@ -63,11 +64,12 @@ ${copies.length > 1 ? `<p class="note">${plural(copies.length, 'copy')} of this 
 }
 
 // ---------- Jobs (search) ----------
-export function renderJobs({ status, nav, now, nonce, model, query }) {
+export function renderJobs({ status, nav, now, nonce, model, query, field = null }) {
   const { total, rows } = model;
   const opt = (v, cur, label) => `<option value="${esc(v)}"${String(cur) === String(v) ? ' selected' : ''}>${esc(label)}</option>`;
   const page = Math.floor((Number(query.offset) || 0) / 50);
-  const body = `<div class="page-h"><h1>Jobs</h1><p>Every posting Clearlist has collected, with today's score and your decision. <span class="num">${total}</span> match these filters.</p></div>
+  const body = `${field && field.jobs.length ? rackHtml(field) : `<div class="page-h"><h1>Jobs</h1><p>Every posting Clearlist has collected, with today's score and your decision. <span class="num">${total}</span> match these filters.</p></div>`}
+${field && field.jobs.length ? `<h2 class="listh" id="list">Every job, as a list <span class="num">${total}</span></h2>` : ''}
 <form class="filters" method="get" action="/jobs" role="search">
 <label class="field grow"><span class="label">Search</span><input type="search" name="q" value="${esc(query.q || '')}" placeholder="Title, company or anything in the posting"></label>
 <label class="field"><span class="label">Where</span><select name="loc">${opt('', query.loc, 'Anywhere')}${Object.entries(LOC_NAME).map(([k, v]) => opt(k, query.loc, v)).join('')}</select></label>
@@ -79,7 +81,7 @@ ${rows.length ? `<div class="regwrap"><table class="register"><thead><tr><th sco
 ${rows.map((r) => `<tr><td>${scoreCell(r.score)}</td><td><a href="/job/${esc(encodeURIComponent(r.dedupe_key))}">${esc(r.title)}</a>${r.match_status === 'hidden' ? `<div class="sub">${esc(reasonText(r.reasons[0]))}</div>` : ''}</td><td>${r.employer_slug ? `<a class="quiet" href="/company/${esc(encodeURIComponent(r.employer_slug))}">${esc(r.company)}</a>` : esc(r.company)}</td><td>${esc(LOC_SHORT[r.loc_class] || LOC_NAME[r.loc_class] || '')}</td><td class="num">${esc(when(r.first_seen_at, now))}</td><td>${stateTag(r.action)}</td></tr>`).join('')}
 </tbody></table></div>
 <nav class="pager" aria-label="Pages">${page > 0 ? `<a class="b sm" href="/jobs?${qs({ ...query, offset: (page - 1) * 50 })}">← Newer</a>` : ''}<span class="note">Page ${page + 1} of ${Math.max(1, Math.ceil(total / 50))}</span>${(page + 1) * 50 < total ? `<a class="b sm" href="/jobs?${qs({ ...query, offset: (page + 1) * 50 })}">More →</a>` : ''}</nav>` : '<p class="empty">No jobs match. Try fewer filters.</p>'}`;
-  return layout({ title: 'Jobs', active: '/jobs', status, nav, now, body, nonce });
+  return layout({ title: 'Jobs', active: '/jobs', status, nav, now, body, nonce, script: field && field.jobs.length ? RACK_JS : '' });
 }
 
 // ---------- Companies ----------
