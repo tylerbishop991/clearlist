@@ -307,9 +307,10 @@ ol.gaps li { display:flex; align-items:center; gap:10px; padding:8px 0; border-t
 .rack-sub { margin:8px 0 0; color:var(--desk-muted); font-size:15px; max-width:62ch; }
 .rack-sub .num { color:var(--desk-amber); font-weight:600; }
 .linectl { display:flex; align-items:center; gap:12px; }
-.linectl .label { color:var(--desk-muted); }
+.linectl .label { color:var(--desk-muted); white-space:nowrap; }
 .linectl input { width:200px; accent-color:var(--verm); min-height:44px; cursor:pointer; }
 .linectl output { font:600 28px/1 var(--serif); color:var(--desk-verm); min-width:2.2ch; text-align:right; }
+.linen { font:500 12px var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--desk-ink); white-space:nowrap; }
 .rack-stage { position:relative; }
 .heads { display:grid; grid-template-columns:48fr 238fr 238fr 119fr 119fr 119fr 119fr 119fr; margin-bottom:6px; }
 .heads::before { content:""; }
@@ -324,26 +325,31 @@ ol.gaps li { display:flex; align-items:center; gap:10px; padding:8px 0; border-t
 .rack-svg .lane.yours { fill:color-mix(in oklab, var(--desk-green) 12%, var(--desk-2)); }
 .rack-svg .tk { fill:var(--desk-line); } .rack-svg .tk.maj { fill:var(--desk-muted); }
 .rack-svg .ax { font:500 11px var(--mono); fill:var(--desk-muted); }
-.rack-svg .ln { font:500 10px var(--mono); letter-spacing:.06em; text-transform:uppercase; fill:var(--desk-muted); }
-.rack-svg .more { font:600 8px var(--mono); fill:var(--desk-muted); }
+.rack-svg .ln { font:500 10px var(--mono); letter-spacing:.06em; text-transform:uppercase; fill:var(--desk-muted); } .rack-svg .ln.yours { fill:var(--desk-green); }
+.rack-svg .more { font:600 8px var(--mono); fill:var(--desk-muted); } .rack-svg .more.ph { font-size:7px; }
 .rack-svg .s { transition:opacity .12s var(--ease), fill-opacity .12s var(--ease); cursor:pointer; }
-.rack-svg .s.strong { fill:var(--desk-green); } .rack-svg .s.good { fill:var(--desk-blue); } .rack-svg .s.fair { fill:var(--desk-amber); }
-/* Filtered by place or a rule: the same ink, faint, so the strong-but-unreachable jobs still read. */
-.rack-svg .s.off { opacity:.3; }
-.rack-svg .s.below { opacity:.3; }
+.rack-svg .s.strong { fill:var(--desk-green); stroke:var(--desk-green); } .rack-svg .s.good { fill:var(--desk-blue); stroke:var(--desk-blue); } .rack-svg .s.fair { fill:var(--desk-muted); stroke:var(--desk-muted); }
+/* Filtered by place or a rule: hollow, so it never reads as "just below the line". */
+.rack-svg .s { stroke-width:0; }
+.rack-svg .s.off { fill-opacity:0; stroke-width:1; opacity:.85; } .rack-svg .s.off.fair { opacity:.5; }
+/* Could be on Today, but below the line: filled and dim. */
+.rack-svg .s.below { opacity:.35; }
 .rack-svg .s.a-applied, .rack-svg .s.a-saved, .rack-svg .s.a-not_for_me { stroke-width:2; } .rack-svg .s.a-applied { stroke:var(--desk-green); } .rack-svg .s.a-saved { stroke:var(--desk-amber); } .rack-svg .s.a-not_for_me { stroke:var(--desk-verm); }
 .rack-svg .s.hot { opacity:1; stroke:var(--desk-ink); stroke-width:2; }
 .rack-svg .line { cursor:ns-resize; touch-action:none; } .rack-svg.phone .line { cursor:ew-resize; }
 .rack-svg .line .hit { fill:transparent; }
+.rack-svg .line .knob { fill:var(--desk-verm); }
 .rack-svg .line .rule { fill:var(--desk-verm); transition:height .12s var(--ease), width .12s var(--ease); }
 .rack-svg .line.held .rule, .rack-svg .line:hover .rule { filter:drop-shadow(0 0 4px var(--desk-verm)); }
-.tag { position:absolute; right:0; top:-28px; font:500 12px var(--mono); letter-spacing:.08em; color:var(--desk-verm); }
+.tag { position:absolute; right:0; top:0; padding:2px 6px; border-radius:4px; background:var(--desk); font:500 12px var(--mono); letter-spacing:.08em; color:var(--desk-verm); pointer-events:none; }
 .peekcard { position:absolute; z-index:3; width:260px; padding:10px 12px; border-radius:10px; background:var(--paper); color:var(--ink); box-shadow:var(--card-shadow); pointer-events:none; display:grid; grid-template-columns:auto 1fr; gap:2px 10px; }
 .peekcard[hidden] { display:none; }
 .peekcard .sc { grid-row:span 2; font:600 26px/1.2 var(--serif); }
-.peekcard .pt { font:600 14px/1.3 var(--sans); } .peekcard .pc { font:500 12px/1.4 var(--mono); color:var(--muted); }
+.peekcard .pt { font:600 14px/1.3 var(--sans); display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; } .peekcard .pc { font:500 12px/1.4 var(--mono); color:var(--muted); display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
 .peekcard .sc.strong, .trayl .sc.strong { color:var(--green); } .peekcard .sc.good, .trayl .sc.good { color:var(--blue); } .peekcard .sc.fair, .trayl .sc.fair { color:var(--amber); }
-.tray { margin-top:22px; }
+.tray { margin-top:22px; transition:opacity .12s var(--ease); } .tray.stale { opacity:.5; }
+.b[hidden] { display:none; }
+#rack-use { white-space:nowrap; }
 .trayhead { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:44px; }
 .trayhead .label { color:var(--desk-muted); margin:0; }
 .trayl { list-style:none; padding:0; margin:8px 0 0; display:grid; grid-template-columns:repeat(auto-fill, minmax(260px, 1fr)); gap:10px; }
@@ -359,9 +365,11 @@ ol.gaps li { display:flex; align-items:center; gap:10px; padding:8px 0; border-t
 .trayl .tt span { font:500 12px/1.4 var(--mono); color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .listh { max-width:1120px; margin:48px auto 12px; font:500 22px var(--serif); color:var(--desk-ink); }
 .listh .num { font:500 14px var(--mono); color:var(--desk-muted); }
-@media (max-width:720px) {
+@media (max-width:900px) {
   .heads, .rack-svg.desk, .tag { display:none; }
-  .rack-svg.phone { display:block; }
+  .rack-svg.phone { display:block; max-width:600px; margin:0 auto; }
+}
+@media (max-width:720px) {
   .rack-h { font-size:28px; }
   .linectl { width:100%; } .linectl input { flex:1; width:auto; }
 }
