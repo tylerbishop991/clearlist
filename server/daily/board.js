@@ -1,7 +1,7 @@
 // Jobs, the clean board: a calm list of every open job (Wellfound-like rows) beside a personal
 // panel that explains, for this person, why jobs did not reach Today: experience, place, age or
 // ghost signs, role, score. Each reason is a filter on the list.
-import { esc, safeUrl, monogram, pageLayout as layout, daysAgo, places, plural } from './render.js';
+import { esc, safeUrl, monogram, pageLayout as layout, daysAgo, places, plural, shorten, SVG, evidence, reasonText } from './render.js';
 
 export const WHY = [
   ['experience', 'Experience asked', 'They want more years or a more senior title than you set.', (r) => /^(Years asked|Seniority):/i.test(r)],
@@ -79,47 +79,132 @@ const link = (query, over) => {
   if (q.shown && q.shown > PAGE) parts.push(`shown=${q.shown}`);
   return `/jobs${parts.length ? `?${parts.join('&')}` : ''}`;
 };
+const bandWord = (n) => (n >= 80 ? ['strong', 'Strong match'] : n >= 65 ? ['good', 'Good match'] : ['fair', 'Fair match']);
+const DECIDED = { applied: 'Applied', saved: 'Saved', not_for_me: 'Passed' };
+const ago = (d) => (d == null ? '' : d === 0 ? 'today' : `${d}d ago`);
 
-function row(r, now) {
+/** One row of the list. The link opens the job page; on wide screens the script shows it in the pane instead. */
+function item(r, i, now) {
   const mg = monogram(r.company);
+  const n = Math.round(Number(r.score) || 0);
   const posted = daysAgo(r.posted_at || r.first_seen_at, now);
-  const facts = [esc(PLACE[r.loc_class] || places(r.location)), r.pay ? `<span class="pay">${esc(r.pay)}</span>` : '', posted != null ? (posted === 0 ? 'posted today' : `${posted}d ago`) : ''].filter(Boolean).join('<i aria-hidden="true">·</i>');
-  const tags = [
-    r.status === 'shown' ? '<span class="tg ok">On your Today</span>' : r.why.map((w) => `<span class="tg">${esc(WHY_LABEL[w])}</span>`).join(''),
-    r.ghost.length ? `<span class="tg ghost" title="${esc(r.ghost.join(', '))}">Possible ghost · ${esc(r.ghost[0])}</span>` : '',
-    r.action ? `<span class="tg you">${r.action === 'applied' ? 'Applied' : r.action === 'saved' ? 'Saved' : 'Passed'}</span>` : '',
-  ].join('');
-  return `<li class="jr"><span class="lg h${mg.hue}" aria-hidden="true">${esc(mg.letters)}</span>
-<div class="jm"><a class="jt" href="/job/${esc(encodeURIComponent(r.dedupe_key))}">${esc(r.title)}</a>
-<div class="jc">${r.employer_slug ? `<a href="/company/${esc(encodeURIComponent(r.employer_slug))}">${esc(r.company)}</a>` : esc(r.company)}<i aria-hidden="true">·</i>${facts}</div>
-<div class="tgs">${tags}</div></div>
-<div class="js"><span class="mscore" title="Match score">${Math.round(Number(r.score) || 0)}<small>match</small></span>
-${r.url ? `<a class="cb" href="${esc(safeUrl(r.url))}" target="_blank" rel="noopener noreferrer">Apply</a>` : ''}</div></li>`;
+  const sub = [esc(PLACE[r.loc_class] || places(r.location)), r.summary?.pay ? `<span class="pay">${esc(r.summary.pay)}</span>` : '', posted != null ? esc(ago(posted)) : ''].filter(Boolean).join('<i aria-hidden="true">·</i>');
+  return `<li class="ji${i === 0 ? ' sel' : ''}"><a class="jl" href="/job/${esc(encodeURIComponent(r.dedupe_key))}" data-i="${i}"${i === 0 ? ' aria-current="true"' : ''}>
+<span class="lg h${mg.hue}" aria-hidden="true">${esc(mg.letters)}</span>
+<span class="jm"><span class="jt">${esc(r.title)}</span><span class="jc">${esc(r.company)}<i aria-hidden="true">·</i>${sub}</span>
+<span class="tgs"><span class="tg you" data-tag="${i}"${r.action ? '' : ' hidden'}>${r.action ? DECIDED[r.action] || '' : ''}</span>${r.ghost.length ? '<span class="tg ghost">Possible ghost</span>' : ''}${r.status !== 'shown' ? `<span class="tg">${esc(WHY_LABEL[r.why[0]] || 'Filtered')}</span>` : ''}</span></span>
+<span class="ms ${bandWord(n)[0]}"><b>${n}</b><small>match</small></span></a></li>`;
+}
+
+/** The detail pane for one job: what it is, why it fits you, what to watch, what they ask, and the actions. */
+function pane(r, i, now) {
+  const s = r.summary || { skills: [], mustHave: [], flags: [] };
+  const mg = monogram(r.company);
+  const n = Math.round(Number(r.score) || 0);
+  const [cls, word] = bandWord(n);
+  const posted = daysAgo(r.posted_at || r.first_seen_at, now);
+  const url = r.url ? esc(safeUrl(r.url)) : '';
+  const evs = (r.shown_because || []).map(evidence);
+  const mine = (r.shown_because || []).join(' ').toLowerCase();
+  const has = (k) => String(k).toLowerCase().split('/').some((p) => p.trim().length > 1 && mine.includes(p.trim()));
+  const warns = [...(r.watch_out || []), ...(s.flags || []), ...(r.ghost.length ? [`Possible ghost listing: ${r.ghost.join(', ')}`] : [])];
+  const facts = [
+    s.pay ? `<span class="f pay">${esc(s.pay)}</span>` : '<span class="f">Pay not listed</span>',
+    `<span class="f">${esc(s.setup || PLACE[r.loc_class] || 'Setup not listed')}</span>`,
+    s.years ? `<span class="f">${esc(s.years)}+ years</span>` : '',
+    s.degree ? `<span class="f">Degree ${esc(s.degree)}</span>` : '',
+    posted != null ? `<span class="f">Posted ${esc(ago(posted))}</span>` : '',
+  ].filter(Boolean).join('');
+  const shown = r.status === 'shown';
+  const key = esc(r.dedupe_key);
+  const acts = shown ? `<div class="acts" role="group" aria-label="Decide">
+${url ? `<a class="cb" href="${url}" target="_blank" rel="noopener noreferrer">Apply on their site ↗</a>` : ''}
+<button type="button" class="ob" data-act="applied" data-key="${key}" data-i="${i}" aria-pressed="${r.action === 'applied'}">I applied</button>
+<button type="button" class="ob save" data-act="${r.action === 'saved' ? 'cleared' : 'saved'}" data-key="${key}" data-i="${i}" aria-pressed="${r.action === 'saved'}">${r.action === 'saved' ? 'Saved' : 'Save'}</button>
+<button type="button" class="ob quiet" data-act="not_for_me" data-key="${key}" data-i="${i}" aria-pressed="${r.action === 'not_for_me'}">Not for me</button></div>`
+    : `<div class="acts">${url ? `<a class="cb" href="${url}" target="_blank" rel="noopener noreferrer">View posting ↗</a>` : ''}</div>`;
+  return `<article class="pane" id="pane-${i}" aria-labelledby="pt-${i}"${i === 0 ? '' : ' hidden'}>
+<header class="ph"><span class="lg big h${mg.hue}" aria-hidden="true">${esc(mg.letters)}</span><div class="pt"><h2 id="pt-${i}">${esc(r.title)}</h2>
+<p class="pco">${r.employer_slug ? `<a href="/company/${esc(encodeURIComponent(r.employer_slug))}">${esc(r.company)}</a>` : esc(r.company)} · ${esc(places(r.location))}</p></div>
+<div class="score2 ${cls}"><b>${n}</b><span>${word}</span></div></header>
+<div class="facts2">${facts}</div>
+${acts}
+${!shown ? `<section class="ps"><h3>Why it did not reach your Today</h3><ul class="plainl">${(r.reasons || []).slice(0, 4).map((x) => `<li>${esc(reasonText(x))}</li>`).join('')}</ul></section>` : ''}
+${evs.length ? `<section class="ps"><h3>Why you match</h3><ul class="evl">${evs.map((e) => `<li>${SVG.check}<span>${e.label ? `<b>${esc(e.label)}</b> ` : ''}${esc(e.ev)}</span></li>`).join('')}</ul></section>` : ''}
+${warns.length ? `<section class="ps"><h3>Heads up</h3><ul class="warnl">${warns.map((w) => `<li>${esc(shorten(w))}</li>`).join('')}</ul></section>` : ''}
+${s.mustHave.length ? `<section class="ps"><h3>They ask for</h3><ul class="askl">${s.mustHave.slice(0, 6).map((m) => `<li>${esc(shorten(m))}</li>`).join('')}</ul></section>` : ''}
+${s.skills.length ? `<section class="ps"><h3>Skills in the posting</h3><div class="chips2">${s.skills.map((k) => `<span class="ch${has(k) ? ' have' : ''}">${has(k) ? '✓ ' : ''}${esc(k)}</span>`).join('')}</div><p class="tiny">Ticked skills are on your profile.</p></section>` : ''}
+<p class="full"><a href="/job/${key}">Full posting, history and company →</a></p>
+</article>`;
 }
 
 export function renderJobsBoard({ status, nav, now, nonce, model, query }) {
   const m = model;
-  const max = Math.max(1, ...m.reasons.map((r) => r.n));
-  const tab = (id, label, n) => `<a class="tab${query.tab === id ? ' on' : ''}" href="${link(query, { tab: id, shown: 0 })}"${query.tab === id ? ' aria-current="page"' : ''}>${label} <span>${n}</span></a>`;
-  const panel = `<aside class="why" aria-labelledby="why-h"><div class="card">
-<h2 id="why-h">Why you see ${m.shownN} of ${m.total}</h2>
-<p class="lede2">${plural(m.hiddenN, 'open job')} didn't reach your Today. Here is what held them back. Tap a reason to see those jobs.</p>
-<ol class="bars">${m.reasons.map((r) => `<li><a href="${link(query, { tab: 'filtered', why: r.id, shown: 0 })}"${query.why === r.id ? ' aria-current="true" class="on"' : ''}>
-<span class="bl"><b>${esc(r.label)}</b><span class="bn">${r.n}</span></span>
-<span class="track" aria-hidden="true"><span class="fill w${Math.max(1, Math.round(r.n / max * 20))}"></span><span class="fill only w${Math.max(r.only ? 1 : 0, Math.round(r.only / max * 20))}"></span></span>
-<span class="bh">${r.only ? `${r.only} only for this reason` : 'always with another reason'} · ${esc(r.hint)}</span></a></li>`).join('')}</ol>
-<p class="key"><span><span class="sw only"></span> this reason alone</span><span><span class="sw"></span> along with other reasons</span></p></div>
-<div class="card ghostc"><h2>Possible ghost jobs</h2><p><b class="gn">${m.ghosts}</b> open postings look stale: posted ${GHOST_DAYS}+ days ago, reposted under new ids, or reopened after closing.</p>
-<a class="cb ghostb" href="${link(query, { tab: 'all', why: 'ghost', shown: 0 })}">Show them</a></div></aside>`;
-  const filterNote = query.why ? `<p class="fnote">Showing <b>${query.why === 'ghost' ? 'possible ghost jobs' : esc(WHY_LABEL[query.why]).toLowerCase()}</b> · ${m.matching} jobs <a href="${link(query, { why: '', shown: 0 })}">Clear</a></p>` : '';
+  const top = m.reasons.slice(0, 2).map((r) => `${esc(r.label.toLowerCase())} (${r.n})`).join(' and ');
+  const tab = (id, label, n) => `<a class="tab${query.tab === id ? ' on' : ''}" href="${link(query, { tab: id, why: '', shown: 0 })}"${query.tab === id ? ' aria-current="page"' : ''}>${label} <span>${n}</span></a>`;
+  const whyChips = query.tab !== 'for-you' ? `<div class="whyrow">${m.reasons.map((r) => `<a class="wc${query.why === r.id ? ' on' : ''}" href="${link(query, { why: query.why === r.id ? '' : r.id, shown: 0 })}"${query.why === r.id ? ' aria-current="true"' : ''}>${esc(r.label)} <span>${r.n}</span></a>`).join('')}<a class="wc${query.why === 'ghost' ? ' on' : ''}" href="${link(query, { why: query.why === 'ghost' ? '' : 'ghost', shown: 0 })}"${query.why === 'ghost' ? ' aria-current="true"' : ''}>Possible ghost <span>${m.ghosts}</span></a></div>` : '';
+  const intro = query.tab === 'for-you'
+    ? `<p class="sub">${m.shownN ? `${plural(m.shownN, 'job')} matched your profile today.` : 'Nothing matched today.'} <a href="${link(query, { tab: 'filtered', shown: 0 })}">${m.hiddenN} more were filtered out</a>${top ? `, mostly ${top}` : ''}.</p>`
+    : '<p class="sub">Every open job, and for the ones that did not make your list, the reason.</p>';
   const body = `<div class="board">
-<header class="bh1"><div><h1>Jobs</h1><p>${m.total} open roles from ${'DFW employers and remote US companies'}, scored against your profile.</p></div>
+<header class="bh1"><div><h1>Jobs</h1>${intro}</div>
 <form class="bsearch" method="get" action="/jobs" role="search"><input type="hidden" name="tab" value="${esc(query.tab)}">${query.why ? `<input type="hidden" name="why" value="${esc(query.why)}">` : ''}<label class="sr" for="bq">Search jobs</label><input id="bq" type="search" name="q" value="${esc(query.q)}" placeholder="Search title, company or place"><button class="cb" type="submit">Search</button></form></header>
-<div class="bcols"><main class="blist">
-<nav class="tabs2" aria-label="Which jobs">${tab('for-you', 'For you', m.shownN)}${tab('filtered', 'Filtered out', m.hiddenN)}${tab('all', 'All open', m.total)}</nav>
-${filterNote}
-${m.list.length ? `<ol class="jrows">${m.list.map((r) => row(r, now)).join('')}</ol>` : `<p class="empty2">No jobs here${query.q ? ` match “${esc(query.q)}”` : ''}.</p>`}
-${m.matching > m.list.length ? `<a class="cb more" href="${link(query, { shown: query.shown + PAGE })}">Show ${Math.min(PAGE, m.matching - m.list.length)} more of ${m.matching - m.list.length}</a>` : ''}
-</main>${panel}</div></div>`;
-  return layout({ title: 'Jobs', active: '/jobs', status, nav, now, body, nonce, theme: 'clean' });
+<nav class="tabs2" aria-label="Which jobs">${tab('for-you', 'For you', m.shownN)}${tab('all', 'All open', m.total)}${tab('filtered', 'Filtered out', m.hiddenN)}</nav>
+${whyChips}
+${m.list.length ? `<div class="md"><div class="lcol"><ol class="jlist">${m.list.map((r, i) => item(r, i, now)).join('')}</ol>
+${m.matching > m.list.length ? `<a class="cb more" href="${link(query, { shown: query.shown + PAGE })}">Show ${Math.min(PAGE, m.matching - m.list.length)} more</a>` : ''}</div>
+<div class="dcol">${m.list.map((r, i) => pane(r, i, now)).join('')}</div></div>` : `<p class="empty2">No jobs here${query.q ? ` match “${esc(query.q)}”` : ''}.</p>`}
+</div>`;
+  return layout({ title: 'Jobs', active: '/jobs', status, nav, now, body, nonce, theme: 'clean', script: m.list.length ? BOARD_JS : '' });
 }
+
+// Wide screens: the list selects into the pane (arrow keys too); decisions post and update in place.
+export const BOARD_JS = `(() => {
+const md = document.querySelector('.md'); if (!md) return;
+const wide = () => matchMedia('(min-width: 961px)').matches;
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const items = [...md.querySelectorAll('.ji')], panes = [...md.querySelectorAll('.pane')];
+let cur = 0;
+function pick(i, focus) {
+  if (i < 0 || i >= items.length || i === cur) return;
+  items[cur].classList.remove('sel'); items[cur].querySelector('a').removeAttribute('aria-current');
+  panes[cur].hidden = true;
+  cur = i;
+  items[i].classList.add('sel'); items[i].querySelector('a').setAttribute('aria-current', 'true');
+  panes[i].hidden = false;
+  if (!reduce) panes[i].animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 180, easing: 'cubic-bezier(0.23,1,0.32,1)' });
+  if (focus) items[i].querySelector('a').focus();
+  items[i].scrollIntoView({ block: 'nearest' });
+}
+md.addEventListener('click', (e) => {
+  const a = e.target.closest('a.jl'); if (!a || !wide() || e.metaKey || e.ctrlKey || e.shiftKey) return;
+  e.preventDefault(); pick(+a.dataset.i);
+});
+md.addEventListener('keydown', (e) => {
+  if (!wide() || !e.target.closest('.jlist')) return;
+  if (e.key === 'ArrowDown' || e.key === 'j') { e.preventDefault(); pick(cur + 1, true); }
+  if (e.key === 'ArrowUp' || e.key === 'k') { e.preventDefault(); pick(cur - 1, true); }
+});
+const LABEL = { applied: 'Applied', saved: 'Saved', not_for_me: 'Passed' };
+const DONE = { applied: 'Marked applied. It is in Applications now.', saved: 'Saved for later.', not_for_me: 'Passed. It moves to your Done list.' };
+md.addEventListener('click', async (e) => {
+  const b = e.target.closest('button[data-act]'); if (!b || b.disabled) return;
+  const act = b.dataset.act, key = b.dataset.key, i = +b.dataset.i;
+  const group = [...b.parentElement.querySelectorAll('button[data-act]')];
+  // Pressing the decision that is already on clears it.
+  const send = b.getAttribute('aria-pressed') === 'true' && act !== 'cleared' ? 'cleared' : act;
+  for (const x of group) x.disabled = true;
+  try {
+    await post('/api/action', { key, action: send });
+    const now = send === 'cleared' ? null : send;
+    for (const x of group) {
+      if (x.classList.contains('save')) { const on = now === 'saved'; x.dataset.act = on ? 'cleared' : 'saved'; x.textContent = on ? 'Saved' : 'Save'; x.setAttribute('aria-pressed', String(on)); }
+      else x.setAttribute('aria-pressed', String(x.dataset.act === now));
+    }
+    const tag = md.querySelector('[data-tag="' + i + '"]');
+    if (tag) { tag.textContent = now ? LABEL[now] : ''; tag.hidden = !now; }
+    toast(now ? DONE[now] : 'Cleared.');
+  } catch (err) { toast('Not saved: ' + err.message); }
+  finally { for (const x of group) x.disabled = false; }
+});
+})();`;

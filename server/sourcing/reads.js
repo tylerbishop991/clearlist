@@ -103,7 +103,7 @@ export function jobBoard(db, runDate = null) {
   const run = runDate || db.prepare('SELECT MAX(run_date) AS d FROM match_results').get().d;
   if (!run) return { runDate: null, rows: [] };
   const rows = db.prepare(`SELECT m.dedupe_key, j.id AS job_id, j.title, j.company, j.location, j.loc_class, j.url, j.posted_at, j.first_seen_at,
-      e.slug AS employer_slug, m.score, m.status, m.reason_group, m.reasons, a.action,
+      e.slug AS employer_slug, m.score, m.status, m.reason_group, m.reasons, m.shown_because, m.watch_out, m.confidence, a.action,
       (SELECT COUNT(*) FROM sourced_jobs c WHERE c.dedupe_key = m.dedupe_key) AS copies,
       (SELECT COUNT(*) FROM job_events ev JOIN sourced_jobs c ON c.id = ev.job_id WHERE c.dedupe_key = m.dedupe_key AND ev.event = 'reopened') AS reopened
     FROM match_results m
@@ -112,7 +112,7 @@ export function jobBoard(db, runDate = null) {
     LEFT JOIN user_actions a ON a.id = (SELECT MAX(id) FROM user_actions b WHERE b.dedupe_key = m.dedupe_key)
     WHERE m.run_date = ? AND j.closed_at IS NULL
     ORDER BY m.score DESC, m.dedupe_key`).all(run);
-  return { runDate: run, rows: rows.map((r) => ({ ...r, reasons: parse(r.reasons, []), action: r.action === 'cleared' ? null : r.action })) };
+  return { runDate: run, rows: rows.map((r) => ({ ...r, reasons: parse(r.reasons, []), shown_because: parse(r.shown_because, []), watch_out: parse(r.watch_out, []), action: r.action === 'cleared' ? null : r.action })) };
 }
 
 /** Descriptions for a few jobs by id (for pay and setup on the visible page only). */

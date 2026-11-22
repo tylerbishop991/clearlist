@@ -304,7 +304,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         const model = boardModel(jobBoard(store.db).rows, query, t);
         // Pay for the rows on screen only (summaries read the whole posting).
         const texts = jobTexts(store.db, model.list.map((r) => r.job_id));
-        for (const r of model.list) { const j = texts.get(r.job_id); r.pay = j ? safeSummary(j).pay : null; }
+        for (const r of model.list) { const j = texts.get(r.job_id); r.summary = j ? safeSummary(j) : null; }
         return html(renderJobsBoard({ ...page, query, model }));
       }
       if (url.pathname === '/companies') return html(renderCompanies({ ...page, model: companies(store.db) }));

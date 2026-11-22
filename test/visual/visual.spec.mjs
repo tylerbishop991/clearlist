@@ -36,7 +36,7 @@ const SCENES = [
   { name: 'empty', url: `${EMPTY}/` },
   { name: 'jobs', path: '/jobs' },
   { name: 'jobs-search', path: '/jobs?q=support&min=55' },
-  { name: 'job', path: '/jobs', act: async (page) => { await page.goto(await page.locator('.jrows a.jt').first().getAttribute('href')); await expect(page.locator('h1.title')).toBeVisible(); } },
+  { name: 'job', path: '/jobs', act: async (page) => { await page.goto(await page.locator('.jlist a.jl').first().getAttribute('href')); await expect(page.locator('h1.title')).toBeVisible(); } },
   { name: 'companies', path: '/companies' },
   { name: 'company', path: '/companies', act: async (page) => { await page.goto(await page.locator('table.register a[href^="/company/"]').first().getAttribute('href')); await expect(page.locator('h1.title')).toBeVisible(); } },
   { name: 'profile', path: '/profile' },
@@ -212,5 +212,37 @@ test('motion: press, decisions, failure recovery, counts, other pages', async ({
   const calmAnims = await calm.evaluate(() => document.querySelector('section.job:not([hidden])').getAnimations({ subtree: false }).filter((a) => a.effect.getTiming().duration > 20).length);
   if (calmAnims) problems.push('reduced motion: a decision still animates the card');
   await still.close();
+  expect(problems, problems.join('\n')).toEqual([]);
+});
+
+test('Jobs: picking a job shows it in the pane, keys move, and Save updates in place', async ({ browser }, info) => {
+  test.skip(info.project.name !== 'desktop-light', 'one project is enough');
+  const ctx = await browser.newContext({ baseURL: info.project.use.baseURL, viewport: { width: 1440, height: 900 }, reducedMotion: 'no-preference', timezoneId: 'America/Chicago', locale: 'en-US' });
+  const page = await ctx.newPage();
+  const problems = [];
+  page.on('pageerror', (e) => problems.push(`script error: ${e.message}`));
+  await page.goto('/jobs');
+  const items = page.locator('a.jl');
+  if ((await items.count()) < 2) problems.push('fewer than two matched jobs in the fixture');
+  await items.nth(1).click();
+  if (!(await page.locator('#pane-1').isVisible()) || (await page.locator('#pane-0').isVisible())) problems.push('clicking a job did not show its pane');
+  if (!/\/jobs/.test(page.url())) problems.push('clicking a job navigated away instead of using the pane');
+  await page.keyboard.press('ArrowDown');
+  if (!(await page.locator('#pane-2').isVisible())) problems.push('arrow down did not move to the next job');
+  // The fixture refuses writes; answer decisions here: first a failure, then success.
+  const save = page.locator('#pane-2 button.save');
+  await page.route('**/api/action', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"disk full"}' }));
+  await save.click();
+  await expect(page.locator('#toast-msg')).toContainText('Not saved');
+  if ((await save.getAttribute('aria-pressed')) !== 'false') problems.push('a failed save still shows as saved');
+  await page.unroute('**/api/action');
+  await page.route('**/api/action', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true,"id":1}' }));
+  await save.click();
+  await expect(save).toHaveAttribute('aria-pressed', 'true');
+  if (!(await page.locator('[data-tag="2"]').isVisible())) problems.push('the list did not tag the saved job');
+  await save.click();
+  await expect(save).toHaveAttribute('aria-pressed', 'false');
+  if (await page.locator('[data-tag="2"]').isVisible()) problems.push('unsaving left the tag in the list');
+  await ctx.close();
   expect(problems, problems.join('\n')).toEqual([]);
 });
