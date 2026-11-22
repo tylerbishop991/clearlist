@@ -4,12 +4,12 @@
 const parse = (s, d) => { try { return JSON.parse(s); } catch { return d; } };
 const like = (s) => `%${String(s).replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 
-/** One job by dedupe key: the open copy (or the newest), every copy, its events and match history. */
+/** One job by dedupe key: the first open copy (as Today picks it, else the first copy), every copy, its events and match history. */
 export function jobByKey(db, key) {
   const copies = db.prepare(`
     SELECT j.*, e.slug AS employer_slug, e.name AS employer_name FROM sourced_jobs j
     LEFT JOIN employers e ON e.id = j.employer_id
-    WHERE j.dedupe_key = ? ORDER BY (j.closed_at IS NULL) DESC, j.id DESC`).all(key);
+    WHERE j.dedupe_key = ? ORDER BY (j.closed_at IS NULL) DESC, j.id`).all(key);
   if (!copies.length) return null;
   const ids = copies.map((c) => c.id);
   const events = db.prepare(`SELECT job_id, event, at FROM job_events WHERE job_id IN (SELECT value FROM json_each(?)) ORDER BY at`).all(JSON.stringify(ids));
@@ -26,7 +26,8 @@ export function jobByKey(db, key) {
  */
 export function searchJobs(db, { q = '', loc = '', status = 'open', shown = '', min = 0, company = '', age = 0, limit = 50, offset = 0, runDate = null } = {}) {
   const run = runDate || db.prepare('SELECT MAX(run_date) AS d FROM match_results').get().d;
-  const where = ['1=1'];
+  // A job is its dedupe key: show its representative copy (the first open one, else the first) once.
+  const where = ['j.id = (SELECT c.id FROM sourced_jobs c WHERE c.dedupe_key = j.dedupe_key ORDER BY (c.closed_at IS NULL) DESC, c.id LIMIT 1)'];
   const args = [];
   if (q) { where.push("(j.title LIKE ? ESCAPE '\\' OR j.company LIKE ? ESCAPE '\\' OR j.description LIKE ? ESCAPE '\\')"); args.push(like(q), like(q), like(q)); }
   if (loc) { where.push('j.loc_class = ?'); args.push(loc); }
@@ -35,7 +36,7 @@ export function searchJobs(db, { q = '', loc = '', status = 'open', shown = '', 
   if (shown) { where.push('m.status = ?'); args.push(shown); }
   if (Number(min) > 0) { where.push('m.score >= ?'); args.push(Number(min)); }
   if (company) { where.push('e.slug = ?'); args.push(company); }
-  if (Number(age) > 0) { where.push("j.first_seen_at >= datetime('now', ?)"); args.push(`-${Number(age)} days`); }
+  if (Number(age) > 0) { where.push("j.first_seen_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?)"); args.push(`-${Number(age)} days`); }
   const base = `FROM sourced_jobs j
     LEFT JOIN employers e ON e.id = j.employer_id
     LEFT JOIN match_results m ON m.dedupe_key = j.dedupe_key AND m.run_date = ?
@@ -44,7 +45,7 @@ export function searchJobs(db, { q = '', loc = '', status = 'open', shown = '', 
   const total = db.prepare(`SELECT COUNT(*) AS n ${base}`).get(run, ...args).n;
   const rows = db.prepare(`SELECT j.id, j.dedupe_key, j.title, j.company, j.location, j.loc_class, j.url, j.posted_at, j.first_seen_at, j.closed_at, j.role_family,
       e.slug AS employer_slug, m.status AS match_status, m.score, m.reason_group, m.reasons, a.action
-    ${base} ORDER BY (m.score IS NULL), m.score DESC, j.first_seen_at DESC LIMIT ? OFFSET ?`).all(run, ...args, Math.min(200, Number(limit) || 50), Math.max(0, Number(offset) || 0))
+    ${base} ORDER BY (m.score IS NULL), m.score DESC, j.first_seen_at DESC, j.id LIMIT ? OFFSET ?`).all(run, ...args, Math.max(1, Math.min(200, Math.floor(Number(limit)) || 50)), Math.max(0, Math.floor(Number(offset)) || 0))
     .map((r) => ({ ...r, reasons: parse(r.reasons, []) }));
   return { total, rows, runDate: run };
 }

@@ -16,6 +16,7 @@ import { renderJob, renderJobs, renderCompanies, renderCompany, renderProfile, r
 import { jobByKey, searchJobs, companies, companyBySlug, insightsInputs, appliedJobs } from '../sourcing/reads.js';
 import { SKILL_NAMES } from '../matching/summary.js';
 import { DatabaseSync } from 'node:sqlite';
+import { annualPay } from './pay.js';
 
 const ALL_LOCATIONS = ['dfw', 'remote_us', 'texas', 'us_other', 'remote_other', 'non_us', 'unknown'];
 const LEVELS = ['senior', 'lead', 'staff', 'principal'];
@@ -120,21 +121,13 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
   const EMPTY_SUMMARY = { setup: null, pay: null, years: null, degree: null, skills: [], mustHave: [], niceToHave: [], flags: [] };
   const safeSummary = (job) => { try { return summarize(job); } catch { return EMPTY_SUMMARY; } };
 
-  // Pay as an annual figure: "$25 - $32 per hour" -> 59,280; "$72,000 - $95,000" -> 83,500. Odd values are dropped.
-  function annualPay(text) {
-    if (!text) return null;
-    const nums = [...String(text).matchAll(/\$\s?(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\s?([kK])?/g)].map((m) => Number(m[1].replace(/,/g, '')) * (m[2] ? 1000 : 1));
-    if (!nums.length) return null;
-    let mid = (Math.min(...nums) + Math.max(...nums)) / 2;
-    if (/hour|hr\b/i.test(text) || mid < 500) mid *= 2080;
-    return mid >= 20000 && mid <= 400000 ? Math.round(mid) : null;
-  }
-
   // Market facts over open postings, computed once per day's run (summaries are regex-heavy).
   let insightsCache = null;
   function marketModel() {
     const raw = insightsInputs(store.db);
-    const key = `${raw.runDate}|${raw.jobs.length}`;
+    let sig = 0;
+    for (const j of raw.jobs) sig = (sig * 31 + j.id * 7 + String(j.description || '').length) % 2147483647;
+    const key = `${raw.runDate}|${raw.jobs.length}|${sig}`;
     if (insightsCache?.key === key) return { ...insightsCache.model, raw };
     const pay = [];
     const demand = new Map();
@@ -172,12 +165,15 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     let file = null;
     try { const settings = loadSettings({ dir }); file = settings.copilotDb || (settings.profilePath ? path.join(path.dirname(settings.profilePath), 'copilot.db') : null); } catch { /* settings problem shown on Settings */ }
     if (!file || !fs.existsSync(file)) return { rows: [], counts: null, problem: profile ? 'Resume Copilot\'s database was not found next to your profile.' : problem };
-    const db = new DatabaseSync(file, { readOnly: true });
+    let db = null;
     try {
+      db = new DatabaseSync(file, { readOnly: true });
       const rows = db.prepare('SELECT id, created_at, company, title, url, ats_score, status FROM jobs ORDER BY created_at DESC LIMIT 200').all();
       const counts = Object.fromEntries(db.prepare('SELECT status, COUNT(*) AS n FROM jobs GROUP BY status').all().map((r) => [r.status, r.n]));
       return { rows, counts, problem: null };
-    } finally { db.close(); }
+    } catch (err) {
+      return { rows: [], counts: null, problem: `Resume Copilot's database could not be read (${String(err.message || err).slice(0, 120)}).` };
+    } finally { try { db?.close(); } catch { /* already closed */ } }
   }
   function welcomeModel() {
     const { profile, problem } = currentProfile();
@@ -186,13 +182,14 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     const shown = store.matchResults().filter((r) => r.status === 'shown').length;
     return { profileOk: !!profile, profileProblem: problem, jobs, runs, shown };
   }
+  const decodePath = (s) => { try { return decodeURIComponent(s); } catch { return null; } };
   const LOC_KEYS = new Set(['dfw', 'remote_us', 'texas', 'us_other', 'remote_other', 'non_us', 'unknown']);
   function jobsQuery(params) {
     const q = Object.fromEntries(params);
     return {
       q: String(q.q || '').slice(0, 200), loc: LOC_KEYS.has(q.loc) ? q.loc : '', shown: ['shown', 'hidden'].includes(q.shown) ? q.shown : '',
       min: [55, 65, 80].includes(Number(q.min)) ? Number(q.min) : 0, status: ['open', 'closed', 'all'].includes(q.status) ? q.status : 'open',
-      offset: Math.max(0, Math.min(100000, Number(q.offset) || 0)),
+      offset: Math.max(0, Math.min(100000, Math.floor(Number(q.offset)) || 0)),
     };
   }
 
@@ -296,14 +293,16 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         return html(renderSettings({ ...page, rules: settings.rejectRules, showAt: settings.matching.showAt, levels: LEVELS, profileProblem, hiddenBy }));
       }
       if (url.pathname.startsWith('/job/')) {
-        const m = jobByKey(store.db, decodeURIComponent(url.pathname.slice(5)));
+        const key = decodePath(url.pathname.slice(5));
+        const m = key == null ? null : jobByKey(store.db, key);
         if (!m) return send(res, 404, 'text/plain', 'job not found');
         return html(renderJob({ ...page, model: { ...m, summary: safeSummary(m.job) } }));
       }
       if (url.pathname === '/jobs') { const query = jobsQuery(url.searchParams); return html(renderJobs({ ...page, query, model: searchJobs(store.db, query) })); }
       if (url.pathname === '/companies') return html(renderCompanies({ ...page, model: companies(store.db) }));
       if (url.pathname.startsWith('/company/')) {
-        const m = companyBySlug(store.db, decodeURIComponent(url.pathname.slice(9)));
+        const slug = decodePath(url.pathname.slice(9));
+        const m = slug == null ? null : companyBySlug(store.db, slug);
         if (!m) return send(res, 404, 'text/plain', 'company not found');
         return html(renderCompany({ ...page, model: m }));
       }

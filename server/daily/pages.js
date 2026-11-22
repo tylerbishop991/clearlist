@@ -5,7 +5,7 @@
 import { esc, safeUrl, when, evidence, reasonText, pageLayout as layout, band, places, plural, daysAgo, shorten, scoreOf, ruler, LOC_SHORT, SVG } from './render.js';
 
 const LOC_NAME = { dfw: 'DFW', remote_us: 'Remote (US)', texas: 'Texas', us_other: 'Elsewhere in the US', remote_other: 'Remote (non-US)', non_us: 'Outside the US', unknown: 'Unclear' };
-const scoreCell = (n) => (n == null ? '<span class="muted">—</span>' : `<span class="sc ${band(n)[0]}">${n}</span>`);
+const scoreCell = (v) => { const n = v == null || v === '' ? NaN : Number(v); return Number.isFinite(n) ? `<span class="sc ${band(n)[0]}">${Math.round(n)}</span>` : '<span class="muted">—</span>'; };
 const stateTag = (a) => (a ? `<span class="status ${a === 'applied' ? 'ap' : a === 'not_for_me' ? 'no' : 'sv'}">${a === 'applied' ? 'Applied' : a === 'not_for_me' ? 'Passed' : a === 'saved' ? 'Saved' : 'Cleared'}</span>` : '');
 const qs = (o) => Object.entries(o).filter(([, v]) => v !== '' && v != null && v !== 0).map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&');
 
@@ -117,7 +117,8 @@ export function renderProfile({ status, nav, now, nonce, model }) {
     const body = `<div class="page-h"><h1>Profile</h1></div><p class="err">${esc(problem || 'No profile found.')}</p><p class="note">Set "profilePath" in Settings, or create one with the welcome steps: <a href="/welcome">start here</a>.</p>`;
     return layout({ title: 'Profile', active: '/profile', status, nav, now, body, nonce });
   }
-  const skills = Object.entries(profile.skills || {}).sort((a, b) => (b[1].years || 0) - (a[1].years || 0));
+  const list = (v) => (Array.isArray(v) ? v : []);
+  const skills = Object.entries(profile.skills && typeof profile.skills === 'object' ? profile.skills : {}).map(([id, s]) => [id, s && typeof s === 'object' ? s : {}]).sort((a, b) => (b[1].years || 0) - (a[1].years || 0));
   const body = `<div class="page-h"><h1>Profile</h1><p>What matching knows about you. Every score on Today is built from this sheet. Editing it here arrives in the profile step; for now it is read from your profile file.</p></div>
 <div class="cols profilecols"><article class="sheet paper personnel">
 <div class="sheethead single"><div><div class="kicker">Personnel file · matching profile</div><h2 class="title">Skills and evidence</h2>
@@ -125,9 +126,9 @@ export function renderProfile({ status, nav, now, nonce, model }) {
 <table class="register onpaper"><thead><tr><th scope="col">Skill</th><th scope="col">Level</th><th scope="col">Years</th><th scope="col">Evidence</th></tr></thead><tbody>
 ${skills.map(([id, s]) => `<tr><td><b>${esc(names[id] || id)}</b></td><td>${esc(s.level || '')}</td><td class="num">${esc(s.years ?? '')}</td><td>${esc(shorten(s.evidence || '', 120)) || '<span class="muted">none yet</span>'}</td></tr>`).join('')}
 </tbody></table>
-<section class="sec"><div class="label">Targets</div><p>${(profile.targetFamilies || []).map((f) => `<span class="chip have">${esc(String(f).replace(/_/g, ' '))}</span>`).join(' ')}</p>
-<div class="label">Where</div><p>${(profile.eligibleLocations || []).map((l) => `<span class="chip">${esc(LOC_NAME[l] || l)}</span>`).join(' ')}</p>
-${(profile.dealBreakers || []).length ? `<div class="label">Deal-breakers</div><p>${profile.dealBreakers.map((d) => `<span class="chip">${esc(d)}</span>`).join(' ')}</p>` : ''}</section>
+<section class="sec"><div class="label">Targets</div><p>${list(profile.targetFamilies).map((f) => `<span class="chip have">${esc(String(f).replace(/_/g, ' '))}</span>`).join(' ')}</p>
+<div class="label">Where</div><p>${list(profile.eligibleLocations).map((l) => `<span class="chip">${esc(LOC_NAME[l] || l)}</span>`).join(' ')}</p>
+${list(profile.dealBreakers).length ? `<div class="label">Deal-breakers</div><p>${list(profile.dealBreakers).map((d) => `<span class="chip">${esc(d)}</span>`).join(' ')}</p>` : ''}</section>
 </article>
 <aside class="gapcol"><div class="label">Asked for, not on your sheet</div><p class="note">Skills open DFW postings ask for most that your profile does not list. Adding real evidence for one rescores your desk.</p>
 ${gaps.length ? `<ol class="gaps">${gaps.map((g) => `<li><span class="gapstamp">Gap</span><span><b>${esc(g.name)}</b><span class="gapn num">in ${g.count} postings</span></span></li>`).join('')}</ol>` : '<p class="muted">No gaps found in today\'s postings.</p>'}</aside></div>`;
