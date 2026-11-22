@@ -127,3 +127,69 @@ test('a failed application step rolls back the decision with it', () => {
   assert.equal(store.db.prepare('SELECT COUNT(*) AS n FROM user_actions').get().n, 0);
   assert.equal(store.db.isTransaction, false);
 });
+
+test('review: an import merged into an open application is remembered, so a re-run never opens a second', () => {
+  const { store, apps, a, b } = fresh();
+  store.recordAction({ dedupeKey: a.dedupe_key, jobId: a.id, action: 'applied', at: AT });
+  const first = apps.start({ dedupeKey: a.dedupe_key, source: 'resume_copilot', externalRef: 18, at: AT });
+  assert.equal(first.created, false);
+  // Undo on Today no longer closes it: another program says you applied.
+  store.recordAction({ dedupeKey: a.dedupe_key, jobId: a.id, action: 'cleared', at: AT });
+  assert.equal(apps.openFor(a.dedupe_key).id, first.id);
+  apps.setStage(first.id, { stage: 'closed', outcome: 'rejected', at: AT });
+  assert.deepEqual(apps.start({ dedupeKey: a.dedupe_key, source: 'resume_copilot', externalRef: '18', at: AT }), { id: first.id, created: false });
+  assert.equal(apps.list().length, 1);
+  // Two ids for one job link to the same application.
+  const x = apps.start({ dedupeKey: b.dedupe_key, source: 'resume_copilot', externalRef: 30, at: AT });
+  assert.equal(apps.start({ dedupeKey: b.dedupe_key, source: 'resume_copilot', externalRef: 31, at: AT }).id, x.id);
+  for (const bad of ['', '   ', {}, [1], 1.5, -1, true]) assert.throws(() => apps.start({ dedupeKey: b.dedupe_key, source: 'resume_copilot', externalRef: bad, at: AT }), /external id/, JSON.stringify(bad));
+});
+
+test('review: closed outcomes can be corrected beside an open one; ids, dates and notes are strict', () => {
+  const { apps, a } = fresh();
+  const one = apps.start({ dedupeKey: a.dedupe_key, source: 'manual', at: AT });
+  apps.setStage(one.id, { stage: 'closed', outcome: 'no_response', at: AT });
+  const two = apps.start({ dedupeKey: a.dedupe_key, source: 'manual', at: AT });
+  assert.equal(apps.setStage(one.id, { stage: 'closed', outcome: 'rejected', at: AT }).outcome, 'rejected');
+  assert.throws(() => apps.setStage(one.id, { stage: 'screen', at: AT }), /already has an open/);
+  for (const id of [true, '1', ' 1 ', [1], 0, 1.5]) assert.throws(() => apps.addNote(id, 'x'), /no application/, JSON.stringify(id));
+  assert.equal(apps.get('1'), null);
+  assert.throws(() => apps.start({ dedupeKey: 'k', source: 'manual', appliedAt: 'last tuesday' }), /appliedAt/);
+  assert.throws(() => apps.start({ dedupeKey: 'k', source: 'manual', appliedAt: 20261001 }), /appliedAt/);
+  assert.equal(apps.get(apps.start({ dedupeKey: 'k', source: 'manual', appliedAt: '2026-10-01', at: AT }).id).applied_at, '2026-10-01T00:00:00.000Z');
+  // Notes: never half an emoji, and a NUL cannot hide text.
+  apps.addNote(two.id, `${'x'.repeat(1999)}😀tail`, { at: AT });
+  apps.addNote(two.id, 'before\0after', { at: AT });
+  const notes = apps.get(two.id).events.filter((e) => e.kind === 'note').map((e) => e.detail);
+  assert.equal(notes[0].endsWith('😀'), true);
+  assert.equal(notes[1], 'beforeafter');
+});
+
+test('review: an application lists its open copy, or the source\'s own title for a job never sourced', () => {
+  const { store, apps, a } = fresh();
+  store.recordAction({ dedupeKey: a.dedupe_key, jobId: a.id, action: 'applied', at: AT });
+  // The applied copy closes and the job is reposted under a new id with a new link.
+  store.db.prepare('UPDATE sourced_jobs SET closed_at = ? WHERE id = ?').run(AT, a.id);
+  store.db.prepare(`INSERT INTO sourced_jobs (employer_id, ats, board_key, external_id, dedupe_key, company, title, location, url, first_seen_at, last_seen_at)
+    SELECT employer_id, ats, board_key, 'repost', dedupe_key, company, title, location, 'https://jobs.example/repost', ?, ? FROM sourced_jobs WHERE id = ?`).run(AT, AT, a.id);
+  const [row] = apps.list();
+  assert.equal(row.url, 'https://jobs.example/repost');
+  assert.equal(row.closed_at, null);
+  const { id } = apps.start({ dedupeKey: 'never-sourced', source: 'resume_copilot', externalRef: 4, title: ' Support Analyst ', company: 'Initech', url: 'https://initech.example/j/4', at: AT });
+  const imported = apps.list().find((r) => r.id === id);
+  assert.deepEqual([imported.title, imported.company, imported.url], ['Support Analyst', 'Initech', 'https://initech.example/j/4']);
+  assert.equal(apps.list({ includeClosed: false }).length, 2);
+});
+
+test('review: a failure keeps its real error, and inside a caller\'s transaction undoes only its own step', () => {
+  const { store, a } = fresh();
+  store.db.exec("CREATE TRIGGER boom BEFORE INSERT ON applications BEGIN SELECT RAISE(ROLLBACK, 'disk is full'); END;");
+  assert.throws(() => store.recordAction({ dedupeKey: a.dedupe_key, jobId: a.id, action: 'applied', at: AT }), /disk is full/);
+  assert.equal(store.db.isTransaction, false);
+  store.db.exec('DROP TRIGGER boom');
+  store.db.exec("CREATE TRIGGER boom BEFORE INSERT ON applications BEGIN SELECT RAISE(ABORT, 'boom'); END;");
+  store.db.exec('BEGIN');
+  assert.throws(() => store.recordAction({ dedupeKey: a.dedupe_key, jobId: a.id, action: 'applied', at: AT }), /boom/);
+  store.db.exec('COMMIT');
+  assert.equal(store.db.prepare('SELECT COUNT(*) AS n FROM user_actions').get().n, 0, 'no decision without its application');
+});
