@@ -13,10 +13,11 @@ import { ACTIONS } from '../sourcing/store.js';
 import { runStatus } from './status.js';
 import { renderToday, renderDone, renderFiltered, renderSettings, NOT_FOR_ME_REASONS } from './render.js';
 import { renderJob, renderJobs, renderCompanies, renderCompany, renderProfile, renderInsights, renderApplications, renderResumes, renderWelcome } from './pages.js';
-import { jobByKey, searchJobs, companies, companyBySlug, insightsInputs, appliedJobs } from '../sourcing/reads.js';
+import { jobBoard, jobTexts, jobByKey, searchJobs, companies, companyBySlug, insightsInputs, appliedJobs } from '../sourcing/reads.js';
 import { SKILL_NAMES } from '../matching/summary.js';
 import { DatabaseSync } from 'node:sqlite';
 import { annualPay } from './pay.js';
+import { boardQuery, boardModel, renderJobsBoard } from './board.js';
 
 const ALL_LOCATIONS = ['dfw', 'remote_us', 'texas', 'us_other', 'remote_other', 'non_us', 'unknown'];
 const LEVELS = ['senior', 'lead', 'staff', 'principal'];
@@ -298,7 +299,14 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         if (!m) return send(res, 404, 'text/plain', 'job not found');
         return html(renderJob({ ...page, model: { ...m, summary: safeSummary(m.job) } }));
       }
-      if (url.pathname === '/jobs') { const query = jobsQuery(url.searchParams); return html(renderJobs({ ...page, query, model: searchJobs(store.db, query) })); }
+      if (url.pathname === '/jobs') {
+        const query = boardQuery(url.searchParams);
+        const model = boardModel(jobBoard(store.db).rows, query, t);
+        // Pay for the rows on screen only (summaries read the whole posting).
+        const texts = jobTexts(store.db, model.list.map((r) => r.job_id));
+        for (const r of model.list) { const j = texts.get(r.job_id); r.pay = j ? safeSummary(j).pay : null; }
+        return html(renderJobsBoard({ ...page, query, model }));
+      }
       if (url.pathname === '/companies') return html(renderCompanies({ ...page, model: companies(store.db) }));
       if (url.pathname.startsWith('/company/')) {
         const slug = decodePath(url.pathname.slice(9));

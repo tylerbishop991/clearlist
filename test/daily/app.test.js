@@ -282,10 +282,10 @@ test('product pages: every section renders, escapes store text, and refuses unkn
   assert.match(job, /<h1 class="title">Application Support Analyst<\/h1>/);
   assert.match(job, /The posting<\/div><div class="posting">/);
   const search = (await call('GET', '/jobs?q=Support')).text;
-  assert.match(search, /<table class="register">[\s\S]*Application Support Analyst/);
-  assert.match((await call('GET', '/jobs?q=QA')).text, /QA Analyst &lt;script&gt;/);
+  assert.match(search, /<ol class="jrows">[\s\S]*Application Support Analyst/);
+  assert.match((await call('GET', '/jobs?tab=all&q=QA')).text, /QA Analyst &lt;script&gt;/);
   // Odd query values fall back to safe defaults instead of reaching SQL.
-  assert.equal((await call('GET', '/jobs?loc=%27%3BDROP&min=abc&status=nope&offset=-5')).status, 200);
+  assert.equal((await call('GET', '/jobs?tab=%27%3BDROP&why=abc&shown=-5&q=%25_')).status, 200);
   assert.match((await call('GET', '/companies')).text, /<a href="\/company\/acme">Acme<\/a>/);
   assert.match((await call('GET', '/profile')).text, /Skills and evidence/);
   assert.match((await call('GET', '/insights')).text, /Most asked-for skills/);
