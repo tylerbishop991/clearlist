@@ -23,8 +23,8 @@ export const NOT_FOR_ME_REASONS = [
 ];
 const REASON_LABEL = Object.fromEntries(NOT_FOR_ME_REASONS);
 
-const TOKENS_LIGHT = '--desk:#D3C7B1; --desk-2:#DED4C2; --desk-ink:#1A1814; --desk-muted:#564F45; --desk-line:#CFC4B0; --paper:#FBF8F2; --paper-2:#F4EFE6; --ink:#1A1814; --muted:#5E574C; --rule:#E3DBCC; --verm:#B8321A; --green:#0F6B47; --blue:#23479E; --amber:#8A5A00; --green-soft:#E3EEE6; --amber-soft:#F5EAD3; --verm-soft:#F6E1DA; --card-shadow:0 28px 56px -22px rgba(60,45,20,.42), 0 2px 6px rgba(60,45,20,.16); --slip-shadow:0 1px 2px rgba(60,45,20,.10); --lamp:none; --focus:#1A1814; --tick-ap:#0F6B47; --tick-no:#B8321A;';
-const TOKENS_DARK = '--desk:#100F0D; --desk-2:#1A1815; --desk-ink:#EDE6D8; --desk-muted:#A69E90; --desk-line:#2E2A24; --paper:#F3EDE2; --paper-2:#EAE3D6; --rule:#D9D0C0; --card-shadow:inset 0 1px 0 #fff, 0 30px 60px -20px rgba(0,0,0,.7), 0 8px 16px rgba(0,0,0,.35); --slip-shadow:0 2px 8px rgba(0,0,0,.35); --lamp:radial-gradient(60% 50% at 50% 30%, rgba(255,214,150,.10), transparent); --focus:#F3EDE2; --tick-ap:#3FB57E; --tick-no:#E0573B; color-scheme:dark;';
+const TOKENS_LIGHT = '--desk:#D3C7B1; --desk-2:#DED4C2; --desk-ink:#1A1814; --desk-muted:#564F45; --desk-line:#CFC4B0; --paper:#FBF8F2; --paper-2:#F4EFE6; --ink:#1A1814; --muted:#5E574C; --rule:#E3DBCC; --verm:#B8321A; --green:#0F6B47; --blue:#23479E; --amber:#8A5A00; --green-soft:#E3EEE6; --amber-soft:#F5EAD3; --verm-soft:#F6E1DA; --card-shadow:0 28px 56px -22px rgba(60,45,20,.42), 0 2px 6px rgba(60,45,20,.16); --slip-shadow:0 1px 2px rgba(60,45,20,.10); --lamp:none; --focus:#1A1814; --tick-ap:#0F6B47; --tick-no:#B8321A; --desk-green:#0A5236; --desk-blue:#1F3F8C; --desk-amber:#5E3E00; --desk-verm:#8E2512;';
+const TOKENS_DARK = '--desk:#100F0D; --desk-2:#1A1815; --desk-ink:#EDE6D8; --desk-muted:#A69E90; --desk-line:#2E2A24; --paper:#F3EDE2; --paper-2:#EAE3D6; --rule:#D9D0C0; --card-shadow:inset 0 1px 0 #fff, 0 30px 60px -20px rgba(0,0,0,.7), 0 8px 16px rgba(0,0,0,.35); --slip-shadow:0 2px 8px rgba(0,0,0,.35); --lamp:radial-gradient(60% 50% at 50% 30%, rgba(255,214,150,.10), transparent); --focus:#F3EDE2; --tick-ap:#3FB57E; --tick-no:#E0573B; --desk-green:#5CCB95; --desk-blue:#9DB4F5; --desk-amber:#E2B05E; --desk-verm:#F0806B; color-scheme:dark;';
 
 // "The Docket" (docs/DESIGN.md): each job is a lit paper card on a desk, and you stamp it. The card
 // is paper in both themes; only the desk changes. Fraunces for display, Geist for text, Geist Mono
@@ -232,6 +232,133 @@ p.err { max-width:640px; margin:0 auto 16px; padding:10px 14px; border-radius:10
   .caught { animation:pop .3s var(--ease-out) both; }
   details.group[open] > .hrow { animation:rise .24s var(--ease-out) both; }
 }
+/* ---- Product pages: sheets (read and edit), registers (dense lists), folders, bulletin ---- */
+.gear { display:grid; place-items:center; width:44px; height:44px; border-radius:10px; color:var(--desk-muted); flex:none; }
+.gear:hover, .gear.on { color:var(--desk-ink); background:var(--desk-2); }
+.subtabs { max-width:760px; margin:0 auto 16px; display:flex; gap:4px; font:500 12px var(--mono); letter-spacing:.08em; text-transform:uppercase; }
+.subtabs a { display:inline-flex; align-items:center; gap:6px; min-height:32px; padding:0 10px; border-radius:6px; color:var(--desk-muted); text-decoration:none; border:1px solid transparent; }
+.subtabs a:hover { color:var(--desk-ink); }
+.subtabs a.on { color:var(--desk-ink); border-color:var(--desk-line); background:var(--desk-2); }
+.crumbs { max-width:1120px; margin:0 auto 14px; font:500 12px var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--desk-muted); }
+.crumbs a { color:var(--desk-muted); display:inline-block; padding:4px 0; }
+.crumbs span { color:var(--desk-ink); }
+.muted { color:var(--muted); }
+.sheet.wide { max-width:1120px; }
+.sheethead { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:24px; padding:30px 34px 22px; border-bottom:1px solid var(--rule); }
+.sheethead.single { grid-template-columns:1fr; }
+.sheethead h1.title, .sheethead h2.title { font:500 38px/1.1 var(--serif); letter-spacing:-.02em; margin:0; }
+.sheethead .kicker a { color:var(--muted); text-underline-offset:3px; display:inline-block; padding:4px 0; }
+.row-actions { display:flex; flex-wrap:wrap; align-items:center; gap:12px; margin-top:18px; }
+.cols { display:grid; grid-template-columns:minmax(0,1fr) 360px; }
+.cols .main { border-right:1px solid var(--rule); min-width:0; }
+.cols .side { min-width:0; }
+.cols .side .sec:first-child, .cols .main .sec:first-child { border-top:0; }
+.posting { font-size:15.5px; line-height:1.65; max-width:68ch; }
+.posting h3 { font:600 15px var(--sans); margin:20px 0 6px; }
+.posting p { margin:0 0 12px; } .posting ul { margin:0 0 12px; padding-left:20px; } .posting li { margin:4px 0; }
+.ledgerline { padding:8px 0; border-top:1px solid var(--rule); } .ledgerline:first-of-type { border-top:0; }
+.ledgerline .ask { font:500 12px var(--mono); letter-spacing:.04em; text-transform:uppercase; color:var(--muted); margin-bottom:4px; }
+.ledgerline .have { display:flex; gap:8px; align-items:baseline; } .ledgerline .have svg { color:var(--green); flex:none; transform:translateY(2px); }
+ol.timeline { list-style:none; margin:0; padding:0; }
+ol.timeline li { display:grid; grid-template-columns:120px 1fr; gap:10px; padding:5px 0; border-top:1px dashed var(--rule); font-size:14px; }
+ol.timeline li:first-child { border-top:0; }
+ol.timeline .when { font:500 12px var(--mono); color:var(--muted); }
+ul.plain { list-style:none; margin:0; padding:0; } ul.plain li { padding:6px 0; border-top:1px solid var(--rule); } ul.plain li:first-child { border-top:0; }
+ul.plain a { color:var(--ink); display:inline-block; padding:2px 0; } ul.plain.struck a { text-decoration:line-through; text-decoration-color:var(--muted); }
+.mono { font-family:var(--mono); font-size:12px; text-transform:uppercase; letter-spacing:.06em; }
+a.quiet { color:inherit; text-decoration:none; } a.quiet:hover { text-decoration:underline; }
+.filters { max-width:1120px; margin:0 auto 18px; display:flex; flex-wrap:wrap; align-items:flex-end; gap:12px; }
+.field { display:flex; flex-direction:column; gap:6px; }
+.field.grow { flex:1 1 280px; }
+.field .label { color:var(--desk-muted); }
+.field input, .field select { min-height:44px; padding:0 12px; border-radius:10px; border:1px solid var(--desk-line); background:var(--desk-2); color:var(--desk-ink); font:15px var(--sans); }
+.field input::placeholder { color:var(--desk-muted); }
+.regwrap { max-width:1120px; margin:0 auto; overflow-x:auto; }
+table.register { width:100%; border-collapse:collapse; font-size:14.5px; color:var(--desk-ink); }
+table.register th { text-align:left; font:500 11px var(--mono); letter-spacing:.1em; text-transform:uppercase; color:var(--desk-muted); padding:10px 12px; border-bottom:1px solid var(--desk-line); white-space:nowrap; }
+table.register td { padding:10px 12px; border-bottom:1px solid var(--desk-line); vertical-align:top; }
+table.register tbody tr { transition:background-color .16s var(--ease); }
+table.register tbody tr:hover { background:var(--desk-2); }
+table.register a { color:var(--desk-ink); display:inline-block; padding:3px 0; }
+table.register .sub { font-size:12.5px; color:var(--desk-muted); margin-top:2px; }
+table.register .sc { font:600 22px/1 var(--serif); }
+table.register.onpaper { color:var(--ink); }
+table.register.onpaper th { color:var(--muted); border-bottom-color:var(--rule); padding-left:34px; }
+table.register.onpaper td { border-bottom-color:var(--rule); }
+table.register.onpaper td:first-child, table.register.onpaper th:first-child { padding-left:34px; }
+table.register.onpaper tbody tr:hover { background:var(--paper-2); }
+.sc.strong { color:var(--desk-green); } .sc.good { color:var(--desk-blue); } .sc.fair { color:var(--desk-amber); }
+table.register:not(.onpaper) .status.ap { color:var(--desk-green); } table.register:not(.onpaper) .status.no { color:var(--desk-verm); } table.register:not(.onpaper) .status.sv { color:var(--desk-amber); }
+.paper .sc.strong { color:var(--green); } .paper .sc.good { color:var(--blue); } .paper .sc.fair { color:var(--amber); }
+.pager { max-width:1120px; margin:16px auto 0; display:flex; align-items:center; gap:14px; }
+.pager .b { color:var(--desk-ink); background:var(--desk-2); border-color:var(--desk-line); }
+.profilecols { max-width:1120px; margin:0 auto; display:grid; grid-template-columns:minmax(0,1fr) 300px; gap:28px; align-items:start; }
+.personnel .sec { border-top:1px solid var(--rule); }
+.chip.have { color:var(--green); }
+.gapcol .label { color:var(--desk-muted); margin-bottom:8px; }
+ol.gaps { list-style:none; margin:10px 0 0; padding:0; }
+ol.gaps li { display:flex; align-items:center; gap:10px; padding:8px 0; border-top:1px solid var(--desk-line); }
+.gapn { display:block; font:500 12px var(--mono); color:var(--desk-muted); }
+.paper ol.gaps li { border-top-color:var(--rule); }
+.gapstamp { font:500 10.5px var(--mono); letter-spacing:.1em; text-transform:uppercase; color:var(--desk-amber); border:2px solid currentColor; border-radius:4px; padding:1px 5px; transform:rotate(-4deg); display:inline-block; }
+.paper .gapstamp { color:var(--amber); }
+.gapcol .muted, .gapcol .num.muted { color:var(--desk-muted); }
+.deskkicker { color:var(--desk-muted); margin:0 0 8px; }
+.bulletin { max-width:1120px; margin:0 auto; display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:16px; }
+.bulletin .panel { border-radius:14px; border:1px solid var(--rule); box-shadow:var(--slip-shadow); padding:18px 20px; }
+.bulletin .span2 { grid-column:span 3; }
+.bulletin .label { margin-bottom:12px; }
+.note.onp { color:var(--muted); margin:10px 0 0; }
+svg.payruler { display:block; width:100%; height:auto; }
+svg.payruler .axis { fill:var(--rule); stroke:var(--muted); stroke-width:1; }
+svg.payruler .axislabel { fill:var(--muted); font:500 13px var(--mono); }
+svg.payruler .tickp { stroke:var(--ink); stroke-width:1.5; opacity:.55; }
+svg.payruler .pin { fill:var(--verm); } svg.payruler .pinline { stroke:var(--verm); stroke-width:2; }
+ol.tally { list-style:none; margin:0; padding:0; }
+ol.tally li { display:grid; grid-template-columns:minmax(0,1fr) 90px 32px; gap:10px; align-items:center; padding:4px 0; font-size:14px; }
+ol.tally .nm { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+ol.tally svg { width:100%; height:8px; } ol.tally .ms { fill:var(--muted); } ol.tally .hv { fill:var(--green); }
+ol.tally li.have .nm { color:var(--green); font-weight:600; }
+ol.tally .num { text-align:right; color:var(--muted); }
+dl.funnel { display:grid; grid-template-columns:1fr 1fr; gap:14px 10px; margin:0; }
+dl.funnel dt { font:500 11px var(--mono); letter-spacing:.08em; text-transform:uppercase; color:var(--muted); }
+dl.funnel dd { margin:2px 0 0; font:600 34px/1 var(--serif); }
+.folders { max-width:1120px; margin:0 auto; display:grid; grid-template-columns:repeat(auto-fill, minmax(320px, 1fr)); gap:22px 18px; }
+.folder { border-radius:4px 14px 14px 14px; border:1px solid var(--rule); box-shadow:var(--slip-shadow); padding:18px 18px 14px; margin-top:16px; background:#EFE2C4; }
+.folder .tab { position:absolute; top:-22px; left:-1px; height:22px; padding:3px 12px 0; border-radius:8px 8px 0 0; background:#EFE2C4; border:1px solid var(--rule); border-bottom:0; color:#5E4B22; }
+.folder .kicker a { color:#5E4B22; display:inline-block; padding:4px 0; }
+.folder .fhead { display:flex; justify-content:space-between; gap:12px; align-items:flex-start; }
+.folder .ftitle { font:500 22px/1.2 var(--serif); margin:2px 0 0; } .folder .ftitle a { color:var(--ink); text-decoration:none; display:inline-block; padding:2px 0; } .folder .ftitle a:hover { text-decoration:underline; }
+.folder .sc { font:600 30px/1 var(--serif); }
+ol.routing { list-style:none; margin:16px 0 8px; padding:0; display:grid; grid-template-columns:repeat(5, 1fr); border:1px solid #CDB98C; border-radius:6px; overflow:hidden; }
+ol.routing li { font:500 10px var(--mono); letter-spacing:.06em; text-transform:uppercase; text-align:center; padding:8px 2px; color:#6E5A2C; border-left:1px dashed #CDB98C; }
+ol.routing li:first-child { border-left:0; }
+ol.routing li.on { color:var(--green); font-weight:600; background:rgba(15,107,71,.08); }
+.folder .fnote { font-size:13px; margin:0; color:#6E5A2C; }
+.folder .muted { color:#6E5A2C; }
+ol.steps { list-style:none; max-width:760px; margin:0 auto; padding:0; display:grid; gap:14px; }
+.step { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:18px; align-items:start; padding:20px 22px; border-radius:14px; border:1px solid var(--rule); box-shadow:var(--slip-shadow); }
+.step .stepn { font:600 44px/1 var(--serif); color:var(--muted); }
+.step.done .stepn { color:var(--green); }
+.step h2 { font:500 22px var(--serif); margin:0 0 4px; } .step p { margin:0 0 6px; color:var(--muted); }
+.step a { color:var(--ink); display:inline-block; padding:4px 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .sheet.wide, .bulletin .panel, .folder, table.register, .step, .profilecols > * { animation:rise .32s var(--ease-out) 40ms both; }
+  .bulletin .panel:nth-child(2), .folder:nth-child(2), .step:nth-child(2) { animation-delay:90ms; } .bulletin .panel:nth-child(n+3), .folder:nth-child(n+3), .step:nth-child(n+3) { animation-delay:140ms; }
+}
+@media (max-width:980px) {
+  .cols, .profilecols { grid-template-columns:1fr; } .cols .main { border-right:0; }
+  .bulletin { grid-template-columns:1fr; } .bulletin .span2 { grid-column:auto; }
+}
+@media (max-width:820px) {
+  .sheethead { grid-template-columns:1fr; padding:22px 20px 18px; } .sheethead .score { order:-1; text-align:left; }
+  .sheethead h1.title, .sheethead h2.title { font-size:28px; }
+  .cols .sec { padding:18px 20px; }
+  ol.timeline li { grid-template-columns:1fr; gap:2px; }
+  table.register th:nth-child(4), table.register td:nth-child(4), table.register th:nth-child(5), table.register td:nth-child(5) { display:none; }
+  .subtabs a, .crumbs a { min-height:44px; }
+  .step { grid-template-columns:auto minmax(0,1fr); } .step > .status { grid-column:2; justify-self:start; }
+}
 @media (max-width:820px) {
   .top .in { flex-wrap:wrap; gap:0 12px; padding:8px 16px 0; }
   .tabs { order:3; width:100%; margin:4px -12px 0; overflow-x:auto; scrollbar-width:none; }
@@ -328,16 +455,25 @@ function shorten(s, max = 160) {
 const LOGO = '<svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect x="6" y="5" width="18" height="5" rx="2.5" fill="#B8321A"/><rect x="2" y="12" width="20" height="5" rx="2.5" fill="currentColor" opacity=".85"/><rect x="2" y="19" width="20" height="5" rx="2.5" fill="currentColor" opacity=".5"/></svg>';
 const FILTERS = '<svg class="grain" aria-hidden="true" focusable="false"><filter id="grain" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="0.8" numOctaves="2" stitchTiles="stitch"/><feColorMatrix values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0"/></filter><filter id="rough"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="1"/><feDisplacementMap in="SourceGraphic" scale="2"/></filter></svg>';
 
+const GEAR = '<svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="10" cy="10" r="2.6"/><path d="M10 1.8v2.4M10 15.8v2.4M1.8 10h2.4M15.8 10h2.4M4.2 4.2l1.7 1.7M14.1 14.1l1.7 1.7M4.2 15.8l1.7-1.7M14.1 5.9l1.7-1.7"/></svg>';
+
+// Today's three views share one row of tabs: the desk, what you decided, what never reached it.
+function subtabs(active, nav) {
+  const t = [['/', 'Desk', nav?.today, 'today'], ['/done', 'Done', nav?.done, 'done'], ['/filtered', 'Filtered out', nav?.hidden, 'hidden']];
+  return `<nav class="subtabs" aria-label="Today">${t.map(([href, label, n, key]) => `<a href="${href}"${active === href ? ' class="on" aria-current="page"' : ''}>${label}${n != null ? ` <span class="num" data-count="${key}">${n}</span>` : ''}</a>`).join('')}</nav>`;
+}
+
 function layout({ title, active, status, nav, now, body, nonce, script = '' }) {
-  const links = [['/', 'Today', nav?.today], ['/done', 'Done', nav?.done], ['/filtered', 'Filtered out', nav?.hidden], ['/settings', 'Settings', null]]
-    .map(([href, label, n]) => `<a href="${href}"${active === href ? ' class="on" aria-current="page"' : ''}><span>${label}</span>${n != null ? `<span class="n num" data-count="${href === '/' ? 'today' : href === '/done' ? 'done' : 'hidden'}">${n}</span>` : ''}</a>`).join('');
+  const section = ['/done', '/filtered'].includes(active) ? '/' : active;
+  const links = [['/', 'Today', nav?.today, 'today'], ['/applications', 'Applications', nav?.applied, 'applied'], ['/jobs', 'Jobs', null], ['/companies', 'Companies', null], ['/profile', 'Profile', null], ['/insights', 'Insights', null]]
+    .map(([href, label, n, key]) => `<a href="${href}"${section === href ? ' class="on" aria-current="page"' : ''}><span>${label}</span>${n != null ? `<span class="n num" data-count="${key}">${n}</span>` : ''}</a>`).join('');
   const banner = status.problems.length
     ? `<div class="banner" role="alert">${SVG.alert}<div>${status.problems.map((p) => `<p>${esc(p)}</p>`).join('')}</div></div>` : '';
   const last = status.lastMatchAt || status.lastRunAt;
   const fresh = last ? `<div class="fresh${status.problems.length ? ' stale' : ''}" title="${esc(status.update?.current || '')}"><i></i><span>Updated ${esc(when(last, now))}</span></div>` : '<div class="fresh stale"><i></i><span>No run yet</span></div>';
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)} · Clearlist</title><style nonce="${nonce}">${CSS}</style></head><body>${FILTERS}
-<header class="top"><div class="in"><a class="brand" href="/" aria-label="Clearlist">${LOGO}<span>Clearlist</span></a><nav class="tabs" aria-label="Views">${links}</nav>${fresh}</div></header>
+<header class="top"><div class="in"><a class="brand" href="/" aria-label="Clearlist">${LOGO}<span>Clearlist</span></a><nav class="tabs" aria-label="Sections">${links}</nav>${fresh}<a class="gear${active === '/settings' ? ' on' : ''}" href="/settings" aria-label="Settings" title="Settings"${active === '/settings' ? ' aria-current="page"' : ''}>${GEAR}</a></div></header>
 ${banner}<main>${body}</main>
 <div class="toast" id="toast" role="status" hidden><span id="toast-msg"></span><button type="button" id="toast-undo">Undo</button></div>
 ${script ? `<script nonce="${nonce}">${POST}\n${TOAST_JS}\n${script}</script>` : ''}</body></html>`;
@@ -440,7 +576,7 @@ export function renderToday({ status, shown, done, counts, now, nonce, nav }) {
 <p><span class="num">${done.length}</span> decided · <span class="num">${count('applied')}</span> applied · <span class="num">${saved.length}</span> saved · <span class="num">${count('not_for_me')}</span> passed</p>
 <a href="/done">See what you decided</a><a href="/filtered">Look through filtered out</a></div>` : '';
   const peek = (k) => (ordered[k] ? `<div class="under u${k} paper" aria-hidden="true"><div class="peek"><span>Next · ${esc(peekText(ordered[k]))}</span></div></div>` : `<div class="under u${k} paper" aria-hidden="true" hidden><div class="peek"><span></span></div></div>`);
-  const body = `${line}
+  const body = `${subtabs('/', nav)}${line}
 ${caught}
 ${ordered.length ? `<div class="today" id="today"><div class="deck" id="deck">${peek(1)}${peek(2)}<div class="focus" role="region" aria-label="Selected job">${ordered.map((r, i) => detail(r, i, sel, now)).join('')}</div></div></div>
 <div class="actions phonebar" aria-label="Decide" role="group"><button type="button" class="b nfm" data-act="not_for_me">Pass</button><button type="button" class="b" data-act="saved" data-save>Save</button><button type="button" class="b applied" data-act="applied">Applied</button><a class="b primary" data-open href="${esc(safeUrl(ordered[sel].url))}" target="_blank" rel="noopener noreferrer">Open ↗</a></div>` : ''}
@@ -457,7 +593,7 @@ export function renderDone({ status, done, saved, decidedEarlier, now, nonce, na
   const nfm = sorted.filter((r) => r.action.action === 'not_for_me').map((r) => slip(r, `<button type="button" class="status no" data-chg="${esc(r.dedupe_key)}" title="Change the reason">Not for me${r.action.reason ? ` · ${esc(REASON_LABEL[r.action.reason] || r.action.reason)}` : ''} ▾</button>`, undo(r)));
   const keep = saved.map((r) => slip(r, '<span class="status sv">Saved</span>', undo(r, 'Unsave')));
   const part = (title, items) => (items.length ? `<section aria-label="${title}"><h2>${title} <span class="n num">${items.length}</span></h2>${items.join('')}</section>` : '');
-  const body = `<div class="page-h"><h1>Done</h1><p>What you stamped today, and what you saved. Undo puts a job back on the desk; click a "Not for me" stamp to change the reason.</p></div>
+  const body = `${subtabs('/done', nav)}<div class="page-h"><h1>Done</h1><p>What you stamped today, and what you saved. Undo puts a job back on the desk; click a "Not for me" stamp to change the reason.</p></div>
 ${applied.length || nfm.length || keep.length ? `<div class="ledger">${part('Applied', applied)}${part('Passed', nfm)}${part('Saved', keep)}</div>` : '<div class="page-h"><p class="empty">Nothing decided yet today.</p></div>'}
 ${decidedEarlier ? `<div class="page-h"><p class="note">${decidedEarlier} you decided on before today ${decidedEarlier === 1 ? 'is' : 'are'} not listed.</p></div>` : ''}${REASON_POP}`;
   return layout({ title: 'Done', active: '/done', status, nav, now, body, nonce, script: DONE_JS });
@@ -473,7 +609,7 @@ export function reasonText(s) {
 export function renderFiltered({ status, groups, total, now, nonce, nav }) {
   const ruleOf = (g) => (g.id?.startsWith('rule:') ? `#rule-${esc(encodeURIComponent(g.id.slice(5)))}` : '');
   const gid = (g) => `g-${esc(String(g.id || 'other').replace(/[^\w-]+/g, '-'))}`;
-  const body = `<div class="page-h"><p class="lede">${total ? `${plural(total, 'job')} never reached your desk.` : 'Nothing was filtered out.'}</p><p>Each with the reason, biggest groups first. If a group looks wrong, change it in Settings.</p></div>
+  const body = `${subtabs('/filtered', nav)}<div class="page-h"><p class="lede">${total ? `${plural(total, 'job')} never reached your desk.` : 'Nothing was filtered out.'}</p><p>Each with the reason, biggest groups first. If a group looks wrong, change it in Settings.</p></div>
 ${groups.length ? `<div class="shred">${groups.map((g) => `<details class="group" id="${gid(g)}"><summary>${bar(g.rows.length, total)}${esc(g.label)} <span class="pill num">${g.rows.length}</span>${ruleOf(g) ? `<a href="/settings${ruleOf(g)}">Change this rule →</a>` : ''}</summary>${g.rows.slice(0, 200).map((r) => `<div class="hrow"><div class="t"><a href="${esc(safeUrl(r.url))}" target="_blank" rel="noopener noreferrer">${esc(r.title)}</a><div>${esc(r.company)}${r.location ? ` · ${esc(places(r.location))}` : ''}</div></div><span class="reason" title="${esc(reasonText(r.reasons[0]))}">${esc(reasonText(r.reasons[0]))}</span></div>`).join('')}${g.rows.length > 200 ? `<p class="note more">and ${g.rows.length - 200} more</p>` : ''}</details>`).join('')}</div>` : ''}`;
   return layout({ title: 'Filtered out', active: '/filtered', status, nav, now, body, nonce, script: FILTERED_JS });
 }
@@ -794,3 +930,5 @@ f.addEventListener('submit', async (e) => {
   }
   catch (err) { msg.className = 'err'; msg.textContent = err.message; }
 });`;
+
+export { layout as pageLayout, band, places, plural, daysAgo, shorten, scoreOf, ruler, LOC_SHORT, SVG, REASON_LABEL };

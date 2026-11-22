@@ -12,6 +12,10 @@ import { summarize } from '../matching/summary.js';
 import { ACTIONS } from '../sourcing/store.js';
 import { runStatus } from './status.js';
 import { renderToday, renderDone, renderFiltered, renderSettings, NOT_FOR_ME_REASONS } from './render.js';
+import { renderJob, renderJobs, renderCompanies, renderCompany, renderProfile, renderInsights, renderApplications, renderResumes, renderWelcome } from './pages.js';
+import { jobByKey, searchJobs, companies, companyBySlug, insightsInputs, appliedJobs } from '../sourcing/reads.js';
+import { SKILL_NAMES } from '../matching/summary.js';
+import { DatabaseSync } from 'node:sqlite';
 
 const ALL_LOCATIONS = ['dfw', 'remote_us', 'texas', 'us_other', 'remote_other', 'non_us', 'unknown'];
 const LEVELS = ['senior', 'lead', 'staff', 'principal'];
@@ -113,6 +117,85 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     return { total, groups: [...groups.values()].sort((a, b) => b.rows.length - a.rows.length) };
   }
 
+  const EMPTY_SUMMARY = { setup: null, pay: null, years: null, degree: null, skills: [], mustHave: [], niceToHave: [], flags: [] };
+  const safeSummary = (job) => { try { return summarize(job); } catch { return EMPTY_SUMMARY; } };
+
+  // Pay as an annual figure: "$25 - $32 per hour" -> 59,280; "$72,000 - $95,000" -> 83,500. Odd values are dropped.
+  function annualPay(text) {
+    if (!text) return null;
+    const nums = [...String(text).matchAll(/\$\s?(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\s?([kK])?/g)].map((m) => Number(m[1].replace(/,/g, '')) * (m[2] ? 1000 : 1));
+    if (!nums.length) return null;
+    let mid = (Math.min(...nums) + Math.max(...nums)) / 2;
+    if (/hour|hr\b/i.test(text) || mid < 500) mid *= 2080;
+    return mid >= 20000 && mid <= 400000 ? Math.round(mid) : null;
+  }
+
+  // Market facts over open postings, computed once per day's run (summaries are regex-heavy).
+  let insightsCache = null;
+  function marketModel() {
+    const raw = insightsInputs(store.db);
+    const key = `${raw.runDate}|${raw.jobs.length}`;
+    if (insightsCache?.key === key) return { ...insightsCache.model, raw };
+    const pay = [];
+    const demand = new Map();
+    for (const j of raw.jobs) {
+      const sm = safeSummary(j);
+      const a = annualPay(sm.pay); if (a) pay.push({ mid: a });
+      for (const k of new Set(sm.skills)) demand.set(k, (demand.get(k) || 0) + 1);
+    }
+    pay.sort((a, b) => a.mid - b.mid);
+    const model = { pay, demand: [...demand.entries()].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count) };
+    insightsCache = { key, model };
+    return { ...model, raw };
+  }
+  function currentProfile() {
+    try { return { profile: loadProfile(loadSettings({ dir })), problem: null }; } catch (err) { return { profile: null, problem: err.message }; }
+  }
+  const profileNames = (profile) => new Set(Object.keys(profile?.skills || {}).map((id) => String(SKILL_NAMES[id] || id).toLowerCase()));
+  function profileModel() {
+    const { profile, problem } = currentProfile();
+    let gaps = [];
+    try { const have = profileNames(profile); gaps = marketModel().demand.filter((d) => !have.has(d.name.toLowerCase())).slice(0, 10); } catch { /* gaps are optional */ }
+    return { profile, problem, gaps, names: SKILL_NAMES };
+  }
+  function insightsModel() {
+    const m = marketModel();
+    const { profile } = currentProfile();
+    const have = profileNames(profile);
+    const skills = m.demand.slice(0, 16).map((d) => ({ ...d, have: have.has(d.name.toLowerCase()) }));
+    const funnel = [...m.raw.funnel.map((r) => ({ k: r.status, n: r.n })), ...m.raw.actions.map((r) => ({ k: r.action, n: r.n }))];
+    return { pay: m.pay, skills, gaps: m.demand.filter((d) => !have.has(d.name.toLowerCase())).slice(0, 8), funnel, boards: m.raw.boards, runs: m.raw.runs, jobs: m.raw.jobs.length, target: Number(profile?.payTarget) || null };
+  }
+  // Résumés: Resume Copilot's database next to the profile file, opened read-only.
+  function resumesModel() {
+    const { profile, problem } = currentProfile();
+    let file = null;
+    try { const settings = loadSettings({ dir }); file = settings.copilotDb || (settings.profilePath ? path.join(path.dirname(settings.profilePath), 'copilot.db') : null); } catch { /* settings problem shown on Settings */ }
+    if (!file || !fs.existsSync(file)) return { rows: [], counts: null, problem: profile ? 'Resume Copilot\'s database was not found next to your profile.' : problem };
+    const db = new DatabaseSync(file, { readOnly: true });
+    try {
+      const rows = db.prepare('SELECT id, created_at, company, title, url, ats_score, status FROM jobs ORDER BY created_at DESC LIMIT 200').all();
+      const counts = Object.fromEntries(db.prepare('SELECT status, COUNT(*) AS n FROM jobs GROUP BY status').all().map((r) => [r.status, r.n]));
+      return { rows, counts, problem: null };
+    } finally { db.close(); }
+  }
+  function welcomeModel() {
+    const { profile, problem } = currentProfile();
+    const jobs = store.db.prepare('SELECT COUNT(*) AS n FROM sourced_jobs').get().n;
+    const runs = store.db.prepare('SELECT COUNT(*) AS n FROM sourcing_runs').get().n;
+    const shown = store.matchResults().filter((r) => r.status === 'shown').length;
+    return { profileOk: !!profile, profileProblem: problem, jobs, runs, shown };
+  }
+  const LOC_KEYS = new Set(['dfw', 'remote_us', 'texas', 'us_other', 'remote_other', 'non_us', 'unknown']);
+  function jobsQuery(params) {
+    const q = Object.fromEntries(params);
+    return {
+      q: String(q.q || '').slice(0, 200), loc: LOC_KEYS.has(q.loc) ? q.loc : '', shown: ['shown', 'hidden'].includes(q.shown) ? q.shown : '',
+      min: [55, 65, 80].includes(Number(q.min)) ? Number(q.min) : 0, status: ['open', 'closed', 'all'].includes(q.status) ? q.status : 'open',
+      offset: Math.max(0, Math.min(100000, Number(q.offset) || 0)),
+    };
+  }
+
   async function postAction(req, res) {
     const body = await readBody(req);
     const { key, action } = body;
@@ -182,8 +265,10 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
       const needsToday = url.pathname === '/' || url.pathname === '/done';
       let today = null;
       if (needsToday) today = todayModel();
-      else if (url.pathname === '/filtered' || url.pathname === '/settings') { try { today = todayModel(); } catch { today = null; } }
-      const page = { status, nonce, now: t, nav: today?.nav ?? null };
+      else if (url.pathname !== '/api/status') { try { today = todayModel(); } catch { today = null; } }
+      let applied = null;
+      try { applied = store.db ? appliedJobs(store.db) : null; } catch { applied = null; }
+      const page = { status, nonce, now: t, nav: today ? { ...today.nav, applied: applied ? applied.length : null } : null };
       if (url.pathname === '/') return html(renderToday({ ...page, ...today }));
       if (url.pathname === '/done') return html(renderDone({ ...page, done: today.done, saved: today.shown.filter((r) => r.action?.action === 'saved'), decidedEarlier: today.decidedEarlier }));
       if (url.pathname === '/filtered') return html(renderFiltered({ ...page, ...filteredModel() }));
@@ -210,6 +295,23 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         } catch { /* counts are optional */ }
         return html(renderSettings({ ...page, rules: settings.rejectRules, showAt: settings.matching.showAt, levels: LEVELS, profileProblem, hiddenBy }));
       }
+      if (url.pathname.startsWith('/job/')) {
+        const m = jobByKey(store.db, decodeURIComponent(url.pathname.slice(5)));
+        if (!m) return send(res, 404, 'text/plain', 'job not found');
+        return html(renderJob({ ...page, model: { ...m, summary: safeSummary(m.job) } }));
+      }
+      if (url.pathname === '/jobs') { const query = jobsQuery(url.searchParams); return html(renderJobs({ ...page, query, model: searchJobs(store.db, query) })); }
+      if (url.pathname === '/companies') return html(renderCompanies({ ...page, model: companies(store.db) }));
+      if (url.pathname.startsWith('/company/')) {
+        const m = companyBySlug(store.db, decodeURIComponent(url.pathname.slice(9)));
+        if (!m) return send(res, 404, 'text/plain', 'company not found');
+        return html(renderCompany({ ...page, model: m }));
+      }
+      if (url.pathname === '/profile') return html(renderProfile({ ...page, model: profileModel() }));
+      if (url.pathname === '/insights') return html(renderInsights({ ...page, model: insightsModel() }));
+      if (url.pathname === '/applications') return html(renderApplications({ ...page, model: { applied: applied || [] } }));
+      if (url.pathname === '/resumes') return html(renderResumes({ ...page, model: resumesModel() }));
+      if (url.pathname === '/welcome') return html(renderWelcome({ ...page, model: welcomeModel() }));
       if (url.pathname === '/api/status') return json(res, 200, status);
       return send(res, 404, 'text/plain', 'not found');
     } catch (err) {

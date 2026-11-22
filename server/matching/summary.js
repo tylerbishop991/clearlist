@@ -4,7 +4,7 @@ import { extractRequirements } from './requirements.js';
 import { decodeEntities } from '../sourcing/normalize.js';
 import { SKILLS } from './skills.js';
 
-const SKILL_NAMES = {
+export const SKILL_NAMES = {
   sql: 'SQL', python: 'Python', java: 'Java', javascript: 'JavaScript/TypeScript', csharp: 'C#/.NET', powershell: 'PowerShell',
   bash: 'Bash', linux: 'Linux', windows: 'Windows', 'active-directory': 'Active Directory', networking: 'Networking',
   aws: 'AWS', azure: 'Azure', gcp: 'GCP', docker: 'Docker', kubernetes: 'Kubernetes', terraform: 'Terraform',

@@ -77,7 +77,10 @@ test('Today lists shown jobs with reasons and buttons, escaped, with a strict CS
   for (const page of ['/', '/done', '/filtered', '/settings']) assert.doesNotMatch((await call('GET', page)).text, /\sstyle="/, page);
   assert.match(r.text, /role="listbox"[\s\S]*role="option"/);
   assert.match(r.text, /<section class="job paper first" id="job-0"[^>]*>/);
-  assert.match(r.text, /href="\/filtered"><span>Filtered out<\/span><span class="n num" data-count="hidden">2<\/span>/);
+  // Six sections plus a Settings gear; Done and Filtered out are tabs under Today.
+  assert.match(r.text, /<nav class="tabs" aria-label="Sections">[\s\S]*href="\/applications"[\s\S]*href="\/jobs"[\s\S]*href="\/companies"[\s\S]*href="\/profile"[\s\S]*href="\/insights"/);
+  assert.match(r.text, /<a class="gear" href="\/settings" aria-label="Settings"/);
+  assert.match(r.text, /<nav class="subtabs" aria-label="Today">[\s\S]*href="\/filtered">Filtered out <span class="num" data-count="hidden">2<\/span>/);
   // Layout: the sidebar with today's run, the up-next strip, the focus card with its dock.
   // The Docket: a top bar, a deck (top card plus the cards beneath), a stamp on every card.
   assert.match(r.text, /<header class="top">[\s\S]*<nav class="tabs"/);
@@ -264,6 +267,30 @@ test('self-hosted fonts: allow-listed, woff2, cacheable; the CSP allows only thi
   assert.equal((await call('GET', '/fonts/../app.js')).status, 404);
   assert.equal((await call('GET', '/fonts/other.woff2')).status, 404);
   assert.match((await call('GET', '/')).headers['content-security-policy'], /font-src 'self'/);
+});
+
+test('product pages: every section renders, escapes store text, and refuses unknown ids', async () => {
+  const shown = store.matchResults().find((r) => r.status === 'shown');
+  const pages = ['/jobs', '/jobs?q=support&loc=dfw&min=55&status=all', '/companies', '/company/acme', `/job/${encodeURIComponent(shown.dedupe_key)}`, '/profile', '/insights', '/applications', '/resumes', '/welcome'];
+  for (const p of pages) {
+    const r = await call('GET', p);
+    assert.equal(r.status, 200, p);
+    assert.doesNotMatch(r.text, /<script>alert/, p);
+    assert.doesNotMatch(r.text, /\sstyle="/, p);
+  }
+  const job = (await call('GET', `/job/${encodeURIComponent(shown.dedupe_key)}`)).text;
+  assert.match(job, /<h1 class="title">Application Support Analyst<\/h1>/);
+  assert.match(job, /The posting<\/div><div class="posting">/);
+  const search = (await call('GET', '/jobs?q=Support')).text;
+  assert.match(search, /<table class="register">[\s\S]*Application Support Analyst/);
+  assert.match((await call('GET', '/jobs?q=QA')).text, /QA Analyst &lt;script&gt;/);
+  // Odd query values fall back to safe defaults instead of reaching SQL.
+  assert.equal((await call('GET', '/jobs?loc=%27%3BDROP&min=abc&status=nope&offset=-5')).status, 200);
+  assert.match((await call('GET', '/companies')).text, /<a href="\/company\/acme">Acme<\/a>/);
+  assert.match((await call('GET', '/profile')).text, /Skills and evidence/);
+  assert.match((await call('GET', '/insights')).text, /Most asked-for skills/);
+  assert.equal((await call('GET', '/job/nope')).status, 404);
+  assert.equal((await call('GET', '/company/nope')).status, 404);
 });
 
 test('escaping helpers', () => {
