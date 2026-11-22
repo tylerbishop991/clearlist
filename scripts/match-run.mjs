@@ -7,7 +7,8 @@
 import fs from 'node:fs';
 import { parseArgs } from 'node:util';
 import { openStore } from '../server/sourcing/store.js';
-import { dataPath, loadSettings, loadProfile } from '../server/config.js';
+import { dataPath, loadSettings, loadProfile, effectiveProfile } from '../server/config.js';
+import { matchingContext } from '../server/matching/context.js';
 import { runMatching } from '../server/matching/run.js';
 
 const ALL_LOCATIONS = ['dfw', 'remote_us', 'texas', 'us_other', 'remote_other', 'non_us', 'unknown'];
@@ -27,15 +28,16 @@ let store;
 try {
   store = openStore(values.db);
   const now = new Date().toISOString();
-  const jobs = store.openJobs({ locClasses: ALL_LOCATIONS, maxAgeDays: 90 });
+  const jobs = store.openJobs({ locClasses: ALL_LOCATIONS, maxAgeDays: 90, allCopies: true, asOf: now });
   if (!jobs.length) {
     // An empty store (or a failed sourcing run) must not replace today's results with nothing.
     console.error('match-run: no open jobs in the store; keeping the existing results');
     process.exitCode = 1;
     throw Object.assign(new Error('no open jobs'), { quiet: true });
   }
-  const run = runMatching(jobs, profile, { now, rejectRules: settings.rejectRules, showAt: settings.matching.showAt });
-  const saved = store.saveMatchRun(run.runDate, run.rows, { at: now });
+  const run = runMatching(jobs, effectiveProfile(settings, profile), { now, rejectRules: settings.rejectRules, showAt: settings.matching.showAt });
+  const saved = store.saveMatchRun(run.runDate, run.rows, { at: now, context: matchingContext(settings, profile) });
+  if (saved.skipped) throw new Error('a newer matching run already completed; its results were retained');
   console.log(`match-run ${run.runDate}: ${jobs.length} jobs, ${run.counts.shown} shown, ${run.counts.hidden} hidden`);
   try {
     const summary = { runDate: run.runDate, at: now, jobs: jobs.length, ...run.counts, pruned: saved.pruned };

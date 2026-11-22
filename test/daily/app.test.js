@@ -200,7 +200,7 @@ test('review cases: bad bodies, hidden jobs, Unsave, Done is today only, warning
   fs.writeFileSync(file, JSON.stringify({ profilePath: path.join(dir, 'nope.json') }));
   const w = (await post('/api/settings', { showAt: 60 })).json();
   assert.equal(w.shown, null);
-  assert.match(w.warning, /profile not found/);
+  assert.match(w.warning, /profile could not be loaded/);
   // A broken settings file still renders the Settings page with the problem.
   fs.writeFileSync(file, '{ broken');
   const s = await call('GET', '/settings');
@@ -279,8 +279,8 @@ test('product pages: every section renders, escapes store text, and refuses unkn
     assert.doesNotMatch(r.text, /\sstyle="/, p);
   }
   const job = (await call('GET', `/job/${encodeURIComponent(shown.dedupe_key)}`)).text;
-  assert.match(job, /<h1 class="title">Application Support Analyst<\/h1>/);
-  assert.match(job, /The posting<\/div><div class="posting">/);
+  assert.match(job, /<h1 class="title"[^>]*>Application Support Analyst<\/h1>/);
+  assert.match(job, /<details class="job-posting">\s*<summary>Employer’s full job description<\/summary><div class="posting">/);
   const search = (await call('GET', '/jobs?q=Support')).text;
   assert.match(search, /<ol class="jlist">[\s\S]*Application Support Analyst/);
   assert.match((await call('GET', '/jobs?tab=all&q=QA')).text, /QA Analyst &lt;script&gt;/);

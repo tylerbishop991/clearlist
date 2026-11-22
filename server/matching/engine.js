@@ -10,16 +10,18 @@
 //     eligibleLocations: ['dfw', 'remote_us'],        // seniority is a reject rule now (reject-rules.js)
 //     dealBreakers: ['24/7 on-call'], maxAgeDays: 45 }
 import { extractRequirements } from './requirements.js';
+import { findSkills, SKILLS } from './skills.js';
 import { classifyRole } from '../sourcing/classify.js';
 import { rejectReasons, DEFAULT_REJECT_RULES } from './reject-rules.js';
 
-// 2: instant-reject rules (reject-rules.js), settings-driven, replace the seniority ceiling.
-export const ENGINE_VERSION = 2;
+// 3: exact tool requirements and explicit credited profile skill IDs.
+export const ENGINE_VERSION = 3;
 export const SHOW_AT = 60;
 
 const AGENCIES = /\b(robert half|teksystems|insight global|apex systems|kforce|cybercoders|randstad|aerotek|experis|kelly services|adecco|beacon hill|motion recruitment|collabera|judge group|vaco|hays|modis|signature consultants|matrix resources|genesis10)\b/i;
 
 const LEVELS = { basic: 1, intermediate: 2, advanced: 3 };
+const NONCLAIM = /\b(?:not|never|no|without|(?:do|does|did|have|has|had|is|was)n['’]t|learning|studying|(?:still|currently) developing|aspiring to|plan(?:ning)? to learn)\b/i;
 const days = (from, to) => (Date.parse(to) - Date.parse(from)) / 86400000;
 
 /**
@@ -47,9 +49,35 @@ export function hardFilterReasons(job, profile, now, { rejectRules = DEFAULT_REJ
   return reasons;
 }
 
+// An entry is an explicit claim for its own ID only. A listed gap wins over conflicting fields.
+// Keep independent positive observations, never promote a caveat or another skill named in prose.
+function profileFact(id, profile, gaps) {
+  const entry = profile.skills?.[id];
+  if (!entry || typeof entry !== 'object' || Array.isArray(entry) || gaps.includes(id)) return null;
+  const evidence = typeof entry.evidence === 'string' ? entry.evidence.trim() : '';
+  if (!evidence) {
+    // Older profiles sometimes record only a level or time spent under the skill's exact ID.
+    return Object.hasOwn(LEVELS, entry.level) || (Number.isFinite(entry.years) && entry.years > 0)
+      ? { ...entry, evidence: '', skill: id } : null;
+  }
+  const excluded = (text) => gaps.some((gap) => Object.hasOwn(SKILLS, gap) && SKILLS[gap].test(text));
+  if (!NONCLAIM.test(evidence) && !excluded(evidence)) return { ...entry, evidence, skill: id };
+
+  const positive = [];
+  for (const part of evidence.split(/[();\n]+|(?<=[.!?])\s+|\s+but\s+/i).map((s) => s.trim()).filter(Boolean)) {
+    if (NONCLAIM.test(part)) {
+      const mentioned = findSkills(part);
+      // An unqualified caveat ("still learning") can refer to the skill itself.
+      if (!mentioned.length || mentioned.includes(id)) return null;
+    } else if (!excluded(part)) {
+      positive.push(part);
+    }
+  }
+  return positive.length ? { ...entry, evidence: positive.join('; '), skill: id } : null;
+}
+
 /** Judge one requirement against the profile: matched, partial, gap or unknown. */
 export function judgeRequirement(req, profile) {
-  const has = (id) => Boolean(profile.skills[id]);
   if (req.type === 'clearance') return { outcome: profile.hasClearance ? 'matched' : 'gap', facts: [] };
   if (req.type === 'education') return { outcome: profile.hasDegree ? 'matched' : 'partial', facts: [] };
   if (req.type === 'years') {
@@ -57,12 +85,14 @@ export function judgeRequirement(req, profile) {
     if (profile.totalYears >= req.years) return { outcome: 'matched', facts: [] };
     return { outcome: profile.totalYears + 2 >= req.years ? 'partial' : 'gap', facts: [] };
   }
-  const held = req.skills.filter(has);
-  const honestGap = req.skills.some((id) => profile.gaps.includes(id)) && !held.length;
-  const facts = held.map((id) => ({ skill: id, ...profile.skills[id] }));
-  let outcome;
-  if (req.anyOf) outcome = held.length ? 'matched' : 'gap';
-  else outcome = held.length === req.skills.length ? 'matched' : held.length ? 'partial' : 'gap';
+  const gaps = Array.isArray(profile.gaps) ? profile.gaps : [];
+  const facts = req.skills.map((id) => profileFact(id, profile, gaps)).filter(Boolean);
+  const held = new Set(facts.map((f) => f.skill));
+  // Older or injected requirements still use the single anyOf flag.
+  const clauses = req.skillClauses ?? [req.anyOf ? req.skills.map((id) => [id]) : [req.skills]];
+  const missing = clauses.filter((choices) => !choices.some((ids) => ids.every((id) => held.has(id))));
+  const honestGap = missing.some((choices) => choices.some((ids) => ids.some((id) => gaps.includes(id))));
+  let outcome = !facts.length ? 'gap' : missing.length ? 'partial' : 'matched';
   // Asked years beyond what the profile has for these skills: matched becomes partial.
   if (outcome === 'matched' && req.years && facts.every((f) => (f.years ?? 0) < req.years)) outcome = 'partial';
   // Asked level above the profile's: one step short is partial, two steps short is a gap.
@@ -77,10 +107,11 @@ export function judgeRequirement(req, profile) {
 /**
  * Score and explain one job. `requirements` defaults to the built-in extractor.
  * `rejectRules` = resolved settings (config.loadSettings().rejectRules); defaults when omitted.
- * @returns {{ status: 'shown'|'hidden', score: number, confidence: 'normal'|'limited', reasons: string[], rejectedBy: string[], shownBecause: string[], watchOut: string[], requirements: object[], engineVersion: number }}
+ * @returns {{ status: 'shown'|'hidden', score: number, confidence: 'normal'|'limited', reasons: string[], rejectedBy: string[], shownBecause: string[], creditedSkills: string[], watchOut: string[], requirements: object[], engineVersion: number }}
  */
 export function matchJob(job, profile, { requirements = extractRequirements(job.description), now = new Date().toISOString(), rejectRules = DEFAULT_REJECT_RULES, showAt = SHOW_AT } = {}) {
   const judged = requirements.map((r) => ({ ...r, ...judgeRequirement(r, profile) }));
+  const creditedSkills = [...new Set(judged.flatMap((r) => r.facts.map((f) => f.skill)))];
   const readable = judged.filter((r) => r.outcome !== 'unknown');
   const credit = (r) => (r.outcome === 'matched' ? 1 : r.outcome === 'partial' ? 0.5 : 0);
   const sum = (list) => list.reduce((s, r) => s + credit(r), 0);
@@ -114,5 +145,5 @@ export function matchJob(job, profile, { requirements = extractRequirements(job.
   if (seniorPenalty) watchOut.push('Senior title: likely above your current level');
   if (confidence === 'limited') watchOut.push('Limited details in the posting, so this score is less certain');
 
-  return { status: reasons.length ? 'hidden' : 'shown', score, confidence, reasons, rejectedBy, shownBecause, watchOut, requirements: judged, engineVersion: ENGINE_VERSION };
+  return { status: reasons.length ? 'hidden' : 'shown', score, confidence, reasons, rejectedBy, shownBecause, creditedSkills, watchOut, requirements: judged, engineVersion: ENGINE_VERSION };
 }

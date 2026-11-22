@@ -2,6 +2,7 @@
 // value from the store or the network goes through esc() (text) or safeUrl() (links). One inline
 // <style> and one inline <script>, both allowed by a per-response nonce in the CSP, so nothing on
 // the page may use a style="" attribute: geometry lives in SVG attributes or classes.
+import { observationTime } from '../sourcing/representative.js';
 
 export function esc(v) {
   return String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -256,9 +257,6 @@ p.err { max-width:640px; margin:0 auto 16px; padding:10px 14px; border-radius:10
 .posting { font-size:15.5px; line-height:1.65; max-width:68ch; }
 .posting h3 { font:600 15px var(--sans); margin:20px 0 6px; }
 .posting p { margin:0 0 12px; } .posting ul { margin:0 0 12px; padding-left:20px; } .posting li { margin:4px 0; }
-.ledgerline { padding:8px 0; border-top:1px solid var(--rule); } .ledgerline:first-of-type { border-top:0; }
-.ledgerline .ask { font:500 12px var(--mono); letter-spacing:.04em; text-transform:uppercase; color:var(--muted); margin-bottom:4px; }
-.ledgerline .have { display:flex; gap:8px; align-items:baseline; } .ledgerline .have svg { color:var(--green); flex:none; transform:translateY(2px); }
 ol.timeline { list-style:none; margin:0; padding:0; }
 ol.timeline li { display:grid; grid-template-columns:120px 1fr; gap:10px; padding:5px 0; border-top:1px dashed var(--rule); font-size:14px; }
 ol.timeline li:first-child { border-top:0; }
@@ -302,7 +300,7 @@ ol.gaps li { display:flex; align-items:center; gap:10px; padding:8px 0; border-t
 .paper ol.gaps li { border-top-color:var(--rule); }
 /* The clean look (Jobs first): white, hairlines, one black action, colour only where it means something. */
 body.clean { --desk:#FFFFFF; --desk-2:#F4F4F1; --desk-ink:#141413; --desk-muted:#5E5E58; --desk-line:#E7E7E3; --lamp:none; --focus:#141413; --desk-green:#0A6B41; --desk-blue:#23409A; --desk-amber:#7A4A00; --desk-verm:#A8321A; color-scheme:light; background:#FFFFFF; }
-.board { max-width:1240px; margin:0 auto; padding:28px 24px 72px; color:var(--desk-ink); }
+.board { max-width:1240px; margin:0 auto; padding:6px 0 72px; color:var(--desk-ink); }
 .bh1 { display:flex; justify-content:space-between; align-items:flex-end; gap:16px 32px; flex-wrap:wrap; margin-bottom:18px; }
 .bh1 h1 { font:700 32px/1.15 var(--sans); letter-spacing:-.025em; margin:0; }
 .bh1 .sub { margin:6px 0 0; color:var(--desk-muted); font-size:15px; }
@@ -318,6 +316,15 @@ body.clean { --desk:#FFFFFF; --desk-2:#F4F4F1; --desk-ink:#141413; --desk-muted:
 .ob.quiet[aria-pressed="true"] { background:#F6E6E1; border-color:#E2B4A7; color:#8A2B14; }
 .ob:disabled { opacity:.6; cursor:progress; }
 .cb:focus-visible, .ob:focus-visible, .tab:focus-visible, .wc:focus-visible, .jl:focus-visible, .pane a:focus-visible, .bh1 .sub a:focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
+.jobs-screening { display:flex; flex-wrap:wrap; align-items:center; gap:2px 16px; padding:4px 12px; border:1px solid var(--desk-line); border-radius:8px; color:var(--desk-muted); font-size:13px; }
+.jobs-screening strong { color:var(--desk-ink); }
+.jobs-screening a { display:inline-flex; align-items:center; min-height:32px; margin-left:auto; color:var(--desk-ink); font-weight:600; text-underline-offset:3px; }
+.jobs-scored { margin:7px 0 12px; color:var(--desk-muted); font-size:13px; }
+.jobs-scored .fit-pending { margin-inline-start:8px; }
+.fit-pending { color:var(--desk-amber); }
+.listing-source { display:flex; align-items:center; flex-wrap:wrap; gap:0 10px; color:var(--desk-muted); font-size:13px; }
+.listing-source a { display:inline-flex; align-items:center; min-height:28px; color:var(--desk-ink); font-weight:600; text-underline-offset:3px; }
+.listing-source time { white-space:nowrap; }
 .tabs2 { display:flex; gap:2px; border-bottom:1px solid var(--desk-line); }
 .tab { display:inline-flex; align-items:center; gap:6px; min-height:44px; padding:0 14px; color:var(--desk-muted); text-decoration:none; font:600 14px var(--sans); border-bottom:2px solid transparent; margin-bottom:-1px; transition:color .16s var(--ease), border-color .16s var(--ease); }
 .tab span { font-weight:500; font-variant-numeric:tabular-nums; }
@@ -327,9 +334,11 @@ body.clean { --desk:#FFFFFF; --desk-2:#F4F4F1; --desk-ink:#141413; --desk-muted:
 .wc span { color:var(--desk-muted); font-variant-numeric:tabular-nums; } .wc:hover { background:#F6F6F3; } .wc.on { background:#141413; border-color:#141413; color:#fff; } .wc.on span { color:#D9D9D4; }
 .md { display:grid; grid-template-columns:minmax(320px, 420px) minmax(0,1fr); gap:28px; align-items:start; margin-top:16px; }
 .jlist { list-style:none; margin:0; padding:0; display:grid; gap:6px; }
-.jl { display:grid; grid-template-columns:40px minmax(0,1fr) auto; gap:12px; align-items:start; padding:14px; border:1px solid transparent; border-radius:12px; color:inherit; text-decoration:none; transition:background-color .16s var(--ease), border-color .16s var(--ease); }
+.ji { border:1px solid transparent; border-radius:12px; }
+.ji .listing-source { padding:0 14px 9px 66px; }
+.jl { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:12px; align-items:start; min-height:72px; padding:12px 14px; border-radius:12px; color:inherit; text-decoration:none; transition:background-color .16s var(--ease); }
 .jl:hover { background:#FAFAF8; }
-.ji.sel .jl { background:#fff; border-color:#141413; box-shadow:0 1px 2px rgba(20,20,19,.06), 0 6px 18px -8px rgba(20,20,19,.18); }
+.ji.sel { background:#fff; border-color:#141413; box-shadow:0 1px 2px rgba(20,20,19,.06), 0 6px 18px -8px rgba(20,20,19,.18); }
 .lg { width:40px; height:40px; border-radius:10px; display:grid; place-items:center; font:700 14px var(--sans); color:#fff; letter-spacing:.02em; }
 .lg.big { width:56px; height:56px; border-radius:14px; font-size:19px; }
 .lg.h0 { background:#2F5D50; } .lg.h1 { background:#4B3F8F; } .lg.h2 { background:#8A3B2E; } .lg.h3 { background:#245A86; } .lg.h4 { background:#6B4E16; } .lg.h5 { background:#7A2F5C; } .lg.h6 { background:#3D5A1E; } .lg.h7 { background:#4A4A46; }
@@ -341,11 +350,13 @@ body.clean { --desk:#FFFFFF; --desk-2:#F4F4F1; --desk-ink:#141413; --desk-muted:
 .tg { font:500 12px/1.5 var(--sans); padding:1px 8px; border-radius:6px; background:#F1F1EE; color:#45453F; }
 .tg[hidden] { display:none; }
 .tg.ghost { background:#FCEFDF; color:#7A4300; } .tg.you { background:#E7ECFA; color:#23409A; }
+.tg.fit-pending { background:#FCEFDF; color:var(--desk-amber); }
 .ms { text-align:center; min-width:40px; } .ms b { display:block; font:700 18px/1 var(--sans); font-variant-numeric:tabular-nums; } .ms small { display:block; font:500 11px var(--sans); color:var(--desk-muted); margin-top:4px; }
 .ms.strong b { color:#0A6B41; } .ms.good b { color:#23409A; } .ms.fair b { color:#7A4A00; }
 .cb.more { margin:16px 0 0; width:100%; background:#fff; color:var(--desk-ink); border:1px solid #D9D9D4; } .cb.more:hover { background:#F4F4F1; }
 .dcol { position:sticky; top:84px; max-height:calc(100vh - 100px); overflow:auto; border:1px solid var(--desk-line); border-radius:16px; background:#fff; box-shadow:0 1px 2px rgba(20,20,19,.04); }
 .pane { padding:28px 32px 24px; }
+.pane .listing-source { margin-top:8px; }
 .ph { display:grid; grid-template-columns:56px minmax(0,1fr) auto; gap:16px; align-items:start; }
 .pt h2 { font:700 24px/1.25 var(--sans); letter-spacing:-.015em; margin:0; text-wrap:balance; }
 .pco { margin:4px 0 0; color:var(--desk-muted); font-size:15px; } .pco a { color:var(--desk-ink); font-weight:600; text-decoration:none; } .pco a:hover { text-decoration:underline; }
@@ -367,18 +378,160 @@ body.clean { --desk:#FFFFFF; --desk-2:#F4F4F1; --desk-ink:#141413; --desk-muted:
 .full { margin:18px 0 0; padding-top:16px; border-top:1px solid var(--desk-line); font-size:14px; } .full a { color:var(--desk-ink); font-weight:600; }
 .empty2 { padding:48px 0; color:var(--desk-muted); }
 .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+
+.job-detail { max-width:52rem; margin:0 auto; color:var(--desk-ink); overflow-wrap:anywhere; }
+.job-detail .job-back { display:inline-flex; align-items:center; min-height:44px; margin:0 0 8px; color:var(--desk-muted); font-weight:600; text-underline-offset:3px; }
+.job-detail .job-header { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:start; gap:14px 24px; padding-bottom:8px; }
+.job-detail > .listing-source { margin-bottom:12px; }
+.job-detail > .listing-source:has(+ .jobs-scored) { margin-bottom:0; }
+.job-detail h1 { margin:0; font:700 clamp(24px, 4vw, 36px)/1.15 var(--sans); letter-spacing:-.025em; }
+.job-detail .score2 { padding-top:3px; }
+.job-detail .score2 b { font-size:26px; }
+.job-detail .score2 small { font-size:13px; margin-left:2px; }
+.job-detail .facts2 { grid-column:1 / -1; margin:0; }
+.job-detail .job-actions { display:flex; flex-wrap:wrap; gap:8px 12px; align-items:center; padding:4px 0 20px; }
+.job-detail .job-section { border-top:1px solid var(--desk-line); padding:18px 0; }
+.job-detail h2 { margin:0 0 10px; font:700 18px/1.3 var(--sans); }
+.job-detail .job-evidence { list-style:none; margin:0; padding:0; display:grid; gap:12px; }
+.job-detail .job-evidence > li { display:flex; align-items:flex-start; gap:10px; }
+.job-detail .job-evidence > li > div { flex:1; min-width:0; }
+.job-detail .job-evidence svg { color:var(--desk-green); flex:none; margin-top:4px; }
+.job-detail .job-evidence p { font-size:15px; margin:0; }
+.job-detail .job-proof-label { font-weight:650; }
+.job-detail .job-source { color:var(--desk-muted); font-size:14px; }
+.job-detail .job-source summary { cursor:pointer; min-height:44px; padding:11px 0; font-weight:600; }
+.job-detail .job-source ul { margin:0 0 8px; padding-inline-start:20px; }
+.job-detail .job-muted { margin:0; color:var(--desk-muted); }
+.job-detail .job-posting { border-top:1px solid var(--desk-line); }
+.job-detail .job-posting summary { cursor:pointer; min-height:44px; padding:13px 0; color:var(--desk-ink); font:600 16px/1.4 var(--sans); }
+.job-detail .job-posting .posting { padding-bottom:12px; }
+.job-detail a:focus-visible, .job-detail summary:focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
+.job-detail .job-secondary h2 { font-size:15px; }
+.job-detail .job-secondary a, .job-detail .timeline .when { color:var(--desk-muted); }
+.job-detail .job-secondary a { display:inline-flex; align-items:center; min-height:44px; }
+.job-detail .timeline li { border-color:var(--desk-line); }
+
+/* Jobs and job detail share the accepted compact treatment. */
+body.clean { --desk:#faf9f5; --desk-2:#f2f1eb; --desk-line:#dedfd6; --desk-ink:#222623; --desk-muted:#535e55; background:var(--desk); }
+body.clean .top { background:#fffefc; }
+.clean .brand { font-family:var(--serif); letter-spacing:-.025em; }
+.board .bh1 { align-items:center; margin-bottom:15px; }
+.board .bh1 h1 { font:650 clamp(34px,5vw,47px)/1.04 var(--serif); letter-spacing:-.04em; }
+.jobs-heading { display:flex; flex-wrap:wrap; align-items:center; column-gap:16px; }
+.decision-history-link { display:inline-flex; align-items:center; min-height:44px; color:var(--desk-muted); font-size:13px; font-weight:650; text-underline-offset:3px; }
+.board .bsearch { max-width:440px; }
+.decision-history { max-width:760px; margin-inline:auto; }
+.decision-history .job-back { display:inline-flex; align-items:center; min-height:44px; }
+.decision-history h1 { margin:9px 0 4px; font:650 clamp(34px,5vw,47px)/1.04 var(--serif); letter-spacing:-.04em; }
+.decision-history p { margin:0; color:var(--desk-muted); font-size:14px; }
+.decision-history-list { margin:16px 0 0; padding:0 14px; border:1px solid var(--desk-line); border-radius:9px; background:#fffefc; list-style:none; }
+.decision-history-row { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:5px 14px; padding:4px 0 10px; }
+.decision-history-row + .decision-history-row { border-top:1px solid var(--desk-line); }
+.decision-history-row h2 { margin:0; font:710 16px/1.3 var(--sans); overflow-wrap:anywhere; }
+.decision-history-row h2 a { display:inline-flex; align-items:center; min-height:44px; color:var(--desk-ink); text-underline-offset:3px; }
+.decision-history-state strong { color:var(--desk-ink); }
+.decision-history-pages { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0; }
+.jobs-screening { gap:3px 12px; min-height:46px; background:var(--desk-2); }
+.screening-values { display:flex; flex-wrap:wrap; gap:0 10px; }
+.screening-values span + span::before { content:'·'; margin-right:10px; }
+.jobs-screening a { min-height:44px; }
+.board .tabs2 { margin-top:9px; }
+.jobs-result-controls { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px 12px; padding:8px 0; }
+.jobs-result-controls > div { min-width:0; }
+.jobs-result-controls .jobs-scored { display:inline; margin:0 0 0 8px; }
+.jobs-result-controls .listing-retry { margin:0 0 0 8px; }
+.jobs-freshness { display:flex; flex-wrap:wrap; gap:2px; border-radius:8px; background:var(--desk-2); padding:2px; }
+.jobs-freshness a { display:inline-flex; align-items:center; min-height:44px; border-radius:6px; padding:0 9px; color:var(--desk-muted); text-decoration:none; font-size:13px; font-weight:650; }
+.jobs-freshness a[aria-current] { background:#fffefc; color:var(--desk-ink); box-shadow:0 1px 3px #22262320; }
+.board .md { margin-top:7px; grid-template-columns:minmax(320px,380px) minmax(0,1fr); gap:24px; }
+.board .listing-age, .board .jc { font-size:12.5px; }
+.board .jm { min-width:0; overflow-wrap:anywhere; }
+.board .listing-row-tail { display:grid; justify-items:end; gap:4px; max-width:105px; }
+.board .ji.sel, .board .dcol { background:#fffefc; }
+.board .pane { padding:21px clamp(17px,3vw,29px); }
+.jobs-empty { padding:26px 16px; border:1px solid var(--desk-line); border-radius:9px; }
+.jobs-empty p { margin:6px 0 0; }
+.listing-view { color:var(--desk-ink); }
+.listing-heading { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:3px 12px; }
+.listing-heading .title { margin:0; overflow-wrap:anywhere; font:730 clamp(23px,3vw,31px)/1.1 var(--sans); letter-spacing:-.03em; }
+.listing-company { margin:0 0 3px; color:var(--desk-muted); font-size:13px; font-weight:620; }
+.listing-company a { color:inherit; text-underline-offset:3px; }
+.listing-meta { margin:4px 0 0; color:var(--desk-muted); font-size:13px; }
+.listing-fit { margin:0; color:var(--desk-green); font-size:13px; font-weight:650; }
+.listing-fit.fit-pending { color:var(--desk-amber); }
+.listing-observation { margin:13px 0 10px; padding:6px 11px 0; border:1px solid var(--desk-line); border-radius:7px; background:var(--desk); font-size:13px; }
+.listing-observation-top { display:flex; flex-wrap:wrap; align-items:center; gap:2px 12px; }
+.listing-observation-top a { display:inline-flex; align-items:center; min-height:44px; font-weight:650; text-underline-offset:3px; }
+.listing-observation-top span { color:var(--desk-muted); }
+.listing-observation-top .fit-pending { color:var(--desk-amber); }
+.listing-disclosure summary, .listing-view .job-posting summary { min-height:44px; padding-block:10px; cursor:pointer; color:var(--desk-muted); font:600 13px/1.5 var(--sans); }
+.listing-disclosure dl { display:grid; gap:5px; margin:0 0 10px; }
+.listing-disclosure dl div { display:grid; grid-template-columns:minmax(100px,1fr) 2fr; gap:7px; }
+.listing-disclosure dd { margin:0; overflow-wrap:anywhere; }
+.listing-disclosure dt, .listing-disclosure q { color:var(--desk-muted); }
+.listing-disclosure ul { margin:0 0 8px; padding-inline-start:18px; }
+.listing-section { margin:9px 0; }
+.listing-section h2, .listing-section h3 { margin:0 0 6px; font:700 16px/1.35 var(--sans); }
+.listing-view .job-evidence { display:grid; gap:8px; margin:0; padding:0; list-style:none; }
+.listing-view .job-evidence > li { display:flex; gap:8px; min-width:0; font-size:14px; }
+.listing-view .job-evidence > li > div { min-width:0; }
+.listing-view .job-evidence svg { color:var(--desk-green); flex:none; margin-top:4px; }
+.listing-view .job-evidence p { margin:0; color:var(--desk-muted); overflow-wrap:anywhere; }
+.listing-caveat { padding:8px 10px; border-radius:7px; background:#f7ecdb; color:#754516; }
+.listing-caveat ul { margin:0; padding-left:18px; font-size:14px; }
+.listing-actions { display:flex; flex-wrap:wrap; align-items:center; gap:7px; padding:9px 0 12px; }
+.listing-actions [hidden], .listing-dialog [hidden] { display:none; }
+.listing-decision-label { color:var(--desk-green); font-weight:650; font-size:13px; }
+.listing-action-message { flex:1 0 100%; margin:0; color:var(--desk-muted); font-size:13px; }
+.listing-skills, .listing-view .job-posting { border-top:1px solid var(--desk-line); }
+.listing-skills .chips2 { margin-bottom:8px; }
+.listing-view .job-posting { padding-bottom:3px; }
+.listing-dialog { width:min(100% - 24px,550px); max-height:calc(100% - 24px); overflow:auto; padding:18px; border:1px solid var(--desk-line); border-radius:12px; background:#fffefc; color:#222623; box-shadow:0 14px 60px #17201748; }
+.listing-dialog::backdrop { background:#22262369; }
+.listing-dialog form { display:grid; gap:9px; }
+.listing-dialog form h2 { margin:0; font:700 24px/1.2 var(--sans); }
+.listing-dialog form p { margin:0; }
+.listing-dialog label, .listing-dialog legend { font-weight:650; font-size:14px; }
+.listing-dialog :is(select,textarea,input:not([type='checkbox'])) { width:100%; min-height:44px; padding:6px 8px; border:1px solid #c3c8bf; border-radius:7px; background:#fffefc; color:#222623; font:14px var(--sans); }
+.listing-dialog fieldset { min-width:0; border:0; padding:0; margin:0; }
+.listing-dialog details:not([open]) > :not(summary) { display:none; }
+.listing-dialog input[type='checkbox'] { width:24px; height:24px; flex:none; margin:0; accent-color:var(--desk-green); }
+.listing-choices { display:flex; flex-wrap:wrap; gap:0 12px; }
+.listing-choices label, .listing-filter-check, .listing-role-options label { display:flex; align-items:center; gap:6px; min-height:44px; }
+.listing-role-options > div { display:flex; align-items:center; gap:5px; }
+.listing-role-options label { flex:1; }
+.listing-role-options button { min-width:44px; }
+.listing-filter-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+.listing-filter-grid input { margin-top:3px; }
+.listing-impact { padding:8px 10px; border-radius:7px; background:#eaf1e9; color:#225b42; font-size:14px; }
+.listing-impact p + p { margin-top:5px; }
+.listing-dialog-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:center; gap:7px; }
+.listing-more-settings { display:inline-flex; align-items:center; min-height:44px; margin-right:auto; font-size:13px; }
+.listing-dialog [role='alert'] { color:#8c301e; }
+
 @media (max-width:960px) {
   .md { grid-template-columns:minmax(0,1fr); }
   .dcol { display:none; }
-  .ji.sel .jl { border-color:transparent; box-shadow:none; background:none; }
-  .jl { border-bottom:1px solid var(--desk-line); border-radius:0; }
+  .ji, .ji.sel { border-color:transparent; border-bottom-color:var(--desk-line); border-radius:0; box-shadow:none; background:none; }
+  .board .md { display:block; }
+  .board .ji.sel { background:transparent; }
 }
 @media (max-width:600px) {
-  .board { padding:20px 16px 56px; }
+  .jobs-screening a { min-height:44px; margin-left:0; }
+  .listing-source a { min-height:44px; }
+  .ji .listing-source { padding-inline:56px 4px; }
+  .job-detail { padding:0 4px; }
+  .job-detail .job-header { column-gap:12px; }
+  .job-detail .score2 b { font-size:24px; }
+  .board { padding:0 2px 56px; }
+  .board .bh1 { gap:9px; margin-bottom:11px; }
+  .screening-values { font-size:12px; }
+  .listing-observation dl div { grid-template-columns:minmax(100px,1fr) 1.65fr; }
+  .listing-filter-grid { grid-template-columns:1fr; gap:4px; }
   .bh1 h1 { font-size:26px; }
   .bsearch { flex-basis:100%; max-width:none; }
   .tab { padding:0 10px; }
-  .jl { padding:14px 4px; }
+  .jl { padding:12px 4px 5px; }
 }
 .gapstamp { font:500 10.5px var(--mono); letter-spacing:.1em; text-transform:uppercase; color:var(--desk-amber); border:2px solid currentColor; border-radius:4px; padding:1px 5px; transform:rotate(-4deg); display:inline-block; }
 .paper .gapstamp { color:var(--amber); }
@@ -500,6 +653,45 @@ export function when(iso, now) {
   return d.toDateString() === n.toDateString() ? time : `${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}, ${time}`;
 }
 
+const DATE_UTC = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' });
+const LISTING_CLOCK = new Intl.DateTimeFormat('en-US', {
+  year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
+  timeZone: 'America/Chicago', timeZoneName: 'short',
+});
+
+/** Only well-formed, non-future timestamps can describe a recorded event. */
+export function recordedTimestamp(iso, now) {
+  const value = observationTime(iso);
+  return value !== null && value <= Date.parse(now) ? value : null;
+}
+export function recordedTime(iso, now) {
+  const value = recordedTimestamp(iso, now);
+  return value === null ? '' : `<time datetime="${new Date(value).toISOString()}">${esc(LISTING_CLOCK.format(value))}</time>`;
+}
+
+function scoredTime(scoredAt, runDate, now) {
+  const scored = recordedTime(scoredAt, now);
+  if (scored || typeof runDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(runDate)) return scored;
+  const start = `${runDate}T00:00:00.000Z`;
+  return recordedTime(start, now) ? `<time datetime="${runDate}">${esc(DATE_UTC.format(Date.parse(start)))}</time>` : '';
+}
+
+export function resultsStatus({ scoredAt, runDate, now, matchState, message }) {
+  const scored = scoredTime(scoredAt, runDate, now);
+  const rematch = matchState === 'failed' ? 'Re-match failed' : matchState === 'pending' ? 'Re-match pending' : '';
+  return `<p class="jobs-scored">${scored ? `Results scored ${scored}` : 'Results score date unavailable'}${rematch ? ` <span class="fit-pending">${rematch}${message ? ` · ${esc(message)}` : ''}</span>` : ''}</p>`;
+}
+
+const ATS_NAMES = { adp: 'ADP', ashby: 'Ashby', eightfold: 'Eightfold', greenhouse: 'Greenhouse', jobvite: 'Jobvite', lever: 'Lever', oracle: 'Oracle', workday: 'Workday' };
+export function listingSource({ url, ats, last_seen_at, board_status, board_last_checked_at }, now) {
+  const source = safeUrl(url);
+  const name = Object.hasOwn(ATS_NAMES, ats) ? ` · ${ATS_NAMES[ats]}` : '';
+  const lastSeen = recordedTime(last_seen_at, now);
+  const failed = board_status === 'error' && lastSeen && Date.parse(board_last_checked_at) > Date.parse(last_seen_at)
+    ? recordedTime(board_last_checked_at, now) : '';
+  return `<div class="listing-source">${source === '#' ? '<span>Employer source unavailable</span>' : `<a href="${esc(source)}" target="_blank" rel="noopener noreferrer">Employer source${name} ↗</a>`}<span>${lastSeen ? `Last seen on employer site ${lastSeen}` : 'Source date unavailable'}</span>${failed ? `<span class="fit-pending">Latest source check failed ${failed}</span>` : ''}</div>`;
+}
+
 const daysAgo = (iso, now) => (iso ? Math.max(0, Math.floor((Date.parse(now) - Date.parse(iso)) / 86400000)) : null);
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 // "Troy, MI; Allen, TX; ..." becomes "Troy, MI and 9 more places".
@@ -572,14 +764,15 @@ export function monogram(company) {
 }
 
 const scoreOf = (r) => Math.max(0, Math.min(100, Math.round(Number(r.score) || 0)));
-const peekText = (r) => `${r.company} · ${scoreOf(r)}`;
+const FIT_WAIT = 'Fit needs re-checking';
+const peekText = (r) => `${r.company} · ${r.fitNeedsRecheck ? FIT_WAIT : scoreOf(r)}`;
 
 // One tick per job in today's progress row: decided ticks are coloured marks; jobs still to decide
 // are buttons (a listbox), so the row doubles as the way to jump to any job.
 function row(r, i, sel) {
   const n = scoreOf(r);
-  const label = `${r.title} at ${r.company}, match ${n} of 100, ${band(n)[1]}${r.confidence === 'limited' ? ', limited details' : ''}`;
-  return `<button type="button" class="row tick" role="option" id="row-${i}" aria-selected="${i === sel}" aria-controls="job-${i}" data-i="${i}" aria-label="${esc(label)}" title="${esc(`${r.title} · ${r.company} · ${n}`)}"><i></i></button>`;
+  const fit = r.fitNeedsRecheck ? FIT_WAIT : `match ${n} of 100, ${band(n)[1]}${r.confidence === 'limited' ? ', limited details' : ''}`;
+  return `<button type="button" class="row tick" role="option" id="row-${i}" aria-selected="${i === sel}" aria-controls="job-${i}" data-i="${i}" aria-label="${esc(`${r.title} at ${r.company}, ${fit}`)}" title="${esc(`${r.title} · ${peekText(r)}`)}"><i></i></button>`;
 }
 
 // 20-tick ruler filled to the score.
@@ -596,11 +789,10 @@ function detail(r, i, sel, now) {
   const saved = r.action?.action === 'saved';
   const n = scoreOf(r);
   const [cls, word] = band(n);
-  const evs = r.shown_because.map(evidence);
-  // A skill is marked as yours when "why it's a match" names it (the evidence came from your profile).
-  const why = r.shown_because.join(' ').toLowerCase();
-  const hasSkill = (k) => k.toLowerCase().split('/').some((part) => part.length > 1 && why.includes(part.trim()));
-  const warns = [...r.watch_out, ...s.flags, ...(r.reposts ? [`Reposted ${r.reposts}x in 90 days (closed and posted again)`] : [])];
+  const evs = r.fitNeedsRecheck ? [] : r.shown_because.map(evidence);
+  const credited = new Set(!r.fitNeedsRecheck && Array.isArray(r.credited_skills) ? r.credited_skills : []);
+  const skillChips = s.skills.map((label, index) => `<span class="chip${credited.has(s.skillIds?.[index]) ? ' have' : ''}">${esc(label)}</span>`).join('');
+  const warns = [...(r.fitNeedsRecheck ? [] : r.watch_out), ...s.flags, ...(r.reposts ? [`Reposted ${r.reposts}x in 90 days (closed and posted again)`] : [])];
   const facts = [
     s.pay ? `<span class="pay">${esc(s.pay)}</span>` : '<span>Pay not listed</span>',
     `<span>${esc(s.setup || LOC_SHORT[r.loc_class] || 'Setup not listed')}</span>`,
@@ -613,13 +805,13 @@ function detail(r, i, sel, now) {
 <div class="cardhead"><div><div class="kicker">${esc(r.company)} · ${esc(places(r.location))}</div>
 <h2 class="title"><a href="${url}" target="_blank" rel="noopener noreferrer">${esc(r.title)}</a></h2>
 <div class="facts num">${facts}</div></div>
-<div class="score ${cls}" role="img" aria-label="Match ${n} of 100, ${word}${r.confidence === 'limited' ? ', limited details' : ''}"><span class="big" aria-hidden="true">${n}</span><span class="word" aria-hidden="true">${r.confidence === 'limited' ? `${word} · few details` : word}</span>${ruler(n)}</div></div>
+${r.fitNeedsRecheck ? `<p class="score word">${FIT_WAIT}</p>` : `<div class="score ${cls}" role="img" aria-label="Match ${n} of 100, ${word}${r.confidence === 'limited' ? ', limited details' : ''}"><span class="big" aria-hidden="true">${n}</span><span class="word" aria-hidden="true">${r.confidence === 'limited' ? `${word} · few details` : word}</span>${ruler(n)}</div>`}</div>
 ${evs.length ? `<div class="sec why"><div class="label">Why it matches</div>${evs.map((e) => (e.label
     ? `<details class="ev"><summary>${SVG.check}<b>${esc(e.label)}</b><span>${esc(e.ev)}</span></summary><div class="orig">Posting asks: ${esc(shorten(e.ask, 300))}</div></details>`
     : `<div class="ev"><div class="line">${SVG.check}<span>${esc(shorten(e.ev))}</span></div></div>`)).join('')}</div>` : ''}
 ${warns.length ? `<div class="sec watch"><div class="label">Watch out</div>${warns.map((w) => `<div class="warnline">${esc(shorten(w))}</div>`).join('')}</div>` : ''}
 ${s.mustHave.length ? `<div class="sec asks"><div class="label">They ask for</div><ul class="asks">${s.mustHave.slice(0, 6).map((m) => `<li>${esc(shorten(m))}</li>`).join('')}</ul></div>` : ''}
-${s.skills.length ? `<div class="sec skills"><div class="label">Skills</div><div class="chips">${s.skills.map((k) => `<span class="chip${hasSkill(k) ? ' have' : ''}">${esc(k)}</span>`).join('')}</div></div>` : ''}
+${skillChips ? `<div class="sec skills"><div class="label">Skills</div><div class="chips">${skillChips}</div></div>` : ''}
 <div class="actions dock"><button type="button" class="b navb" data-nav="-1" aria-label="Previous job" title="Previous job (k)">←</button><button type="button" class="b navb" data-nav="1" aria-label="Next job" title="Next job (j)">→</button><span class="spacer"></span>
 <button type="button" class="b nfm" data-act="not_for_me">Pass <kbd>n</kbd></button>${saved ? '<button type="button" class="b" data-act="cleared" title="Remove from saved">Unsave <kbd>s</kbd></button>' : '<button type="button" class="b" data-act="saved">Save <kbd>s</kbd></button>'}<button type="button" class="b applied" data-act="applied">Applied <kbd>a</kbd></button><a class="b primary" href="${url}" target="_blank" rel="noopener noreferrer"><span>Open<span class="wide"> posting</span></span> ↗</a></div>
 </section>`;
@@ -642,7 +834,7 @@ export function renderToday({ status, shown, done, counts, now, nonce, nav }) {
   const ordered = [...open, ...saved];
   const sel = 0;
   const count = (a) => done.filter((r) => r.action.action === a).length;
-  const strong = open.filter((r) => r.score >= 80).length;
+  const strong = open.filter((r) => !r.fitNeedsRecheck && r.score >= 80).length;
   const day = new Date(now).toLocaleDateString('en-US', { weekday: 'short', day: 'numeric', month: 'short' });
   const decided = [...done].sort((a, b) => a.action.id - b.action.id).map((r) => `<span class="tick ${r.action.action === 'applied' ? 'ap' : 'no'}" title="${esc(r.title)}"><i></i></span>`).join('');
   const options = (open.length ? `<div role="group" aria-label="To review">${open.map((r, i) => row(r, i, sel)).join('')}</div>` : '')
@@ -667,7 +859,7 @@ ${REASON_POP}${KEYS}`;
 // Done: a ledger of stamped slips.
 export function renderDone({ status, done, saved, decidedEarlier, now, nonce, nav }) {
   const sorted = [...done].sort((a, b) => b.action.id - a.action.id);
-  const slip = (r, stamp, action) => `<div class="slip paper"><span class="stampcell">${stamp}</span><div><div class="t"><a href="${esc(safeUrl(r.url))}" target="_blank" rel="noopener noreferrer">${esc(r.title)}</a></div><div class="co">${esc(r.company)}</div></div><span class="sc ${band(scoreOf(r))[0]}" aria-label="Match ${scoreOf(r)}">${scoreOf(r)}</span><div>${`<span class="when">${r.action && r.action.action !== 'saved' ? esc(when(r.action.at, now)) : 'On Today'}</span>`}${action}</div></div>`;
+  const slip = (r, stamp, action) => `<div class="slip paper"><span class="stampcell">${stamp}</span><div><div class="t"><a href="${esc(safeUrl(r.url))}" target="_blank" rel="noopener noreferrer">${esc(r.title)}</a></div><div class="co">${esc(r.company)}</div></div>${r.fitNeedsRecheck ? `<span class="fit-recheck">${FIT_WAIT}</span>` : `<span class="sc ${band(scoreOf(r))[0]}" aria-label="Match ${scoreOf(r)}">${scoreOf(r)}</span>`}<div>${`<span class="when">${r.action && r.action.action !== 'saved' ? esc(when(r.action.at, now)) : 'On Today'}</span>`}${action}</div></div>`;
   const undo = (r, label = 'Undo') => `<button type="button" class="b sm" data-undo="${esc(r.dedupe_key)}">${label}</button>`;
   const applied = sorted.filter((r) => r.action.action === 'applied').map((r) => slip(r, '<span class="status ap">Applied</span>', undo(r)));
   const nfm = sorted.filter((r) => r.action.action === 'not_for_me').map((r) => slip(r, `<button type="button" class="status no" data-chg="${esc(r.dedupe_key)}" title="Change the reason">Not for me${r.action.reason ? ` · ${esc(REASON_LABEL[r.action.reason] || r.action.reason)}` : ''} ▾</button>`, undo(r)));

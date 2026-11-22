@@ -6,18 +6,21 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loadSettings, saveSettings, settingsFrom, loadProfile as defaultLoadProfile } from '../config.js';
+import { loadSettings, saveSettings, settingsFrom, effectiveProfile, SEARCH_LOCATIONS, SEARCH_FAMILIES, loadProfile as defaultLoadProfile } from '../config.js';
 import { runMatching, groupLabel, localDate } from '../matching/run.js';
 import { summarize } from '../matching/summary.js';
 import { ACTIONS } from '../sourcing/store.js';
 import { runStatus } from './status.js';
 import { renderToday, renderDone, renderFiltered, renderSettings, NOT_FOR_ME_REASONS } from './render.js';
-import { renderJob, renderJobs, renderCompanies, renderCompany, renderProfile, renderInsights, renderApplications, renderResumes, renderWelcome } from './pages.js';
+import { renderJob, renderJobs, renderCompanies, renderCompany, renderProfile, renderInsights, renderApplications, renderResumes, renderWelcome, renderHistory } from './pages.js';
 import { jobBoard, jobTexts, jobByKey, searchJobs, companies, companyBySlug, insightsInputs, appliedJobs } from '../sourcing/reads.js';
 import { SKILL_NAMES } from '../matching/summary.js';
 import { DatabaseSync } from 'node:sqlite';
 import { annualPay } from './pay.js';
 import { boardQuery, boardModel, renderJobsBoard } from './board.js';
+import { screeningModel } from './screening.js';
+import { matchingContext, candidateBaseline, parseContext, fingerprint } from '../matching/context.js';
+import { observationTime } from '../sourcing/representative.js';
 
 const ALL_LOCATIONS = ['dfw', 'remote_us', 'texas', 'us_other', 'remote_other', 'non_us', 'unknown'];
 const LEVELS = ['senior', 'lead', 'staff', 'principal'];
@@ -30,10 +33,11 @@ const fontCache = new Map();
 
 /** Re-run matching over the store with the current settings and save it as today's run. */
 export function rematch({ store, settings, profile, now }) {
-  const jobs = store.openJobs({ locClasses: ALL_LOCATIONS, maxAgeDays: 90 });
+  const jobs = store.openJobs({ locClasses: ALL_LOCATIONS, maxAgeDays: 90, allCopies: true, asOf: now });
   if (!jobs.length) return { shown: 0, saved: false };
-  const run = runMatching(jobs, profile, { now, rejectRules: settings.rejectRules, showAt: settings.matching.showAt });
-  store.saveMatchRun(run.runDate, run.rows, { at: now });
+  const run = runMatching(jobs, effectiveProfile(settings, profile), { now, rejectRules: settings.rejectRules, showAt: settings.matching.showAt });
+  const saved = store.saveMatchRun(run.runDate, run.rows, { at: now, context: matchingContext(settings, profile) });
+  if (saved.skipped) return { shown: null, saved: false, stale: true };
   return { shown: run.counts.shown, saved: true };
 }
 
@@ -43,6 +47,19 @@ export function rematch({ store, settings, profile, now }) {
 export function createApp({ store, dir, port, now = () => new Date().toISOString(), loadProfile = defaultLoadProfile }) {
   const hosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
   const origins = new Set([...hosts].map((h) => `http://${h}`));
+  let screeningAttempt = null;
+  const attemptFile = path.join(dir, 'matching-status.json');
+  try { screeningAttempt = JSON.parse(fs.readFileSync(attemptFile, 'utf8')); } catch { /* no previous attempt */ }
+  function saveAttempt(state) {
+    screeningAttempt = state;
+    try {
+      fs.mkdirSync(dir, { recursive: true });
+      if (state) {
+        fs.writeFileSync(`${attemptFile}.tmp`, JSON.stringify(state));
+        fs.renameSync(`${attemptFile}.tmp`, attemptFile);
+      } else if (fs.existsSync(attemptFile)) fs.unlinkSync(attemptFile);
+    } catch { /* the current process still reports failure; context digests survive a restart */ }
+  }
 
   function send(res, status, type, body, nonce) {
     const headers = {
@@ -77,6 +94,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
 
   function todayModel() {
     const results = store.matchResults();
+    const current = currentProfile();
     const keys = results.map((r) => r.dedupe_key);
     const actions = store.latestActions(keys);
     const history = store.postingHistoryMany(keys.filter((_, i) => results[i].status === 'shown'));
@@ -85,8 +103,10 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     const done = [];
     let decidedEarlier = 0;
     for (const r of results) {
+      protectCurrentProof(r, current.context);
       if (r.status !== 'shown') continue;
       const action = actions.get(r.dedupe_key) || null;
+      if ((!r.closed_at && r.source_fit_ready !== 0) === false && !action) continue;
       const row = { ...r, action, reposts: history.get(r.dedupe_key)?.reposts || 0 };
       if (action && action.action !== 'saved') {
         // Done lists today's decisions; older ones stay out of the way (and out of the list).
@@ -143,7 +163,56 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     return { ...model, raw };
   }
   function currentProfile() {
-    try { return { profile: loadProfile(loadSettings({ dir })), problem: null }; } catch (err) { return { profile: null, problem: err.message }; }
+    try {
+      const settings = loadSettings({ dir });
+      const raw = loadProfile(settings);
+      return { profile: effectiveProfile(settings, raw), context: matchingContext(settings, raw), settings, problem: null };
+    } catch (err) { return { profile: null, context: null, problem: err.message }; }
+  }
+  function protectCurrentProof(row, context) {
+    const stored = parseContext(row.run_context);
+    if (!context || !stored || stored.profileHash !== context.profileHash) {
+      row.fitNeedsRecheck = true;
+      row.shown_because = [];
+      row.credited_skills = null;
+      row.watch_out = ['Profile evidence needs re-checking.'];
+    }
+    return row;
+  }
+  function capabilities(job, match, decision) {
+    const owned = Boolean(decision && decision.action !== 'cleared');
+    const eligible = (match?.status === 'shown' && match.run_date === store.latestRunDate()) || owned;
+    const available = (!job.closed_at && job.source_fit_ready !== 0) || owned;
+    return { canSave: eligible && available, canPass: eligible && available,
+      canApply: eligible && available, canUndo: Boolean(decision) };
+  }
+  function currentScreening(scoredAt, at, savedContext = null) {
+    let settings = null;
+    let profile = null;
+    try {
+      settings = loadSettings({ dir });
+      try { profile = effectiveProfile(settings, loadProfile(settings)); } catch { /* show unavailable location settings */ }
+    } catch { /* current settings are unavailable, not silently defaulted */ }
+    const changedAt = [];
+    for (const file of [path.join(dir, 'settings.json'), settings?.profilePath]) {
+      if (!file) continue;
+      try { changedAt.push(fs.statSync(file).mtimeMs); } catch { /* missing profile is already represented */ }
+    }
+    const currentContext = settings && profile ? matchingContext(settings, profile) : null;
+    const context = parseContext(savedContext);
+    const model = screeningModel({ settings, profile, scoredAt, now: at, changedAt: context ? [] : changedAt, attempt: screeningAttempt });
+    if (!model.matchState && scoredAt && (!context || !currentContext || context.revision !== currentContext.revision)) {
+      model.matchState = 'pending';
+      model.message = !context ? 'These results have no saved filter snapshot. Re-check to apply your current filters.'
+        : !currentContext || context.profileHash !== currentContext.profileHash ? 'Profile evidence changed. Re-check these results before using their fit evidence.'
+          : 'Current filters differ from the filters used for these results. Re-check to apply them.';
+    }
+    const controls = currentContext?.settings;
+    const asPatch = (value) => value ? { search: { eligibleLocations: value.eligibleLocations, targetFamilies: value.targetFamilies, dealBreakers: value.dealBreakers }, rejectRules: value.rejectRules, showAt: value.showAt } : null;
+    return { ...model, current: asPatch(controls), scoredSettings: asPatch(context?.settings),
+      baseline: currentContext ? candidateBaseline(store.openJobs({ locClasses: ALL_LOCATIONS, maxAgeDays: 90, allCopies: true, asOf: at }), currentContext) : null,
+      catalog: { locations: SEARCH_LOCATIONS.map((id) => ({ id, label: ({ dfw: 'DFW', remote_us: 'Remote (US)', texas: 'Texas', us_other: 'Elsewhere in the US', remote_other: 'Remote outside US', non_us: 'Outside US', unknown: 'Location unknown' })[id] })),
+        families: SEARCH_FAMILIES.map((id) => ({ id, label: ({ app_support: 'Application / production support', qa_test: 'QA / integration testing', sre_devops: 'SRE / DevOps', tech_support: 'Technical support', it_ops: 'IT operations' })[id] })) } };
   }
   const profileNames = (profile) => new Set(Object.keys(profile?.skills || {}).map((id) => String(SKILL_NAMES[id] || id).toLowerCase()));
   function profileModel() {
@@ -183,6 +252,17 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     const shown = store.matchResults().filter((r) => r.status === 'shown').length;
     return { profileOk: !!profile, profileProblem: problem, jobs, runs, shown };
   }
+  function historyModel(params) {
+    const offset = Math.max(0, Math.min(100000, Math.floor(Number(params.get('offset'))) || 0));
+    const where = 'a.id = (SELECT MAX(b.id) FROM user_actions b WHERE b.dedupe_key = a.dedupe_key) AND EXISTS (SELECT 1 FROM sourced_jobs j WHERE j.dedupe_key = a.dedupe_key)';
+    const total = store.db.prepare(`SELECT COUNT(*) AS n FROM user_actions a WHERE ${where}`).get().n;
+    const records = store.db.prepare(`SELECT a.* FROM user_actions a WHERE ${where} ORDER BY a.id DESC LIMIT 50 OFFSET ?`).all(offset);
+    const decisions = records.map((decision) => {
+      const group = jobByKey(store.db, decision.dedupe_key, { now: now() });
+      return { job: group.job, decision, fitNeedsRecheck: group.fitNeedsRecheck, actionCapabilities: capabilities(group.job, group.matches[0], decision) };
+    });
+    return { decisions, total, offset, nextOffset: offset + 50 < total ? offset + 50 : null, previousOffset: offset > 0 ? Math.max(0, offset - 50) : null };
+  }
   const decodePath = (s) => { try { return decodeURIComponent(s); } catch { return null; } };
   const LOC_KEYS = new Set(['dfw', 'remote_us', 'texas', 'us_other', 'remote_other', 'non_us', 'unknown']);
   function jobsQuery(params) {
@@ -196,45 +276,146 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
 
   async function postAction(req, res) {
     const body = await readBody(req);
-    const { key, action } = body;
-    if (!ACTIONS.includes(action)) return json(res, 400, { error: `unknown action "${action}"` });
-    const row = store.matchResults().find((r) => r.dedupe_key === key);
-    if (!row) return json(res, 400, { error: 'that job is not in today\'s results' });
-    // Decisions are for jobs on the Today list, where they can be seen and undone.
-    if (row.status !== 'shown' && action !== 'cleared') return json(res, 400, { error: 'that job is filtered out today' });
-    const reason = body.reason ?? null;
+    const { key } = body;
+    let { action } = body;
+    if (!ACTIONS.includes(action) && action !== 'undo') return json(res, 400, { error: `unknown action "${action}"` });
+    if (typeof key !== 'string' || !key || key.length > 256) return json(res, 400, { error: 'A valid job key is required.' });
+    let reason = body.reason ?? null;
     if (action === 'not_for_me' && reason !== null && !REASONS.has(reason)) return json(res, 400, { error: `unknown reason "${reason}"` });
     if (body.note != null && typeof body.note !== 'string') return json(res, 400, { error: 'note must be text' });
-    const note = body.note == null || body.note === '' ? null : body.note.slice(0, 500);
-    const id = store.recordAction({ dedupeKey: key, jobId: row.job_id, action, reason: action === 'not_for_me' ? reason : null, note, engineVersion: row.engine_version, score: row.score, at: now() });
-    return json(res, 200, { ok: true, id });
+    let note = body.note == null || body.note === '' ? null : body.note.slice(0, 500);
+    if (body.requestId !== undefined && (typeof body.requestId !== 'string' || !/^[a-zA-Z0-9_-]{8,100}$/.test(body.requestId))) return json(res, 400, { error: 'Invalid request ID.' });
+    if (body.expectedActionId !== undefined && body.expectedActionId !== null && (!Number.isSafeInteger(body.expectedActionId) || body.expectedActionId < 1)) return json(res, 400, { error: 'Invalid prior decision ID.' });
+    if (body.sourceRevision !== undefined && (!Number.isSafeInteger(body.sourceRevision) || body.sourceRevision < 1)) return json(res, 400, { error: 'Invalid source revision.' });
+    const requestFingerprint = fingerprint({ key, action, reason, note, jobId: body.jobId ?? null, sourceRevision: body.sourceRevision ?? null, historical: body.historical === true, expectedActionId: body.expectedActionId ?? null });
+    const reply = (id) => {
+      const current = store.actionHistory(key).at(-1);
+      return json(res, 200, { ok: true, id, decision: current ? { id: current.id, action: current.action, reason: current.reason, note: current.note } : null });
+    };
+    const receipt = body.requestId ? store.actionRequest(body.requestId) : null;
+    if (receipt) {
+      if (receipt.fingerprint !== requestFingerprint) return json(res, 409, { error: 'This request ID was already used for a different decision.' });
+      return reply(receipt.action_id);
+    }
+    const model = jobByKey(store.db, key, { now: now() });
+    if (!model) return json(res, 400, { error: 'that job is not in today\'s results or stored history' });
+    const history = model.actions;
+    const previous = history.at(-1);
+    const owned = history.some((entry) => entry.action !== 'cleared') || Boolean(store.applications.openFor(key));
+    if (action === 'cleared' && !previous) return json(res, 409, { error: 'There is no decision to clear.' });
+    if (model.job.source_fit_ready === 0 && !owned && action !== 'undo') return json(res, 409, { error: 'Posting details changed. Re-check this listing before deciding.' });
+    const activeMatch = model.matches[0]?.status === 'shown' && model.matches[0]?.run_date === store.latestRunDate();
+    if (action !== 'cleared' && action !== 'undo' && !activeMatch && !owned) return json(res, 400, { error: 'that job is filtered out today or absent from current results' });
+    if (body.jobId !== undefined && (!Number.isSafeInteger(body.jobId) || body.jobId !== model.job.id)) return json(res, 409, { error: 'The displayed listing changed. Reload before deciding.' });
+    if (body.sourceRevision !== undefined && body.sourceRevision !== model.job.content_revision) return json(res, 409, { error: 'The posting changed since you opened it. Reload before deciding.' });
+    if (model.job.closed_at && action !== 'cleared' && action !== 'undo' && !(owned && (action !== 'applied' || body.historical === true))) return json(res, 409, { error: 'This source is no longer available. You can manage an existing decision or record an earlier application.' });
+    let appliedAt = null;
+    if (action === 'undo') {
+      if (!previous || body.expectedActionId === undefined) return json(res, 409, { error: 'Reload the latest decision before undoing it.' });
+      const prior = history.at(-2);
+      action = prior?.action ?? 'cleared'; reason = prior?.reason ?? null; note = prior?.note ?? null;
+      if (action === 'applied') appliedAt = prior.at;
+    }
+    const match = model.matches[0];
+    if (match) protectCurrentProof(match, currentProfile().context);
+    const id = store.recordAction({ dedupeKey: key, jobId: model.job.id, action, reason: action === 'not_for_me' ? reason : null, note,
+      engineVersion: match?.engine_version ?? null, score: model.fitNeedsRecheck || match?.fitNeedsRecheck ? null : match?.score ?? null, at: now(),
+      requestId: body.requestId, requestFingerprint, expectedActionId: body.expectedActionId, appliedAt,
+      expectedSourceRevision: body.sourceRevision, requireOpen: !owned || (body.action === 'applied' && body.historical !== true) });
+    return reply(id);
   }
 
   async function postSettings(req, res) {
     const body = await readBody(req);
-    const patch = {};
-    if (body.rejectRules !== undefined) patch.rejectRules = body.rejectRules;
-    if (body.showAt !== undefined) patch.matching = { showAt: body.showAt };
+    const patch = settingsPatch(body);
+    if (body.baseline !== undefined) {
+      let current;
+      try { current = loadSettings({ dir }); } catch { return json(res, 400, { error: 'Current settings could not be read.' }); }
+      let profile;
+      try { profile = loadProfile(current); } catch { return json(res, 409, { error: 'Profile changed or is unavailable. Preview the filters again.' }); }
+      const jobs = store.openJobs({ locClasses: ALL_LOCATIONS, maxAgeDays: 90, allCopies: true, asOf: now() });
+      if (body.baseline !== candidateBaseline(jobs, matchingContext(current, profile))) return json(res, 409, { error: 'The jobs or settings changed. Preview the filters again.' });
+    }
     let settings;
     try {
       settings = saveSettings(patch, { dir });
     } catch (err) {
       return json(res, 400, { error: err.message.replace(/^.*?settings\.json: /, '') });
     }
+    saveAttempt({ state: 'pending', at: now() });
     let profile;
     try {
       profile = loadProfile(settings);
     } catch (err) {
-      return json(res, 200, { ok: true, shown: null, warning: `Saved, but jobs were not re-checked: ${err.message}` });
+      screeningAttempt.state = 'failed';
+      saveAttempt(screeningAttempt);
+      return json(res, 200, { ok: true, shown: null, matchState: 'failed', warning: 'Filters saved, but the profile could not be loaded. Earlier results are still shown.' });
     }
     let r;
     try {
       r = rematch({ store, settings, profile, now: now() });
     } catch (err) {
-      return json(res, 200, { ok: true, shown: null, warning: `Saved, but re-checking failed: ${err.message}` });
+      screeningAttempt.state = 'failed';
+      saveAttempt(screeningAttempt);
+      return json(res, 200, { ok: true, shown: null, matchState: 'failed', warning: 'Filters saved, but re-checking failed. Earlier results are still shown.' });
     }
-    if (!r.saved) return json(res, 200, { ok: true, shown: null, warning: 'Saved, but there were no open jobs to re-check yet.' });
-    return json(res, 200, { ok: true, shown: r.shown });
+    if (!r.saved) {
+      saveAttempt({ state: 'failed', at: now(), reason: r.stale ? 'newer_result' : 'no_candidates' });
+      return json(res, 200, { ok: true, shown: null, matchState: 'failed', warning: r.stale
+        ? 'Filters saved. A newer re-check finished first, so its results were retained.' : 'Saved, but there were no open jobs to re-check yet.' });
+    }
+    saveAttempt(null);
+    return json(res, 200, { ok: true, shown: r.shown, matchState: 'current' });
+  }
+
+  function settingsPatch(body) {
+    const patch = {};
+    if (body.rejectRules !== undefined) patch.rejectRules = body.rejectRules;
+    if (body.showAt !== undefined) patch.matching = { showAt: body.showAt };
+    if (body.search !== undefined) patch.search = body.search;
+    return patch;
+  }
+
+  function proposedSettings(current, patch) {
+    const next = { ...current, ...patch };
+    for (const key of ['matching', 'search']) if (patch[key] && typeof patch[key] === 'object' && !Array.isArray(patch[key])) next[key] = { ...current[key], ...patch[key] };
+    if (patch.rejectRules && typeof patch.rejectRules === 'object' && !Array.isArray(patch.rejectRules)) {
+      next.rejectRules = { ...current.rejectRules };
+      for (const [key, value] of Object.entries(patch.rejectRules)) next.rejectRules[key] = value && typeof value === 'object' && !Array.isArray(value) ? { ...current.rejectRules?.[key], ...value } : value;
+    }
+    return settingsFrom(next, {});
+  }
+
+  async function postSettingsPreview(req, res) {
+    const body = await readBody(req);
+    let current, proposed;
+    try { current = loadSettings({ dir }); proposed = proposedSettings(current, settingsPatch(body)); }
+    catch (err) { return json(res, 400, { error: err.message.replace(/^.*?settings\.json: /, '') }); }
+    let profile;
+    try { profile = loadProfile(current); } catch { return json(res, 503, { error: 'Profile unavailable. Check your profile before previewing filters.' }); }
+    const at = now();
+    const jobs = store.openJobs({ locClasses: ALL_LOCATIONS, maxAgeDays: 90, allCopies: true, asOf: at });
+    const context = matchingContext(current, profile);
+    const run = (settings) => runMatching(jobs, effectiveProfile(settings, profile), { now: at, rejectRules: settings.rejectRules, showAt: settings.matching.showAt });
+    const before = run(current), after = run(proposed);
+    const beforeShown = new Set(before.rows.filter((row) => row.status === 'shown').map((row) => row.dedupeKey));
+    const afterShown = new Set(after.rows.filter((row) => row.status === 'shown').map((row) => row.dedupeKey));
+    const describe = (keys, result) => result.rows.filter((row) => keys.has(row.dedupeKey)).slice(0, 8).map((row) => {
+      const job = jobs.find((candidate) => candidate.id === row.jobId);
+      return { key: row.dedupeKey, title: job.title, company: job.company };
+    });
+    const counts = (result) => {
+      const shown = new Set(result.rows.filter((row) => row.status === 'shown').map((row) => row.jobId));
+      return { ...result.counts, recent: jobs.filter((job) => {
+        const seen = observationTime(job.last_seen_at);
+        const age = seen === null ? null : Date.parse(at) - seen;
+        return shown.has(job.id) && age !== null && age >= 0 && age <= 48 * 3600000;
+      }).length };
+    };
+    return json(res, 200, { ok: true, counts: { current: counts(before), preview: counts(after) },
+      added: describe(new Set([...afterShown].filter((key) => !beforeShown.has(key))), after),
+      removed: describe(new Set([...beforeShown].filter((key) => !afterShown.has(key))), before),
+      baseline: candidateBaseline(jobs, context), candidateCount: jobs.length, at });
   }
 
   return async function handler(req, res) {
@@ -245,6 +426,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         if (!origins.has(req.headers.origin)) return send(res, 403, 'text/plain', 'forbidden');
         if (!String(req.headers['content-type'] || '').startsWith('application/json')) return send(res, 415, 'text/plain', 'JSON only');
         if (url.pathname === '/api/action') return await postAction(req, res);
+        if (url.pathname === '/api/settings/preview') return await postSettingsPreview(req, res);
         if (url.pathname === '/api/settings') return await postSettings(req, res);
         return send(res, 404, 'text/plain', 'not found');
       }
@@ -295,17 +477,28 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
       }
       if (url.pathname.startsWith('/job/')) {
         const key = decodePath(url.pathname.slice(5));
-        const m = key == null ? null : jobByKey(store.db, key);
+        const m = key == null ? null : jobByKey(store.db, key, { now: t });
         if (!m) return send(res, 404, 'text/plain', 'job not found');
-        return html(renderJob({ ...page, model: { ...m, summary: safeSummary(m.job) } }));
+        const { profile, context } = currentProfile();
+        if (m.matches[0]) { protectCurrentProof(m.matches[0], context); m.fitNeedsRecheck ||= Boolean(m.matches[0].fitNeedsRecheck); }
+        const screening = currentScreening(m.matches[0]?.created_at, t, m.matches[0]?.run_context);
+        const decision = m.actions.at(-1) ?? null;
+        return html(renderJob({ ...page, screening, model: { ...m, summary: safeSummary(m.job), profile, decision,
+          returnQuery: boardQuery(url.searchParams), fromHistory: url.searchParams.get('from') === 'history',
+          historyOffset: Math.max(0, Math.min(100000, Math.floor(Number(url.searchParams.get('offset'))) || 0)),
+          actionCapabilities: capabilities(m.job, m.matches[0], decision) } }));
       }
       if (url.pathname === '/jobs') {
         const query = boardQuery(url.searchParams);
-        const model = boardModel(jobBoard(store.db).rows, query, t);
+        const board = jobBoard(store.db, null, { now: t });
+        const { profile, context } = currentProfile();
+        board.rows.forEach((row) => { protectCurrentProof(row, context); row.actionCapabilities = capabilities(row, row, row.decision); });
+        const model = { ...boardModel(board.rows, query, t), runDate: board.runDate };
+        const screening = currentScreening(board.scoredAt, t, board.runContext);
         // Pay for the rows on screen only (summaries read the whole posting).
         const texts = jobTexts(store.db, model.list.map((r) => r.job_id));
-        for (const r of model.list) { const j = texts.get(r.job_id); r.summary = j ? safeSummary(j) : null; }
-        return html(renderJobsBoard({ ...page, query, model }));
+        for (const r of model.list) { const j = texts.get(r.job_id); r.summary = j ? safeSummary(j) : null; r.description = j?.description; r.is_remote = j?.is_remote; }
+        return html(renderJobsBoard({ ...page, query, model, screening, profile }));
       }
       if (url.pathname === '/companies') return html(renderCompanies({ ...page, model: companies(store.db) }));
       if (url.pathname.startsWith('/company/')) {
@@ -317,6 +510,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
       if (url.pathname === '/profile') return html(renderProfile({ ...page, model: profileModel() }));
       if (url.pathname === '/insights') return html(renderInsights({ ...page, model: insightsModel() }));
       if (url.pathname === '/applications') return html(renderApplications({ ...page, model: { applied: applied || [] } }));
+      if (url.pathname === '/history') return html(renderHistory({ ...page, model: historyModel(url.searchParams) }));
       if (url.pathname === '/resumes') return html(renderResumes({ ...page, model: resumesModel() }));
       if (url.pathname === '/welcome') return html(renderWelcome({ ...page, model: welcomeModel() }));
       if (url.pathname === '/api/status') return json(res, 200, status);

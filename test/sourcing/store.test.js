@@ -26,7 +26,7 @@ test('sync inserts, refreshes, and closes jobs that disappeared from the board',
   let r = store.syncBoardJobs(employerId, 'greenhouse', 'acme', [job('1'), job('2', { title: 'SRE' })], '2026-11-01T00:00:00.000Z');
   assert.deepEqual(r, { inserted: 2, updated: 0, closed: 0 });
 
-  r = store.syncBoardJobs(employerId, 'greenhouse', 'acme', [job('1')], '2026-11-02T00:00:00.000Z');
+  r = store.syncBoardJobs(employerId, 'greenhouse', 'acme', [job('1')], '2026-11-02T00:00:00.000Z', { coverage: 'complete' });
   assert.deepEqual(r, { inserted: 0, updated: 1, closed: 1 });
   const closed = store.db.prepare("SELECT closed_at FROM sourced_jobs WHERE external_id = '2'").get();
   assert.equal(closed.closed_at, '2026-11-02T00:00:00.000Z');
@@ -54,13 +54,13 @@ test('openJobs filters by location class and age, and returns one row per dedupe
     job('2', { location: 'Chicago, IL' }),
     job('3', { title: 'SRE', postedAt: old }),
     job('4', { title: 'Support Engineer', location: 'Remote - US' }),
-  ]);
-  // Same req cross-posted on a second board: same company/title/location.
-  store.syncBoardJobs(employerId, 'workday', 'acme|wd1|Ext', [job('JR1', { ats: 'workday', boardKey: 'acme|wd1|Ext' })]);
+  ], '2026-11-01T00:00:00.000Z');
+  // Same company/title/location, with a newer sighting on a second board.
+  store.syncBoardJobs(employerId, 'workday', 'acme|wd1|Ext', [job('JR1', { ats: 'workday', boardKey: 'acme|wd1|Ext' })], '2026-11-02T00:00:00.000Z');
 
   const open = store.openJobs({ maxAgeDays: 45 });
   const titles = open.map((j) => `${j.ats}:${j.title}`).sort();
-  assert.deepEqual(titles, ['greenhouse:QA Analyst', 'greenhouse:Support Engineer']);
+  assert.deepEqual(titles, ['greenhouse:Support Engineer', 'workday:QA Analyst']);
 });
 
 test('board upsert and status tracking', () => {
@@ -96,9 +96,9 @@ test('job history: opened, closed, reopened, and reposted under a new ID', () =>
   const { store, employerId } = setup();
   const day = (d) => `2026-11-${String(d).padStart(2, '0')}T00:00:00.000Z`;
   store.syncBoardJobs(employerId, 'greenhouse', 'acme', [job('1')], day(1));
-  store.syncBoardJobs(employerId, 'greenhouse', 'acme', [], day(2));
+  store.syncBoardJobs(employerId, 'greenhouse', 'acme', [], day(2), { coverage: 'complete' });
   store.syncBoardJobs(employerId, 'greenhouse', 'acme', [job('1')], day(3));
-  store.syncBoardJobs(employerId, 'greenhouse', 'acme', [], day(4));
+  store.syncBoardJobs(employerId, 'greenhouse', 'acme', [], day(4), { coverage: 'complete' });
   store.syncBoardJobs(employerId, 'greenhouse', 'acme', [job('2')], day(5)); // same title and city, new ID
 
   const { events, reposts } = store.postingHistory(job('1').dedupeKey, { asOf: day(6) });

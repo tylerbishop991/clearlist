@@ -29,7 +29,7 @@ function seeded() {
 }
 const allJobs = (store) => store.openJobs({ locClasses: ['dfw', 'remote_us', 'us_other', 'unknown'], maxAgeDays: 90 });
 
-test('migrations 2 and 3 upgrade a version-1 store with its data intact', () => {
+test('later migrations upgrade a version-1 store with its data intact', () => {
   const dir = tmp();
   const file = path.join(dir, 's.db');
   const v1 = new DatabaseSync(file);
@@ -38,7 +38,7 @@ test('migrations 2 and 3 upgrade a version-1 store with its data intact', () => 
   v1.prepare("INSERT INTO employers (slug, name, provenance, updated_at) VALUES ('acme', 'Acme', '{}', 'x')").run();
   v1.close();
   const store = openStore(file);
-  assert.deepEqual(store.schema.applied, ['2 decisions', '3 applications']);
+  assert.deepEqual(store.schema.applied, MIGRATIONS.slice(1).map((m) => `${m.version} ${m.name}`));
   assert.equal(store.db.prepare('SELECT count(*) n FROM employers').get().n, 1);
   store.close();
   fs.rmSync(dir, { recursive: true, force: true });
@@ -97,8 +97,8 @@ test('actions: latest wins, cleared undoes, unknown is refused, and they follow 
   assert.throws(() => store.recordAction({ dedupeKey: key, action: 'deleted' }), /unknown action/);
   store.recordAction({ dedupeKey: key, action: 'applied' });
   // The posting closes and comes back under a new id: same key, so the action still applies.
-  store.syncBoardJobs(emp, 'greenhouse', 'acme', [job('2', { title: 'Senior Application Support Analyst' })], '2026-11-22T00:00:00.000Z');
-  store.syncBoardJobs(emp, 'greenhouse', 'acme', [job('9')], '2026-11-23T00:00:00.000Z');
+  store.syncBoardJobs(emp, 'greenhouse', 'acme', [job('2', { title: 'Senior Application Support Analyst' })], '2026-11-22T00:00:00.000Z', { coverage: 'complete' });
+  store.syncBoardJobs(emp, 'greenhouse', 'acme', [job('9')], '2026-11-23T00:00:00.000Z', { coverage: 'complete' });
   const reposted = allJobs(store).find((j) => j.dedupe_key === key);
   assert.ok(reposted);
   assert.equal(store.latestActions([key]).get(key).action, 'applied');
@@ -167,7 +167,7 @@ test('review cases: empty action lists, unknown job ids, duplicate keys and a cl
   assert.equal(run.rows.length, jobs.length);
   store.saveMatchRun('2026-11-21', run.rows);
   // The matched copy of job 1 closes and comes back under a new id: the page shows the open copy.
-  store.syncBoardJobs(emp, 'greenhouse', 'acme', [job('2', { title: 'Senior Application Support Analyst' }), job('3', { title: 'QA Analyst', location: 'Seattle, WA' })], '2026-11-22T00:00:00.000Z');
+  store.syncBoardJobs(emp, 'greenhouse', 'acme', [job('2', { title: 'Senior Application Support Analyst' }), job('3', { title: 'QA Analyst', location: 'Seattle, WA' })], '2026-11-22T00:00:00.000Z', { coverage: 'complete' });
   store.syncBoardJobs(emp, 'greenhouse', 'lever', [], '2026-11-22T00:00:00.000Z');
   store.syncBoardJobs(emp, 'lever', 'acme', [makeJob({ ats: 'lever', boardKey: 'acme', externalId: 'x', company: 'Acme', title: 'Application Support Analyst', location: 'Dallas, TX', url: 'https://new/1', postedAt: '2026-11-22T00:00:00.000Z' })], '2026-11-22T00:00:00.000Z');
   const row = store.matchResults('2026-11-21').find((r) => r.title === 'Application Support Analyst');

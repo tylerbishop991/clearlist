@@ -1,7 +1,8 @@
 // One matching run over a set of jobs: the rows to store in match_results and counts per reason.
 // Pure: callers load jobs, settings and the profile, and save the rows (store.saveMatchRun).
-import { matchJob, ENGINE_VERSION, SHOW_AT } from './engine.js';
+import { matchJob, hardFilterReasons, ENGINE_VERSION, SHOW_AT } from './engine.js';
 import { REJECT_RULES } from './reject-rules.js';
+import { matchingRepresentatives } from '../sourcing/representative.js';
 
 const RULE_LABEL = Object.fromEntries(REJECT_RULES.map((r) => [r.id, r.name]));
 
@@ -42,7 +43,7 @@ export function runMatching(jobs, profile, { now = new Date().toISOString(), rej
   const rows = [];
   const byGroup = {};
   const seen = new Set();
-  for (const job of jobs) {
+  for (const job of matchingRepresentatives(jobs, { now, eligible: (candidate) => hardFilterReasons(candidate, profile, now, { rejectRules }).length === 0 })) {
     if (seen.has(job.dedupe_key)) continue; // one row per job: the stored run is keyed on it
     seen.add(job.dedupe_key);
     const m = matchJob(job, profile, { now, rejectRules, showAt });
@@ -50,8 +51,9 @@ export function runMatching(jobs, profile, { now = new Date().toISOString(), rej
     if (group) byGroup[group.id] = (byGroup[group.id] || 0) + 1;
     rows.push({
       dedupeKey: job.dedupe_key, jobId: job.id, engineVersion: ENGINE_VERSION, status: m.status, score: m.score,
+      sourceRevision: job.content_revision ?? null,
       confidence: m.confidence, reasonGroup: group?.id ?? null, reasons: m.reasons, rejectedBy: m.rejectedBy,
-      shownBecause: m.shownBecause, watchOut: m.watchOut,
+      shownBecause: m.shownBecause, creditedSkills: m.creditedSkills, watchOut: m.watchOut,
     });
   }
   const shown = rows.filter((r) => r.status === 'shown').length;

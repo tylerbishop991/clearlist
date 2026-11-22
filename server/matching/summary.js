@@ -5,12 +5,22 @@ import { decodeEntities } from '../sourcing/normalize.js';
 import { SKILLS } from './skills.js';
 
 export const SKILL_NAMES = {
-  sql: 'SQL', python: 'Python', java: 'Java', javascript: 'JavaScript/TypeScript', csharp: 'C#/.NET', powershell: 'PowerShell',
-  bash: 'Bash', linux: 'Linux', windows: 'Windows', 'active-directory': 'Active Directory', networking: 'Networking',
-  aws: 'AWS', azure: 'Azure', gcp: 'GCP', docker: 'Docker', kubernetes: 'Kubernetes', terraform: 'Terraform',
-  'ci-cd': 'CI/CD', git: 'Git', monitoring: 'Monitoring', 'incident-management': 'Incident response', itsm: 'ITSM/ServiceNow',
-  jira: 'Jira', 'api-testing': 'API testing', 'test-automation': 'Test automation', 'manual-testing': 'Manual testing',
-  selenium: 'Selenium', cypress: 'Cypress', playwright: 'Playwright', 'performance-testing': 'Performance testing',
+  sql: 'SQL', 't-sql': 'T-SQL', 'pl-sql': 'PL/SQL', mysql: 'MySQL', postgresql: 'PostgreSQL',
+  'oracle-db': 'Oracle Database', 'sql-server': 'SQL Server',
+  python: 'Python', java: 'Java', javascript: 'JavaScript', typescript: 'TypeScript', nodejs: 'Node.js',
+  csharp: 'C#', dotnet: '.NET', powershell: 'PowerShell', bash: 'Bash', 'shell-scripting': 'Shell scripting',
+  linux: 'Linux', unix: 'Unix', rhel: 'Red Hat Enterprise Linux', ubuntu: 'Ubuntu',
+  windows: 'Windows', 'windows-server': 'Windows Server', 'active-directory': 'Active Directory', 'entra-id': 'Microsoft Entra ID', networking: 'Networking',
+  aws: 'AWS', ec2: 'EC2', cloudwatch: 'CloudWatch', eks: 'EKS', azure: 'Azure', gcp: 'GCP', docker: 'Docker',
+  containers: 'Containers', kubernetes: 'Kubernetes', openshift: 'OpenShift', aks: 'AKS', gke: 'GKE', terraform: 'Terraform',
+  'infrastructure-as-code': 'Infrastructure as code', 'ci-cd': 'CI/CD', jenkins: 'Jenkins', 'github-actions': 'GitHub Actions',
+  'gitlab-ci': 'GitLab CI', 'azure-devops': 'Azure DevOps', git: 'Git', github: 'GitHub', gitlab: 'GitLab', bitbucket: 'Bitbucket',
+  monitoring: 'Monitoring', splunk: 'Splunk', datadog: 'Datadog', dynatrace: 'Dynatrace', 'new-relic': 'New Relic',
+  grafana: 'Grafana', prometheus: 'Prometheus', elk: 'ELK', kibana: 'Kibana', 'incident-management': 'Incident response', pagerduty: 'PagerDuty',
+  itsm: 'ITSM', itil: 'ITIL', servicenow: 'ServiceNow', remedy: 'Remedy', 'jira-service-management': 'Jira Service Management',
+  jira: 'Jira', confluence: 'Confluence', 'api-testing': 'API testing', postman: 'Postman', soapui: 'SoapUI', 'rest-assured': 'REST Assured',
+  'test-automation': 'Test automation', 'manual-testing': 'Manual testing',
+  selenium: 'Selenium', cypress: 'Cypress', playwright: 'Playwright', 'performance-testing': 'Performance testing', jmeter: 'JMeter', k6: 'k6', locust: 'Locust',
   'software-development': 'Software development', agile: 'Agile', 'customer-support': 'Customer support',
 };
 for (const id of Object.keys(SKILLS)) SKILL_NAMES[id] ??= id;
@@ -40,7 +50,7 @@ function shorten(line, max = 110) {
 /**
  * @param {{ description?: string, is_remote?: number|boolean }} job
  * @returns {{ setup: string|null, pay: string|null, years: number|null, degree: 'required'|'preferred'|null,
- *   skills: string[], mustHave: string[], niceToHave: string[], flags: string[] }}
+ *   skills: string[], skillIds: string[], mustHave: string[], niceToHave: string[], flags: string[] }}
  */
 export function summarize(job) {
   const text = decodeEntities(job.description || '');
@@ -48,14 +58,15 @@ export function summarize(job) {
   const required = reqs.filter((r) => r.required);
   const years = Math.max(0, ...required.map((r) => r.years || 0)) || null;
   const edu = reqs.find((r) => r.type === 'education');
-  const skills = [...new Set(required.flatMap((r) => r.skills))].map((id) => SKILL_NAMES[id]);
+  const skillIds = [...new Set(required.flatMap((r) => r.skills))];
   const pay = text.match(MONEY)?.[0].replace(/\s+/g, ' ').trim() ?? null;
   return {
     setup: setup(job, text),
     pay,
     years,
     degree: edu ? (edu.required ? 'required' : 'preferred') : null,
-    skills,
+    skills: skillIds.map((id) => SKILL_NAMES[id]),
+    skillIds,
     mustHave: required.filter((r) => r.type !== 'education').slice(0, 5).map((r) => shorten(r.text)),
     niceToHave: reqs.filter((r) => !r.required).slice(0, 3).map((r) => shorten(r.text)),
     flags: FLAGS.filter(([re]) => re.test(text)).map(([, name]) => name),

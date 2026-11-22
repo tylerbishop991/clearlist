@@ -233,10 +233,10 @@ test('Jobs: picking a job shows it in the pane, keys move, and Save updates in p
   const save = page.locator('#pane-2 button.save');
   await page.route('**/api/action', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"disk full"}' }));
   await save.click();
-  await expect(page.locator('#toast-msg')).toContainText('Not saved');
+  await expect(page.locator('#pane-2 [data-action-message]')).toContainText('disk full');
   if ((await save.getAttribute('aria-pressed')) !== 'false') problems.push('a failed save still shows as saved');
   await page.unroute('**/api/action');
-  await page.route('**/api/action', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true,"id":1}' }));
+  await page.route('**/api/action', (route) => route.fulfill({ status: 200, contentType: 'application/json', json: { ok: true, decision: { id: 1, action: route.request().postDataJSON().action } } }));
   await save.click();
   await expect(save).toHaveAttribute('aria-pressed', 'true');
   if (!(await page.locator('[data-tag="2"]').isVisible())) problems.push('the list did not tag the saved job');

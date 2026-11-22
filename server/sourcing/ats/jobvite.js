@@ -54,5 +54,6 @@ export async function fetchJobs(slug, { http, company, logger, maxDetails = 60, 
   }
   const rejected = [...stubs.values()].filter((j) => !classifyRole(j.title).family)
     .map((j) => toRejection({ externalId: j.id, title: j.title, location: j.location, url: BASE + j.path }));
-  return { jobs, total: stubs.size, rejected };
+  const observedStubs = [...stubs.values()].map((j) => ({ externalId: j.id, title: j.title, location: j.location, url: BASE + j.path }));
+  return { jobs, total: stubs.size, rejected, coverage: 'partial', observedStubs, observedIds: [...stubs.keys()] };
 }

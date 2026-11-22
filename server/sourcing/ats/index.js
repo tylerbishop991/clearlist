@@ -1,4 +1,5 @@
-// Adapter registry. Each adapter exposes: ats, fetchJobs(boardKey, ctx) -> { jobs, total }.
+// Adapters return jobs, total, observed stable IDs and inventory coverage. Unknown/partial
+// inventories supply sightings. Only a validated complete inventory supplies strong negatives.
 import * as greenhouse from './greenhouse.js';
 import * as lever from './lever.js';
 import * as ashby from './ashby.js';

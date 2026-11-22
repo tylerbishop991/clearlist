@@ -2,64 +2,67 @@
 // Companies, Company, Profile, Insights, Applications, Résumés and Welcome. Server-rendered from
 // models built in app.js; every store value goes through esc() or safeUrl(). Wave 1 is read-only:
 // the pipeline, profile editing and résumé tailoring arrive as separate reviewed steps.
-import { esc, safeUrl, when, evidence, reasonText, pageLayout as layout, band, places, plural, daysAgo, shorten, scoreOf, ruler, LOC_SHORT, SVG } from './render.js';
+import { esc, safeUrl, when, reasonText, pageLayout as layout, band, places, plural, shorten, LOC_SHORT, resultsStatus, recordedTime, NOT_FOR_ME_REASONS } from './render.js';
+import { jobsLink } from './board.js';
+import { renderListing, passDialog, sourceAvailability, LISTING_ACTIONS_JS } from './listing-view.js';
+export { postingHtml } from './listing-view.js';
 
 const LOC_NAME = { dfw: 'DFW', remote_us: 'Remote (US)', texas: 'Texas', us_other: 'Elsewhere in the US', remote_other: 'Remote (non-US)', non_us: 'Outside the US', unknown: 'Unclear' };
 const scoreCell = (v) => { const n = v == null || v === '' ? NaN : Number(v); return Number.isFinite(n) ? `<span class="sc ${band(n)[0]}">${Math.round(n)}</span>` : '<span class="muted">—</span>'; };
 const stateTag = (a) => (a ? `<span class="status ${a === 'applied' ? 'ap' : a === 'not_for_me' ? 'no' : 'sv'}">${a === 'applied' ? 'Applied' : a === 'not_for_me' ? 'Passed' : a === 'saved' ? 'Saved' : 'Cleared'}</span>` : '');
 const qs = (o) => Object.entries(o).filter(([, v]) => v !== '' && v != null && v !== 0).map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&');
 
-// Posting text: the store keeps plain text; split it into paragraphs and bullet runs, escaped.
-export function postingHtml(text) {
-  const lines = String(text || '').replace(/\r/g, '').split('\n').map((l) => l.trim()).filter(Boolean);
-  if (!lines.length) return '<p class="muted">The posting has no description.</p>';
-  const isHead = (l) => l.length <= 60 && !/[.!?:;,]$/.test(l) && !/^[-•*·]/.test(l) && l.split(' ').length <= 8;
-  // Group into sections: a heading and the lines under it.
-  const sections = [];
-  for (const l of lines) {
-    if (isHead(l) || !sections.length) sections.push({ head: isHead(l) ? l : null, lines: isHead(l) ? [] : [l] });
-    else sections[sections.length - 1].lines.push(l);
+// ---------- Job detail ----------
+function lifecycleLabel(event) {
+  if (event.attempt_id == null) {
+    if (['closed', 'reopened', 'reposted'].includes(event.event)) return 'Earlier source record · Availability unverified';
+    return event.event === 'opened' ? 'First observed' : event.event;
   }
-  return sections.map(({ head, lines: ls }) => {
-    const items = ls.map((l) => l.replace(/^[-•*·]\s?/, ''));
-    const list = ls.length >= 3 && ls.every((l) => l.length <= 260) || ls.some((l) => /^[-•*·]/.test(l));
-    const bodyHtml = !ls.length ? '' : list ? `<ul>${items.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>` : items.map((l) => `<p>${esc(l)}</p>`).join('');
-    return `${head ? `<h3>${esc(head)}</h3>` : ''}${bodyHtml}`;
-  }).join('');
+  return ({ opened: 'First observed', observed: 'Observed again', closed: 'Removed from employer board', reopened: 'Listing returned to employer board', reposted: 'Another employer listing observed' })[event.event] || event.event;
 }
 
-// ---------- Job detail ----------
-export function renderJob({ status, nav, now, nonce, model }) {
-  const { job, copies, events, matches, actions, summary } = model;
-  const m = matches[0] || null;
-  const n = m ? scoreOf(m) : null;
-  const [cls, word] = n == null ? ['fair', 'Not scored'] : band(n);
-  const evs = m ? m.shown_because.map(evidence) : [];
-  const last = actions[actions.length - 1];
-  const age = daysAgo(job.posted_at || job.first_seen_at, now);
-  const facts = [summary.pay ? `<span class="pay">${esc(summary.pay)}</span>` : '<span>Pay not listed</span>', `<span>${esc(summary.setup || LOC_NAME[job.loc_class] || 'Setup not listed')}</span>`,
-    summary.years ? `<span><b>${esc(summary.years)}+</b> yrs</span>` : '', summary.degree ? `<span>Degree ${esc(summary.degree)}</span>` : '', age != null ? `<span>Posted ${age === 0 ? 'today' : `${plural(age, 'day')} ago`}</span>` : ''].filter(Boolean).join('');
-  const history = [...events.map((e) => ({ at: e.at, what: e.event })), ...actions.map((a) => ({ at: a.at, what: a.action === 'not_for_me' ? `passed${a.reason ? ` (${a.reason})` : ''}` : a.action }))].sort((a, b) => (a.at < b.at ? -1 : 1));
-  const body = `<p class="crumbs"><a href="/">Today</a> / <a href="/jobs">Jobs</a> / <span>${esc(job.title)}</span></p>
-<article class="sheet paper wide">
-<div class="sheethead"><div><div class="kicker">${job.employer_slug ? `<a href="/company/${esc(encodeURIComponent(job.employer_slug))}">${esc(job.company)}</a>` : esc(job.company)} · ${esc(places(job.location))}</div>
-<h1 class="title">${esc(job.title)}</h1><div class="facts num">${facts}</div>
-<div class="row-actions"><a class="b primary" href="${esc(safeUrl(job.url))}" target="_blank" rel="noopener noreferrer">Open posting ↗</a>${last ? stateTag(last.action) : ''}${job.closed_at ? '<span class="status no">Closed</span>' : ''}</div></div>
-<div class="score ${cls}" role="img" aria-label="Match ${n ?? 'not scored'}${n == null ? '' : ` of 100, ${word}`}"><span class="big" aria-hidden="true">${n ?? '—'}</span><span class="word" aria-hidden="true">${word}</span>${n == null ? '' : ruler(n)}</div></div>
-<div class="cols">
-<div class="main">
-<section class="sec"><div class="label">The posting</div><div class="posting">${postingHtml(job.description)}</div></section>
-</div>
-<aside class="side">
-<section class="sec why"><div class="label">Asked for · what you have</div>${evs.length ? evs.map((e) => `<div class="ledgerline"><div class="ask">${esc(e.label || shorten(e.ask, 80))}</div><div class="have">${SVG.check}<span>${esc(e.ev)}</span></div></div>`).join('') : '<p class="muted">No matched requirements recorded.</p>'}</section>
-${m && m.watch_out.length ? `<section class="sec watch"><div class="label">Watch out</div>${m.watch_out.map((w) => `<div class="warnline">${esc(shorten(w))}</div>`).join('')}</section>` : ''}
-${m && m.status === 'hidden' ? `<section class="sec"><div class="label">Filtered out because</div><p>${esc(reasonText(m.reasons[0]))}</p></section>` : ''}
-${summary.skills.length ? `<section class="sec skills"><div class="label">Skills named</div><div class="chips">${summary.skills.map((k) => `<span class="chip">${esc(k)}</span>`).join('')}</div></section>` : ''}
-<section class="sec"><div class="label">History</div>${history.length ? `<ol class="timeline">${history.map((h) => `<li><span class="when num">${esc(when(h.at, now))}</span><span>${esc(h.what)}</span></li>`).join('')}</ol>` : '<p class="muted">No events yet.</p>'}
+export function renderJob({ status, nav, now, nonce, model, screening = {}, returnQuery = model.returnQuery }) {
+  const { job, copies, events, matches, actions, summary, profile, fitNeedsRecheck } = model;
+  const match = matches[0] || null;
+  const results = match || screening.matchState
+    ? resultsStatus({ ...screening, scoredAt: match?.created_at, runDate: match?.run_date, now }) : '';
+  const last = model.decision || actions.at(-1);
+  const decision = { ...last, ...model.actionCapabilities, latestActionId: last?.id };
+  const back = model.fromHistory ? historyLink(model.historyOffset) : jobsLink(returnQuery || {}, returnQuery ? { job: job.dedupe_key } : {});
+  const history = [...events.map((e) => ({ at: e.at, what: lifecycleLabel(e) })), ...actions.map((a) => ({ at: a.at, what: a.action === 'not_for_me' ? `passed${a.reason ? ` (${a.reason})` : ''}` : a.action }))].sort((a, b) => a.at.localeCompare(b.at));
+  const body = `<article class="job-detail listing-view">
+<a class="job-back" href="${esc(back)}">← ${model.fromHistory ? 'Back to your decisions' : 'Back to Jobs'}</a>
+${results}
+${renderListing({ job, match, profile, summary, fitNeedsRecheck, decision, now, headingId: 'job-title', standalone: true })}
+<section class="job-section job-secondary"><h2>History</h2>${history.length ? `<ol class="timeline">${history.map((h) => `<li><span class="when num">${esc(when(h.at, now))}</span><span>${esc(h.what)}</span></li>`).join('')}</ol>` : '<p class="job-muted">No events yet.</p>'}
 ${copies.length > 1 ? `<p class="note">${plural(copies.length, 'copy')} of this posting seen.</p>` : ''}${matches.length > 1 ? `<p class="note">Scored ${plural(matches.length, 'time')}; first ${esc(matches[matches.length - 1].run_date)}.</p>` : ''}</section>
-<section class="sec"><div class="label">Résumé</div><p class="muted">Tailoring per job arrives with the Resume Copilot step. <a href="/resumes">See existing résumés</a>.</p></section>
-</aside></div></article>`;
-  return layout({ title: job.title, active: '/jobs', status, nav, now, body, nonce });
+<section class="job-section job-secondary"><h2>Résumé</h2><a href="/resumes">View saved résumés</a></section>
+</article>${passDialog()}`;
+  return layout({ title: job.title, active: '/jobs', status, nav, now, body, nonce, theme: 'clean', script: LISTING_ACTIONS_JS });
+}
+
+// ---------- Your decisions ----------
+const DECISION_NAMES = { saved: 'Saved', applied: 'Applied', not_for_me: 'Passed', cleared: 'Decision cleared' };
+const REASON_NAMES = Object.fromEntries(NOT_FOR_ME_REASONS);
+const historyLink = (offset) => `/history${Number.isSafeInteger(offset) && offset > 0 ? `?offset=${offset}` : ''}`;
+
+export function renderHistory({ status, nav, now, nonce, model }) {
+  const { decisions, total, offset, nextOffset, previousOffset } = model;
+  const list = decisions.map(({ job, decision }) => {
+    const detail = `/job/${encodeURIComponent(job.dedupe_key)}?from=history${offset > 0 ? `&offset=${offset}` : ''}`;
+    const availability = sourceAvailability(job);
+    const reason = decision.action === 'not_for_me' && Object.hasOwn(REASON_NAMES, decision.reason) ? REASON_NAMES[decision.reason] : '';
+    const date = recordedTime(decision.at, now);
+    return `<li class="decision-history-row"><div><h2><a href="${esc(detail)}">${esc(job.title)}</a></h2><p>${esc([job.company, places(job.location), availability].filter(Boolean).join(' · '))}</p></div>
+<p class="decision-history-state"><strong>${DECISION_NAMES[decision.action] || 'Decision'}</strong>${reason ? ` · ${esc(reason)}` : ''}${date ? ` · ${date}` : ''}</p></li>`;
+  }).join('');
+  const navLink = (page, label) => Number.isSafeInteger(page) && page >= 0 ? `<a class="ob" href="${historyLink(page)}">${label}</a>` : '';
+  const newer = navLink(previousOffset ?? (offset ? Math.max(0, offset - 50) : null), 'Newer decisions');
+  const older = navLink(nextOffset, 'Older decisions');
+  const body = `<section class="decision-history"><a class="job-back" href="/jobs">← Back to Jobs</a><header><h1>Your decisions</h1>${total > 0 ? `<p>${plural(total, 'job')} with recorded decisions.</p>` : ''}</header>
+${list ? `<ul class="decision-history-list">${list}</ul>` : total > 0 ? '<p>No decisions on this page.</p>' : '<p>No jobs here yet. Save, apply to or pass on a job to find it here.</p>'}
+${newer || older ? `<nav class="decision-history-pages" aria-label="Decision pages">${newer}${older}</nav>` : ''}</section>`;
+  return layout({ title: 'Your decisions', active: '/jobs', status, nav, now, body, nonce, theme: 'clean' });
 }
 
 // ---------- Jobs (search) ----------

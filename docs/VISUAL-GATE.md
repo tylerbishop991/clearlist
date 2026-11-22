@@ -1,6 +1,14 @@
 # Visual gate
 
-Passing unit tests do not prove the page looks right. The visual gate renders every page, as a browser would, and fails the PR on any visual defect.
+Passing unit tests do not prove the page looks right. The current visual gate
+renders its fixture scenes in a browser and blocks a PR on detected regressions.
+It does not establish design acceptance or catch every possible visual defect.
+
+> This guide describes the existing gate. Its scene list below is historical;
+> the executable spec currently lists 22 scenes. The proposed
+> [experience and quality plan](EXPERIENCE-AND-QUALITY-PLAN.md) defines the expanded
+> state, breakpoint, persistence, motion and human-review gates. Those additions
+> must be implemented and verified before being claimed as coverage.
 
 ## What it covers
 

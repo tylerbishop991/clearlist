@@ -169,9 +169,10 @@ test('review: an application lists its open copy, or the source\'s own title for
   const { store, apps, a } = fresh();
   store.recordAction({ dedupeKey: a.dedupe_key, jobId: a.id, action: 'applied', at: AT });
   // The applied copy closes and the job is reposted under a new id with a new link.
-  store.db.prepare('UPDATE sourced_jobs SET closed_at = ? WHERE id = ?').run(AT, a.id);
-  store.db.prepare(`INSERT INTO sourced_jobs (employer_id, ats, board_key, external_id, dedupe_key, company, title, location, url, first_seen_at, last_seen_at)
-    SELECT employer_id, ats, board_key, 'repost', dedupe_key, company, title, location, 'https://jobs.example/repost', ?, ? FROM sourced_jobs WHERE id = ?`).run(AT, AT, a.id);
+  const source = store.db.prepare('SELECT * FROM sourced_jobs WHERE id=?').get(a.id);
+  const replacement = makeJob({ ats: source.ats, boardKey: source.board_key, externalId: 'repost',
+    company: source.company, title: source.title, location: source.location, url: 'https://jobs.example/repost' });
+  store.syncBoardJobs(source.employer_id, source.ats, source.board_key, [replacement], AT, { coverage: 'complete' });
   const [row] = apps.list();
   assert.equal(row.url, 'https://jobs.example/repost');
   assert.equal(row.closed_at, null);

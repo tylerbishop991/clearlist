@@ -30,5 +30,6 @@ export function parse(raw, { boardKey, company }) {
 
 export async function fetchJobs(boardKey, { http, company }) {
   const raw = await http.getJson(feedUrl(boardKey));
-  return { jobs: parse(raw, { boardKey, company }), total: Array.isArray(raw) ? raw.length : 0 };
+  const posts = Array.isArray(raw) ? raw : [];
+  return { jobs: parse(raw, { boardKey, company }), total: posts.length, observedIds: posts.map((j) => j?.id), coverage: 'unknown' };
 }

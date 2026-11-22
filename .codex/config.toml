@@ -1,0 +1,9 @@
+# Clearlist project defaults. Loaded for trusted project sessions.
+model = "gpt-6.2-sol"
+model_reasoning_effort = "high"
+service_tier = "ultrafast"
+
+[agents]
+enabled = true
+default_subagent_model = "gpt-6.2-sol"
+default_subagent_reasoning_effort = "high"

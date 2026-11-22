@@ -90,9 +90,14 @@ export async function fetchJobs(boardKey, { http, company, logger, queries = DEF
         logger?.warn('oracle detail fetch failed, keeping list data', { id: req.Id, err });
       }
     }
-    jobs.push(toJob(req, detail, { boardKey, host, site, company }));
+    const job = toJob(req, detail, { boardKey, host, site, company });
+    // A short description on the list is not the detailed responsibilities/qualifications.
+    const body = detail?.items?.[0];
+    const sourceFitReady = [body?.ExternalDescriptionStr, body?.ExternalResponsibilitiesStr, body?.ExternalQualificationsStr]
+      .some((part) => typeof part === 'string' && part.trim().length > 0);
+    jobs.push({ ...job, sourceFitReady });
   }
   const rejected = [...reqs.values()].filter((r) => !classifyRole(r.Title).family)
     .map((r) => toRejection({ externalId: r.Id, title: r.Title, location: r.PrimaryLocation, url: publicUrl(host, site, r.Id) }));
-  return { jobs, total: Math.max(total, reqs.size), rejected };
+  return { jobs, total: Math.max(total, reqs.size), rejected, coverage: 'partial', observedIds: [...reqs.keys()] };
 }

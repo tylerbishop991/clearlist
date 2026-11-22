@@ -1,22 +1,35 @@
 // Read-only queries for the product pages (Job detail, Jobs, Companies, Insights). No writes and
 // no schema changes: they read the tables store.js owns. Every query is parameterised.
+import { readMatchEvidence } from './match-evidence.js';
+import { selectRepresentative } from './representative.js';
+import { parseContext } from '../matching/context.js';
 
 const parse = (s, d) => { try { return JSON.parse(s); } catch { return d; } };
 const like = (s) => `%${String(s).replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 
-/** One job by dedupe key: the first open copy (as Today picks it, else the first copy), every copy, its events and match history. */
-export function jobByKey(db, key) {
+// Board attempts describe a source, not a sighting of every posting on that source.
+const boardColumns = 'b.board_url, b.status AS board_status, b.last_checked_at AS board_last_checked_at, b.last_coverage AS board_coverage';
+const boardJoin = 'LEFT JOIN employer_boards b ON b.employer_id = j.employer_id AND b.ats = j.ats AND b.board_key = j.board_key';
+
+/** One job group, its displayed source copy and the IDs of the postings each saved result scored. */
+export function jobByKey(db, key, { now = new Date().toISOString() } = {}) {
   const copies = db.prepare(`
-    SELECT j.*, e.slug AS employer_slug, e.name AS employer_name FROM sourced_jobs j
+    SELECT j.*, e.slug AS employer_slug, e.name AS employer_name, ${boardColumns} FROM sourced_jobs j
     LEFT JOIN employers e ON e.id = j.employer_id
+    ${boardJoin}
     WHERE j.dedupe_key = ? ORDER BY (j.closed_at IS NULL) DESC, j.id`).all(key);
   if (!copies.length) return null;
   const ids = copies.map((c) => c.id);
-  const events = db.prepare(`SELECT job_id, event, at FROM job_events WHERE job_id IN (SELECT value FROM json_each(?)) ORDER BY at`).all(JSON.stringify(ids));
-  const matches = db.prepare(`SELECT run_date, status, score, confidence, reason_group, reasons, rejected_by, shown_because, watch_out, engine_version FROM match_results WHERE dedupe_key = ? ORDER BY run_date DESC`).all(key)
-    .map((m) => ({ ...m, reasons: parse(m.reasons, []), rejected_by: parse(m.rejected_by, []), shown_because: parse(m.shown_because, []), watch_out: parse(m.watch_out, []) }));
+  const events = db.prepare(`SELECT job_id, event, at, attempt_id FROM job_events WHERE job_id IN (SELECT value FROM json_each(?)) ORDER BY at`).all(JSON.stringify(ids));
+  const matches = db.prepare(`SELECT job_id, run_date, created_at, status, score, confidence, reason_group, reasons, rejected_by, shown_because, watch_out, credited_skills, engine_version, source_revision, run_context FROM match_results WHERE dedupe_key = ? ORDER BY run_date DESC`).all(key)
+    .map((m) => ({ ...m, reasons: parse(m.reasons, []), rejected_by: parse(m.rejected_by, []), ...readMatchEvidence(m) }));
   const actions = db.prepare('SELECT * FROM user_actions WHERE dedupe_key = ? ORDER BY id').all(key);
-  return { job: copies[0], copies, events, matches, actions };
+  const latest = matches[0];
+  const job = copies.find((copy) => copy.id === latest?.job_id && copy.content_revision === latest.source_revision && copy.source_fit_ready !== 0 && !copy.closed_at) || selectRepresentative(copies, { now });
+  const fitNeedsRecheck = Boolean(latest && (job.id !== latest.job_id || job.content_revision !== latest.source_revision || job.source_fit_ready === 0 || job.closed_at));
+  if (latest) Object.assign(latest, readMatchEvidence({ ...latest, content_revision: job.content_revision,
+    source_fit_ready: job.source_fit_ready, closed_at: job.closed_at, presented_job_id: job.id }));
+  return { job, copies, events, matches, actions, fitNeedsRecheck };
 }
 
 /**
@@ -95,24 +108,40 @@ export function appliedJobs(db) {
 }
 
 /**
- * Every job in the latest run, one per dedupe key (its first open copy), with what the Jobs board
- * needs: score, why it was hidden, your latest decision, when it was posted, and the signals of a
- * ghost posting (several copies under different ids, or reopened after closing).
+ * One row per group from the selected run while an open copy exists. Prefer the scored copy
+ * and identify a replacement explicitly. Sighting and source link always come from the same row.
  */
-export function jobBoard(db, runDate = null) {
+export function jobBoard(db, runDate = null, { now = new Date().toISOString() } = {}) {
   const run = runDate || db.prepare('SELECT MAX(run_date) AS d FROM match_results').get().d;
-  if (!run) return { runDate: null, rows: [] };
-  const rows = db.prepare(`SELECT m.dedupe_key, j.id AS job_id, j.title, j.company, j.location, j.loc_class, j.url, j.posted_at, j.first_seen_at,
-      e.slug AS employer_slug, m.score, m.status, m.reason_group, m.reasons, m.shown_because, m.watch_out, m.confidence, a.action,
+  if (!run) return { runDate: null, scoredAt: null, rows: [] };
+  const copies = db.prepare(`SELECT m.dedupe_key, m.job_id AS scored_job_id, m.run_date, m.created_at, j.id AS job_id,
+       j.title, j.company, j.location, j.loc_class, j.url, j.ats, j.board_key, j.external_id, j.posted_at, j.first_seen_at, j.last_seen_at,
+       j.closed_at, j.removal_attempt_id, j.content_revision, j.source_fit_ready, j.content_observed_at,
+       m.source_revision, m.run_context, ${boardColumns},
+      e.slug AS employer_slug, m.score, m.status, m.reason_group, m.reasons, m.shown_because, m.watch_out, m.credited_skills, m.engine_version, m.confidence, a.action,
+      a.id AS action_id, a.reason AS action_reason, a.note AS action_note,
       (SELECT COUNT(*) FROM sourced_jobs c WHERE c.dedupe_key = m.dedupe_key) AS copies,
-      (SELECT COUNT(*) FROM job_events ev JOIN sourced_jobs c ON c.id = ev.job_id WHERE c.dedupe_key = m.dedupe_key AND ev.event = 'reopened') AS reopened
+      (SELECT COUNT(*) FROM job_events ev JOIN sourced_jobs c ON c.id = ev.job_id WHERE c.dedupe_key = m.dedupe_key AND ev.event = 'reopened' AND ev.attempt_id IS NOT NULL) AS reopened
     FROM match_results m
-    JOIN sourced_jobs j ON j.id = (SELECT c.id FROM sourced_jobs c WHERE c.dedupe_key = m.dedupe_key ORDER BY (c.closed_at IS NULL) DESC, c.id LIMIT 1)
+    JOIN sourced_jobs j ON j.dedupe_key = m.dedupe_key
     LEFT JOIN employers e ON e.id = j.employer_id
+    ${boardJoin}
     LEFT JOIN user_actions a ON a.id = (SELECT MAX(id) FROM user_actions b WHERE b.dedupe_key = m.dedupe_key)
     WHERE m.run_date = ? AND j.closed_at IS NULL
     ORDER BY m.score DESC, m.dedupe_key`).all(run);
-  return { runDate: run, rows: rows.map((r) => ({ ...r, reasons: parse(r.reasons, []), shown_because: parse(r.shown_because, []), watch_out: parse(r.watch_out, []), action: r.action === 'cleared' ? null : r.action })) };
+  const groups = new Map();
+  for (const copy of copies) {
+    if (!groups.has(copy.dedupe_key)) groups.set(copy.dedupe_key, []);
+    groups.get(copy.dedupe_key).push(copy);
+  }
+  const rows = [...groups.values()].map((rows) => rows.find((row) => row.job_id === row.scored_job_id && row.source_revision === row.content_revision && row.source_fit_ready !== 0 && !row.closed_at) || selectRepresentative(rows, { now }));
+  const scoredAt = rows[0]?.created_at ?? db.prepare('SELECT MAX(created_at) AS at FROM match_results WHERE run_date = ?').get(run).at;
+  return { runDate: run, scoredAt, rows: rows.map((r) => {
+    const fitNeedsRecheck = r.job_id !== r.scored_job_id || r.content_revision !== r.source_revision || r.source_fit_ready === 0;
+    const evidence = fitNeedsRecheck ? { shown_because: [], credited_skills: null, watch_out: [] } : readMatchEvidence(r);
+    return { ...r, ...evidence, fitNeedsRecheck, reasons: parse(r.reasons, []), action: r.action === 'cleared' ? null : r.action,
+      decision: r.action_id ? { id: r.action_id, action: r.action, reason: r.action_reason, note: r.action_note } : null };
+  }), runContext: parseContext(rows[0]?.run_context ?? db.prepare('SELECT run_context FROM match_results WHERE run_date = ? ORDER BY created_at DESC LIMIT 1').get(run)?.run_context) };
 }
 
 /** Descriptions for a few jobs by id (for pay and setup on the visible page only). */

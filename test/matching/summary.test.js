@@ -23,7 +23,7 @@ test('summarize pulls out setup, pay, years, degree, skills and must-haves', () 
   assert.equal(s.pay, '$85,000 - $110,000 per year');
   assert.equal(s.years, 3);
   assert.equal(s.degree, 'required');
-  assert.ok(s.skills.includes('SQL') && s.skills.includes('Linux') && s.skills.includes('ITSM/ServiceNow'));
+  assert.ok(s.skills.includes('SQL') && s.skills.includes('Linux') && s.skills.includes('ServiceNow'));
   // Prose about the team does not count as a requirement.
   assert.ok(!s.skills.includes('Python'));
   assert.ok(s.mustHave.some((l) => l.startsWith('3+ years')));
@@ -34,7 +34,7 @@ test('summarize pulls out setup, pay, years, degree, skills and must-haves', () 
 
 test('summarize handles an empty or bare posting without inventing facts', () => {
   const s = summarize({ description: 'Join our team!', is_remote: 1 });
-  assert.deepEqual(s, { setup: 'Remote', pay: null, years: null, degree: null, skills: [], mustHave: [], niceToHave: [], flags: [] });
+  assert.deepEqual(s, { setup: 'Remote', pay: null, years: null, degree: null, skills: [], skillIds: [], mustHave: [], niceToHave: [], flags: [] });
   assert.equal(summarize({}).setup, null);
 });
 

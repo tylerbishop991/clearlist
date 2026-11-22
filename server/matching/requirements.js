@@ -11,7 +11,8 @@ const PREFERRED_HEADING = /\b(preferred|nice[- ]to[- ]haves?|bonus|desired|pluse
 const DUTIES_HEADING = /^about\b|\b(responsibilit(y|ies|es)|accountabilities|essential functions|what you('ll| will)( be)? (do|doing)|won'?t be doing|duties|day[- ]to[- ]day|the role|overview|how we work|we are|who we are|things we care about|benefits|perks|what we offer)\b/i;
 const ASK_START = /^(\d|experience (with|in|using)|knowledge|familiar|proficien|ability|able|strong|solid|deep|excellent|working|hands-on|must|bachelor|associate|master|degree|certified|\w+ (skills|experience) (required|preferred))/i;
 const BOILERPLATE = /\b(sponsor\w*|equal opportunity|eeo|accommodat\w*|privacy|disabilit\w*|benefits?|salary|compensation|trademark|fortune 500|#li-)\b|®/i;
-const ANY_OF = /\b(or|similar|such as|e\.g\.|like|equivalent|one of)\b|\//i;
+const ALTERNATIVE = /\bor\b|\//i;
+const EXAMPLES = /\b(?:one of|such as|like)\b|\be\.g\./i;
 const YEARS = /(\d{1,2})\s*\+?\s*(?:-|to)?\s*(?:\d{1,2}\s*)?\+?\s*years?/i;
 const EDUCATION = /\b(bachelor'?s?|associate'?s?|master'?s?|degree|b\.?s\.?|diploma)\b/i;
 // How much of a skill is asked for: "deep expertise" is not met by basic exposure.
@@ -20,9 +21,29 @@ const INTERMEDIATE = /\b(strong|proficien(t|cy)|solid|in-depth|hands-on)\b/i;
 const REQUIREMENT_CUE =/\b(experience|knowledge|familiar(ity)?|proficien(t|cy)|ability|able to|years?|degree|understanding|skills?|comfortable|must|required|requires|expertise|background in|hands-on|working with)\b/i;
 const CLEARANCE =/\b(security clearance|secret clearance|top secret|ts\/sci|public trust)\b/i;
 
+// Each clause is required. One complete choice within each clause suffices, e.g.
+// "Jira or ServiceNow ticketing" can be satisfied by Jira or by ServiceNow ticketing.
+function skillClauses(text, skills) {
+  const line = text.replace(/\b(?:ci\/cd|pl\/sql|tcp\/ip|ts\/sci)\b/gi, (name) => name.replace('/', ''))
+    .replace(/\band\/or\b/gi, 'or');
+  if (skills.length < 2 || (!ALTERNATIVE.test(line) && !EXAMPLES.test(line))) return [ [skills] ];
+  const clauses = [];
+  for (const clause of line.split(/\b(?:and|with|using|via|including|plus)\b/i)) {
+    const hasChoices = ALTERNATIVE.test(clause) || EXAMPLES.test(clause);
+    const parts = hasChoices ? clause.split(/,|\bor\b|\//i) : [clause];
+    const choices = parts.map(findSkills).filter((ids) => ids.length);
+    if (choices.length) clauses.push(choices);
+  }
+  // A compound skill phrase can span a boundary. Retain every original ask.
+  const assigned = new Set(clauses.flat(2));
+  const other = skills.filter((id) => !assigned.has(id));
+  if (other.length) clauses.push([other]);
+  return clauses;
+}
+
 /**
  * @param {string} description plain text, one bullet or sentence per line (normalize.stripHtml output)
- * @returns {{ text: string, required: boolean, type: 'skill'|'years'|'education'|'clearance', skills: string[], years: number|null, anyOf: boolean }[]}
+ * @returns {{ text: string, required: boolean, type: 'skill'|'years'|'education'|'clearance', skills: string[], skillClauses: string[][][], years: number|null, anyOf: boolean }[]}
  */
 export function extractRequirements(description, { keepOther = false } = {}) {
   const out = [];
@@ -42,14 +63,16 @@ export function extractRequirements(description, { keepOther = false } = {}) {
     if (heading && REQUIRED_HEADING.test(line)) { required = true; duties = false; inSection = true; continue; }
     if (heading && DUTIES_HEADING.test(line)) { duties = true; continue; }
     if (duties) continue;
-    if (line.length < 8 || line.length > 400) continue;
+    if (line.length > 400) continue;
+    const skills = findSkills(line);
+    if (line.length < 8 && !(skills.length && (bulleted || inSection))) continue;
     // Prose about the team or benefits often names skills too; only bullets or lines that read
     // like an ask ("experience with", "3+ years", "must") count as requirements. A summary also
     // keeps short lines under a requirements heading ("Clear, concise writing").
-    const shortInSection = keepOther && inSection && line.length <= 160;
+    const shortSkill = skills.length > 0 && line.split(/\s+/).length <= 8 && !/^(?:we|our|the team)\b/i.test(line);
+    const shortInSection = inSection && line.length <= 160 && (keepOther || shortSkill);
     if (!bulleted && !REQUIREMENT_CUE.test(line) && !shortInSection) continue;
 
-    const skills = findSkills(line);
     const years = Number(line.match(YEARS)?.[1]) || null;
     const lineRequired = required && !PREFERRED_HEADING.test(line);
     let type = null;
@@ -64,7 +87,8 @@ export function extractRequirements(description, { keepOther = false } = {}) {
     const level = ADVANCED.test(line) ? 'advanced' : INTERMEDIATE.test(line) ? 'intermediate' : null;
     // inRequiredSection: under a requirements heading even if the line itself says "a plus" for
     // part of it ("8+ years in QA; ISTQB is a plus"), so a rule can judge the clause.
-    out.push({ text: line, required: lineRequired, inRequiredSection: required, type, skills, years, level, anyOf: skills.length > 1 && ANY_OF.test(line) });
+    const clauses = skillClauses(line, skills);
+    out.push({ text: line, required: lineRequired, inRequiredSection: required, type, skills, skillClauses: clauses, years, level, anyOf: clauses.length === 1 && clauses[0].length > 1 });
   }
   return out;
 }

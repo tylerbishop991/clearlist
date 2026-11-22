@@ -1,5 +1,12 @@
 # Daily page design
 
+> Historical design record. Several sections below describe the superseded desk
+> and card-stack designs. They are not the current product direction. Use the
+> [product roadmap](PRODUCT-ROADMAP.md) and proposed
+> [experience and quality plan](EXPERIENCE-AND-QUALITY-PLAN.md) for new work.
+> The clean Jobs direction still requires the product owner's visual acceptance
+> before it is carried through the other screens.
+
 ## Goal
 
 Clearlist's page is a calm daily triage tool. Within ten seconds of opening it you know how many jobs are new and which one is best. Each decision takes one key or one click. Every number on the page can explain itself: why a job is shown, why it was hidden, and what a filter does.

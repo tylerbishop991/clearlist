@@ -81,5 +81,5 @@ export async function fetchJobs(boardKey, { http, company, logger, maxPages = 10
   }
   const rejected = reqs.filter((r) => !classifyRole(r.requisitionTitle).family)
     .map((r) => toRejection({ externalId: r.itemID, title: r.requisitionTitle, location: locationText(r), url: publicUrl(boardKey, r.itemID) }));
-  return { jobs, total: Math.max(total, reqs.length), rejected };
+  return { jobs, total: Math.max(total, reqs.length), rejected, coverage: 'partial', observedIds: reqs.map((r) => r.itemID) };
 }

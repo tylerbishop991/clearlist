@@ -5,6 +5,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { migrate } from '../db/migrations.js';
 import { APPLICATIONS_SQL, applicationsApi, inTransaction } from './applications.js';
+import { readMatchEvidence } from './match-evidence.js';
+import { LIFECYCLE_SQL, lifecycleApi } from './source-lifecycle.js';
+import { matchingRepresentatives, selectRepresentative } from './representative.js';
 
 // Migration 1 is the schema as it stood before versioning. Every statement is IF NOT EXISTS, so a
 // store created before then upgrades to version 1 without any change.
@@ -153,6 +156,11 @@ export const MIGRATIONS = [
   { version: 1, name: 'baseline', sql: BASELINE },
   { version: 2, name: 'decisions', sql: DECISIONS },
   { version: 3, name: 'applications', sql: APPLICATIONS_SQL },
+  { version: 4, name: 'match evidence', sql: 'ALTER TABLE match_results ADD COLUMN credited_skills TEXT;' },
+  { version: 5, name: 'ordered source observations', sql: LIFECYCLE_SQL },
+  { version: 6, name: 'decision request receipts', sql: `CREATE TABLE action_requests (
+    request_id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL,
+    action_id INTEGER NOT NULL REFERENCES user_actions(id), at TEXT NOT NULL);` },
 ];
 
 export function openStore(file) {
@@ -163,6 +171,7 @@ export function openStore(file) {
   const schema = migrate(db, MIGRATIONS);
   const now = () => new Date().toISOString();
   const applications = applicationsApi(db, now);
+  const { beginBoardAttempt, commitBoardAttempt, syncBoardJobs } = lifecycleApi(db, now, upsertBoard, syncBoardRejections);
 
   function upsertEmployer(e) {
     db.prepare(`
@@ -191,7 +200,7 @@ export function openStore(file) {
   }
 
   function markBoard(boardId, { status, error = null, jobCount = null }) {
-    db.prepare('UPDATE employer_boards SET status = ?, last_error = ?, last_job_count = ?, last_checked_at = ? WHERE id = ?').run(status, error, jobCount, now(), boardId);
+    return commitBoardAttempt(beginBoardAttempt(boardId), { status, error, total: jobCount });
   }
 
   /** ISO time of the most recent careers discovery for this employer, or null. */
@@ -205,65 +214,18 @@ export function openStore(file) {
     );
   }
 
-  /**
-   * Upsert the jobs from one successful board fetch and close jobs on that board that
-   * were not seen this time. Returns { inserted, updated, closed }.
-   */
-  function syncBoardJobs(employerId, ats, boardKey, jobs, seenAt = now()) {
-    let inserted = 0;
-    let updated = 0;
-    const find = db.prepare('SELECT id, closed_at FROM sourced_jobs WHERE ats = ? AND board_key = ? AND external_id = ?');
-    const event = db.prepare('INSERT INTO job_events (job_id, event, at) VALUES (?, ?, ?)');
-    const closedTwin = db.prepare('SELECT 1 FROM sourced_jobs WHERE dedupe_key = ? AND closed_at IS NOT NULL LIMIT 1');
-    const ins = db.prepare(`
-      INSERT INTO sourced_jobs (employer_id, ats, board_key, external_id, company, title, role_family, seniority, location, loc_class,
-        is_remote, url, posted_at, description, department, employment_type, dedupe_key, first_seen_at, last_seen_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
-    const upd = db.prepare(`
-      UPDATE sourced_jobs SET company = ?, title = ?, role_family = ?, seniority = ?, location = ?, loc_class = ?, is_remote = ?,
-        url = ?, posted_at = COALESCE(?, posted_at), description = ?, department = ?, employment_type = ?, dedupe_key = ?,
-        last_seen_at = ?, closed_at = NULL
-      WHERE id = ?
-    `);
-    db.exec('BEGIN');
-    try {
-      for (const j of jobs) {
-        const row = find.get(ats, boardKey, j.externalId);
-        const common = [j.company, j.title, j.roleFamily, j.seniority, j.location, j.locClass, j.isRemote ? 1 : 0, j.url, j.postedAt, j.description, j.department, j.employmentType, j.dedupeKey];
-        if (row) {
-          upd.run(...common, seenAt, row.id);
-          if (row.closed_at) event.run(row.id, 'reopened', seenAt);
-          updated++;
-        } else {
-          const reposted = Boolean(closedTwin.get(j.dedupeKey));
-          const id = Number(ins.run(employerId, ats, boardKey, j.externalId, ...common, seenAt, seenAt).lastInsertRowid);
-          event.run(id, reposted ? 'reposted' : 'opened', seenAt);
-          inserted++;
-        }
-      }
-      const closing = db.prepare('SELECT id FROM sourced_jobs WHERE ats = ? AND board_key = ? AND closed_at IS NULL AND last_seen_at < ?').all(ats, boardKey, seenAt);
-      for (const c of closing) event.run(c.id, 'closed', seenAt);
-      const closed = db.prepare('UPDATE sourced_jobs SET closed_at = ? WHERE ats = ? AND board_key = ? AND closed_at IS NULL AND last_seen_at < ?').run(seenAt, ats, boardKey, seenAt);
-      db.exec('COMMIT');
-      return { inserted, updated, closed: Number(closed.changes) };
-    } catch (err) {
-      db.exec('ROLLBACK');
-      throw err;
-    }
-  }
-
-  /** Open, eligible jobs, one row per dedupe key (the earliest-seen copy wins). */
-  function openJobs({ locClasses = ['dfw', 'remote_us'], maxAgeDays = 45 } = {}) {
+  /** Open detailed candidates, using the same representative identity as the matching run. */
+  function openJobs({ locClasses = ['dfw', 'remote_us'], maxAgeDays = 45, asOf = now(), allCopies = false } = {}) {
+    if (!locClasses.length) return [];
     const placeholders = locClasses.map(() => '?').join(',');
-    const cutoff = new Date(Date.now() - maxAgeDays * 86400000).toISOString();
-    return db.prepare(`
+    const cutoff = new Date(Date.parse(asOf) - maxAgeDays * 86400000).toISOString();
+    const jobs = db.prepare(`
       SELECT j.*, e.slug AS employer_slug FROM sourced_jobs j
       LEFT JOIN employers e ON e.id = j.employer_id
       WHERE j.closed_at IS NULL AND j.loc_class IN (${placeholders}) AND (j.posted_at IS NULL OR j.posted_at >= ?)
-        AND j.id = (SELECT MIN(id) FROM sourced_jobs d WHERE d.dedupe_key = j.dedupe_key AND d.closed_at IS NULL)
       ORDER BY j.posted_at DESC
     `).all(...locClasses, cutoff);
+    return allCopies ? jobs : matchingRepresentatives(jobs, { now: asOf });
   }
 
   /** One row per dedupe key, open or closed (the earliest-seen copy wins), for labelled samples. */
@@ -278,11 +240,11 @@ export function openStore(file) {
    */
   function postingHistory(dedupeKey, { days = 90, asOf = now() } = {}) {
     const events = db.prepare(`
-      SELECT e.event, e.at, j.ats, j.external_id FROM job_events e JOIN sourced_jobs j ON j.id = e.job_id
+      SELECT e.event, e.at, e.attempt_id, j.ats, j.external_id FROM job_events e JOIN sourced_jobs j ON j.id = e.job_id
       WHERE j.dedupe_key = ? ORDER BY e.at, e.rowid
     `).all(dedupeKey);
     const since = new Date(Date.parse(asOf) - days * 86400000).toISOString();
-    const reposts = events.filter((e) => (e.event === 'reopened' || e.event === 'reposted') && e.at >= since).length;
+    const reposts = events.filter((e) => e.attempt_id && (e.event === 'reopened' || e.event === 'reposted') && e.at >= since).length;
     return { events, reposts };
   }
 
@@ -292,13 +254,13 @@ export function openStore(file) {
     if (!keys.length) return out;
     const since = new Date(Date.parse(asOf) - days * 86400000).toISOString();
     const rows = db.prepare(`
-      SELECT j.dedupe_key, e.event, e.at FROM job_events e JOIN sourced_jobs j ON j.id = e.job_id
+      SELECT j.dedupe_key, e.event, e.at, e.attempt_id FROM job_events e JOIN sourced_jobs j ON j.id = e.job_id
       WHERE j.dedupe_key IN (SELECT value FROM json_each(?)) ORDER BY e.at, e.rowid
     `).all(JSON.stringify(keys));
     for (const r of rows) {
       const h = out.get(r.dedupe_key);
-      h.events.push({ event: r.event, at: r.at });
-      if ((r.event === 'reopened' || r.event === 'reposted') && r.at >= since) h.reposts += 1;
+      h.events.push({ event: r.event, at: r.at, attempt_id: r.attempt_id });
+      if (r.attempt_id && (r.event === 'reopened' || r.event === 'reposted') && r.at >= since) h.reposts += 1;
     }
     return out;
   }
@@ -307,19 +269,27 @@ export function openStore(file) {
    * Store one matching run: replaces any rows for the same run date and drops runs older than
    * keepDays, in one transaction. `rows` come from server/matching/run.js.
    */
-  function saveMatchRun(runDate, rows, { keepDays = 90, at = now() } = {}) {
+  function saveMatchRun(runDate, rows, { keepDays = 90, at = now(), context = null } = {}) {
     const ins = db.prepare(`
       INSERT INTO match_results (run_date, dedupe_key, job_id, engine_version, status, score, confidence, reason_group,
-        reasons, rejected_by, shown_because, watch_out, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        reasons, rejected_by, shown_because, watch_out, credited_skills, created_at, source_revision, run_context)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
     const cutoff = new Date(Date.parse(`${runDate}T00:00:00Z`) - keepDays * 86400000).toISOString().slice(0, 10);
-    db.exec('BEGIN');
+    db.exec('BEGIN IMMEDIATE');
     try {
+      const latest = db.prepare('SELECT MAX(created_at) AS at FROM match_results WHERE run_date = ?').get(runDate).at;
+      if (latest && Date.parse(latest) > Date.parse(at)) {
+        db.exec('COMMIT');
+        return { saved: 0, pruned: 0, skipped: true };
+      }
       db.prepare('DELETE FROM match_results WHERE run_date = ?').run(runDate);
       for (const r of rows) {
         ins.run(runDate, r.dedupeKey, r.jobId, r.engineVersion, r.status, r.score, r.confidence, r.reasonGroup ?? null,
-          JSON.stringify(r.reasons), JSON.stringify(r.rejectedBy), JSON.stringify(r.shownBecause), JSON.stringify(r.watchOut), at);
+          JSON.stringify(r.reasons), JSON.stringify(r.rejectedBy), JSON.stringify(r.shownBecause), JSON.stringify(r.watchOut),
+          Array.isArray(r.creditedSkills) ? JSON.stringify(r.creditedSkills) : null, at,
+          r.sourceRevision ?? db.prepare('SELECT content_revision FROM sourced_jobs WHERE id = ?').get(r.jobId)?.content_revision ?? null,
+          context ? JSON.stringify(context) : null);
       }
       const pruned = db.prepare('DELETE FROM match_results WHERE run_date < ?').run(cutoff);
       db.exec('COMMIT');
@@ -341,31 +311,58 @@ export function openStore(file) {
    */
   function matchResults(runDate = latestRunDate()) {
     if (!runDate) return [];
-    return db.prepare(`
-      SELECT m.*, j.title, j.company, j.location, j.loc_class, j.url, j.posted_at, j.first_seen_at, j.description, j.is_remote, j.closed_at
+    const copies = db.prepare(`
+      SELECT m.*, j.id AS presented_job_id, j.content_revision, j.source_fit_ready, j.removal_attempt_id,
+        j.last_seen_at, j.title, j.company, j.location, j.loc_class, j.url, j.posted_at, j.first_seen_at, j.description, j.is_remote, j.closed_at
       FROM match_results m
-      JOIN sourced_jobs j ON j.id = COALESCE(
-        (SELECT MIN(o.id) FROM sourced_jobs o WHERE o.dedupe_key = m.dedupe_key AND o.closed_at IS NULL), m.job_id)
+      JOIN sourced_jobs j ON j.dedupe_key = m.dedupe_key AND (j.closed_at IS NULL OR j.id = m.job_id)
       WHERE m.run_date = ? ORDER BY CASE m.status WHEN 'shown' THEN 0 ELSE 1 END, m.score DESC, j.posted_at DESC
-    `).all(runDate).map((r) => ({
+    `).all(runDate);
+    const groups = new Map();
+    for (const copy of copies) {
+      if (!groups.has(copy.dedupe_key)) groups.set(copy.dedupe_key, []);
+      groups.get(copy.dedupe_key).push(copy);
+    }
+    return [...groups.values()].map((rows) => rows.find((row) => row.presented_job_id === row.job_id && row.source_revision === row.content_revision && row.source_fit_ready !== 0 && !row.closed_at) || selectRepresentative(rows)).map((r) => ({
       ...r,
       reasons: JSON.parse(r.reasons), rejected_by: JSON.parse(r.rejected_by),
-      shown_because: JSON.parse(r.shown_because), watch_out: JSON.parse(r.watch_out),
+      ...readMatchEvidence(r),
+      fitNeedsRecheck: r.presented_job_id !== r.job_id || r.content_revision !== r.source_revision || r.source_fit_ready === 0 || Boolean(r.closed_at),
     }));
   }
 
   /** Record what the person did with a job. Throws on an unknown action. */
-  function recordAction({ dedupeKey, jobId = null, action, reason = null, note = null, engineVersion = null, score = null, at = now() }) {
+  function actionRequest(requestId) {
+    return db.prepare('SELECT * FROM action_requests WHERE request_id = ?').get(requestId) || null;
+  }
+  function recordAction({ dedupeKey, jobId = null, action, reason = null, note = null, engineVersion = null, score = null, at = now(), requestId = null, requestFingerprint = null, expectedActionId, appliedAt = null, expectedSourceRevision, requireOpen = false }) {
     if (!ACTIONS.includes(action)) throw new Error(`unknown action "${action}" (known: ${ACTIONS.join(', ')})`);
     if (!dedupeKey) throw new Error('recordAction needs a dedupeKey');
     // The decision and the application it opens (or the Undo that closes it) land together.
     return inTransaction(db, () => {
+      const conflict = (message) => { throw Object.assign(new Error(message), { status: 409 }); };
+      const receipt = requestId ? actionRequest(requestId) : null;
+      if (receipt) {
+        if (receipt.fingerprint !== requestFingerprint) conflict('This request ID was already used for a different decision.');
+        return receipt.action_id;
+      }
+      if (expectedSourceRevision !== undefined || requireOpen) {
+        const source = db.prepare('SELECT dedupe_key, content_revision, closed_at FROM sourced_jobs WHERE id = ?').get(jobId);
+        if (!source || source.dedupe_key !== dedupeKey || (expectedSourceRevision !== undefined && source.content_revision !== expectedSourceRevision) || (requireOpen && source.closed_at)) conflict('The listing changed while the decision was being saved. Reload before deciding.');
+      }
+      const previous = db.prepare('SELECT * FROM user_actions WHERE dedupe_key = ? ORDER BY id DESC LIMIT 1').get(dedupeKey);
+      if (expectedActionId !== undefined && (previous?.id ?? null) !== expectedActionId) conflict('This decision changed in another tab. Reload before trying again.');
+      if (previous && previous.action === action && (previous.reason ?? null) === reason && (previous.note ?? null) === note) {
+        if (requestId) db.prepare('INSERT INTO action_requests VALUES (?, ?, ?, ?)').run(requestId, requestFingerprint, previous.id, at);
+        return previous.id;
+      }
       const r = db.prepare(`
         INSERT INTO user_actions (dedupe_key, job_id, action, reason, note, engine_version, score, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
       `).run(dedupeKey, jobId, action, reason, note, engineVersion, score, at);
       const id = Number(r.lastInsertRowid);
-      if (action === 'applied') applications.start({ dedupeKey, jobId, actionId: id, at });
+      if (action === 'applied') applications.start({ dedupeKey, jobId, actionId: id, appliedAt, at });
       else applications.undoDecision({ dedupeKey, at });
+      if (requestId) db.prepare('INSERT INTO action_requests VALUES (?, ?, ?, ?)').run(requestId, requestFingerprint, id, at);
       return id;
     });
   }
@@ -393,16 +390,11 @@ export function openStore(file) {
         url = excluded.url, reason = excluded.reason, near_miss = excluded.near_miss, last_seen_at = excluded.last_seen_at
     `);
     const cutoff = new Date(Date.parse(seenAt) - keepDays * 86400000).toISOString();
-    db.exec('BEGIN');
-    try {
+    return inTransaction(db, () => {
       for (const r of rejections) up.run(employerId, ats, boardKey, r.externalId, r.title, r.location, r.url, r.reason, r.nearMiss ? 1 : 0, seenAt, seenAt);
       const expired = db.prepare('DELETE FROM rejections WHERE ats = ? AND board_key = ? AND near_miss = 0 AND last_seen_at < ?').run(ats, boardKey, cutoff);
-      db.exec('COMMIT');
       return { stored: rejections.length, expired: Number(expired.changes) };
-    } catch (err) {
-      db.exec('ROLLBACK');
-      throw err;
-    }
+    });
   }
 
   function startRun(runId) {
@@ -413,5 +405,5 @@ export function openStore(file) {
     db.prepare('UPDATE sourcing_runs SET finished_at = ?, stats = ? WHERE run_id = ?').run(now(), JSON.stringify(stats), runId);
   }
 
-  return { db, schema, upsertEmployer, upsertBoard, boardsFor, markBoard, recordDiscovery, lastDiscoveryAt, syncBoardJobs, syncBoardRejections, postingHistory, postingHistoryMany, openJobs, jobsByDedupeKeys, saveMatchRun, latestRunDate, matchResults, recordAction, latestActions, actionHistory, applications, startRun, finishRun, close: () => db.close() };
+  return { db, schema, upsertEmployer, upsertBoard, boardsFor, markBoard, recordDiscovery, lastDiscoveryAt, beginBoardAttempt, commitBoardAttempt, syncBoardJobs, syncBoardRejections, postingHistory, postingHistoryMany, openJobs, jobsByDedupeKeys, saveMatchRun, latestRunDate, matchResults, recordAction, actionRequest, latestActions, actionHistory, applications, startRun, finishRun, close: () => db.close() };
 }

@@ -116,6 +116,8 @@ export async function runPipeline({ employers, store, http, logger = silentLogge
         return ok;
       };
       const deferBoard = (board) => {
+        const at = now();
+        store.commitBoardAttempt(store.beginBoardAttempt(board.id, at), { status: 'deferred', seenAt: at });
         row.boards.push({ ats: board.ats, boardKey: board.board_key, status: 'deferred' });
         totals.boards.deferred = (totals.boards.deferred || 0) + 1;
         return false;
@@ -128,17 +130,22 @@ export async function runPipeline({ employers, store, http, logger = silentLogge
         const adapter = getAdapter(board.ats);
         const blog = log.child({ ats: board.ats, board: board.board_key });
         const started = Date.now();
+        const attemptId = store.beginBoardAttempt(board.id, now());
         try {
-          const { jobs, total, rejected = [] } = await adapter.fetchJobs(board.board_key, { http, company: seed.name, logger: blog });
+          const { jobs, total, rejected = [], coverage = 'unknown', observedIds = [], observedStubs = [] } =
+            await adapter.fetchJobs(board.board_key, { http, company: seed.name, logger: blog });
           const relevant = jobs.filter((j) => j.roleFamily);
           const eligible = relevant.filter((j) => ELIGIBLE_LOCATIONS.has(j.locClass));
           // Full-feed adapters return every posting; the others report their title rejects separately.
           const rejects = [...jobs.filter((j) => !j.roleFamily).map(toRejection), ...rejected];
-          const sync = store.syncBoardJobs(employerId, board.ats, board.board_key, relevant, now());
-          store.syncBoardRejections(employerId, board.ats, board.board_key, rejects, now());
+          const sync = store.commitBoardAttempt(attemptId, { status: 'ok', coverage, total, observedIds, observedStubs, seenAt: now(),
+            jobs: relevant.map((job) => ({ ...job, sourceFitReady: job.sourceFitReady ?? Boolean(job.description) })), rejections: rejects });
+          if (sync.ignored) {
+            row.boards.push({ ats: board.ats, boardKey: board.board_key, status: 'superseded' });
+            return true;
+          }
           totals.rejected = (totals.rejected || 0) + rejects.length;
-          store.markBoard(board.id, { status: 'ok', jobCount: total });
-          const b = { ats: board.ats, boardKey: board.board_key, status: 'ok', total, relevant: relevant.length, eligible: eligible.length, ...sync, ms: Date.now() - started };
+          const b = { ats: board.ats, boardKey: board.board_key, status: 'ok', coverage, total, relevant: relevant.length, eligible: eligible.length, ...sync, ms: Date.now() - started };
           row.boards.push(b);
           totals.boards.ok++;
           totals.fetched += total;
@@ -157,12 +164,12 @@ export async function runPipeline({ employers, store, http, logger = silentLogge
         } catch (err) {
           // A sitemap fallback that finds no job sitemap is an expected outcome, not a failure.
           if (err.code === 'NO_SITEMAP') {
-            store.markBoard(board.id, { status: 'empty', error: err.message });
+            store.commitBoardAttempt(attemptId, { status: 'empty', error: err.message, seenAt: now() });
             row.boards.push({ ats: board.ats, boardKey: board.board_key, status: 'empty' });
             totals.boards.empty = (totals.boards.empty || 0) + 1;
             return false;
           }
-          store.markBoard(board.id, { status: 'error', error: `${err.name}: ${err.message}`.slice(0, 500) });
+          store.commitBoardAttempt(attemptId, { status: 'error', error: `${err.name}: ${err.message}`.slice(0, 500), seenAt: now() });
           row.boards.push({ ats: board.ats, boardKey: board.board_key, status: 'error', error: err.message });
           row.errors.push(err.message);
           totals.boards.error++;

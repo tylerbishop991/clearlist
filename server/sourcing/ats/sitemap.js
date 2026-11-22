@@ -157,5 +157,7 @@ export async function fetchJobs(boardKey, { http, company, logger, maxPages = 40
     err.code = 'NO_SITEMAP';
     throw err;
   }
-  return { jobs, total: urls.length };
+  // Sitemap URLs are not necessarily the same key as a JobPosting's identifier. Only the
+  // retrieved posting can establish that a stored external ID was observed.
+  return { jobs, total: urls.length, coverage: 'partial', observedIds: jobs.map((j) => j.externalId) };
 }

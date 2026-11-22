@@ -6,6 +6,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { rejectRuleProblems, resolveRejectRules } from './matching/reject-rules.js';
+import { ROLE_FAMILIES } from './sourcing/classify.js';
+
+export const SEARCH_LOCATIONS = ['dfw', 'remote_us', 'texas', 'us_other', 'remote_other', 'non_us', 'unknown'];
+export const SEARCH_FAMILIES = ROLE_FAMILIES.map(([id]) => id);
 
 export const repoRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -24,6 +28,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   backup: Object.freeze({ keep: 14, maxMB: 200, copyTo: null }),
   // Jobs scoring at or above showAt are shown (when no filter hides them).
   matching: Object.freeze({ showAt: 60 }),
+  search: Object.freeze({ eligibleLocations: null, targetFamilies: null, dealBreakers: null }),
   // The candidate profile the daily run matches against (kept outside Clearlist: personal data).
   profilePath: null,
 });
@@ -35,15 +40,44 @@ export function settingsFrom(raw, env = process.env, label = 'settings.json') {
   const backup = { ...DEFAULT_SETTINGS.backup, ...(raw.backup || {}) };
   if (env.CLEARLIST_BACKUP_COPY) backup.copyTo = env.CLEARLIST_BACKUP_COPY;
   const matching = { ...DEFAULT_SETTINGS.matching, ...(raw.matching || {}) };
+  const search = { ...DEFAULT_SETTINGS.search, ...(raw.search || {}) };
   const profilePath = env.CLEARLIST_PROFILE || (raw.profilePath ?? null);
   const problems = [
     ...backupProblems(backup),
     ...rejectRuleProblems(raw.rejectRules),
     ...matchingProblems(raw.matching, matching),
+    ...searchProblems(raw.search, search),
     ...(profilePath !== null && (typeof profilePath !== 'string' || !profilePath.trim()) ? [`profilePath must be a file path or null (got ${JSON.stringify(profilePath)})`] : []),
   ];
   if (problems.length) throw new Error(`${label}: ${problems.join('; ')}`);
-  return { ...raw, backup, matching, profilePath, rejectRules: resolveRejectRules(raw.rejectRules) };
+  return { ...raw, backup, matching, search, profilePath, rejectRules: resolveRejectRules(raw.rejectRules) };
+}
+
+/** Resolve editable search controls once, without changing the private evidence file. */
+export function effectiveProfile(settings, profile) {
+  const effective = { ...profile };
+  for (const key of Object.keys(DEFAULT_SETTINGS.search)) {
+    const value = settings.search?.[key];
+    if (value !== null && value !== undefined) effective[key] = [...value];
+  }
+  return effective;
+}
+
+function searchProblems(raw, resolved) {
+  if (raw !== undefined && (!raw || typeof raw !== 'object' || Array.isArray(raw))) return ['search must be an object'];
+  const errors = [];
+  for (const key of Object.keys(raw || {})) if (!Object.hasOwn(DEFAULT_SETTINGS.search, key)) errors.push(`search.${key} is not a setting`);
+  for (const key of Object.keys(DEFAULT_SETTINGS.search)) {
+    const list = resolved[key];
+    if (list === null) continue;
+    if (!Array.isArray(list) || list.length > 30 || list.some((item) => typeof item !== 'string' || !item.trim() || item.length > 160) || new Set(list).size !== list.length) {
+      errors.push(`search.${key} must be a unique list of up to 30 non-empty strings or null`);
+      continue;
+    }
+    const allowed = key === 'eligibleLocations' ? SEARCH_LOCATIONS : key === 'targetFamilies' ? SEARCH_FAMILIES : null;
+    if (allowed && list.some((item) => !allowed.includes(item))) errors.push(`search.${key} contains an unknown value`);
+  }
+  return errors;
 }
 
 function readRaw(file) {
