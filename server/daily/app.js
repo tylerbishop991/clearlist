@@ -238,6 +238,28 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     return json(res, 200, { ok: true, id });
   }
 
+  // Work on an application: add a step, set the follow-up, the outcome or who you deal with, or
+  // add a note. The store validates each field and answers mistakes with a 400 and its reason.
+  const APP_OPS = ['step', 'follow_up', 'note', 'outcome', 'people'];
+  const optional = (v) => (v === '' || v === undefined ? null : v);
+  async function postApplication(req, res) {
+    const body = await readBody(req);
+    const { id, op } = body;
+    if (!APP_OPS.includes(op)) return json(res, 400, { error: `unknown change "${String(op).slice(0, 40)}"` });
+    if (!Number.isSafeInteger(id) || id < 1) return json(res, 400, { error: 'which application? (id)' });
+    const apps = store.applications;
+    const at = now();
+    if (op === 'step') {
+      const step = apps.addStep(id, { name: body.name, date: optional(body.date), time: optional(body.time), parentId: optional(body.parentId), at });
+      return json(res, 200, { ok: true, step: step.id });
+    }
+    if (op === 'follow_up') apps.setFollowUp(id, optional(body.date), { text: optional(body.text), at });
+    else if (op === 'note') apps.addNote(id, body.text, { at });
+    else if (op === 'outcome') apps.setOutcome(id, optional(body.outcome), { at });
+    else apps.setPeople(id, { recruiter: body.recruiter, referral: body.referral, at });
+    return json(res, 200, { ok: true });
+  }
+
   async function postSettings(req, res) {
     const body = await readBody(req);
     const patch = {};
@@ -274,6 +296,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         if (!String(req.headers['content-type'] || '').startsWith('application/json')) return send(res, 415, 'text/plain', 'JSON only');
         if (url.pathname === '/api/action') return await postAction(req, res);
         if (url.pathname === '/api/settings') return await postSettings(req, res);
+        if (url.pathname === '/api/application') return await postApplication(req, res);
         return send(res, 404, 'text/plain', 'not found');
       }
       if (req.method !== 'GET') return send(res, 405, 'text/plain', 'method not allowed');

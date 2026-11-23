@@ -380,3 +380,48 @@ test('product pages: review cases (copies, bad links, odd profiles, foreign data
   store.db.prepare('UPDATE sourced_jobs SET description = ? WHERE id = ?').run(`${DESC}\nPay: $90,000 - $110,000 per year`, open.id);
   assert.notEqual((await call('GET', '/insights')).text, before);
 });
+
+test('application changes: validated like decisions, recorded as events, mistakes answered with a reason', async () => {
+  const { id } = store.applications.start({ dedupeKey: 'route-test', source: 'manual', title: 'Support Analyst', company: 'Initech', at: NOW });
+  const ok = async (body) => { const r = await post('/api/application', { id, ...body }); assert.equal(r.status, 200, `${JSON.stringify(body)} -> ${r.text}`); return r.json(); };
+  const no = async (body, msg, status = 400) => { const r = await post('/api/application', body); assert.equal(r.status, status, `${JSON.stringify(body)} -> ${r.text}`); assert.match(r.json().error, msg); };
+  const r1 = await ok({ op: 'step', name: 'Round 1 · technical', date: '2026-11-26', time: '14:00' });
+  await ok({ op: 'step', name: 'Take-home', date: '', time: '', parentId: r1.step });
+  await ok({ op: 'follow_up', date: '2026-11-24', text: 'Ask about the panel' });
+  await ok({ op: 'note', text: 'Same recruiter as the cloud role' });
+  await ok({ op: 'people', recruiter: 'Dana Lee', referral: 'a former colleague' });
+  await ok({ op: 'outcome', outcome: 'offer' });
+  const got = store.applications.get(id);
+  assert.deepEqual(got.steps.map((s) => [s.name, s.on_date, s.on_time, s.parent_id]), [['Round 1 · technical', '2026-11-26', '14:00', null], ['Take-home', null, null, r1.step]]);
+  assert.deepEqual([got.follow_up_on, got.follow_up_note, got.recruiter, got.referral, got.outcome], ['2026-11-24', 'Ask about the panel', 'Dana Lee', 'a former colleague', 'offer']);
+  assert.deepEqual(got.events.map((e) => e.kind), ['created', 'step', 'step', 'follow_up', 'note', 'people', 'outcome']);
+  await ok({ op: 'follow_up', date: '' });
+  assert.equal(store.applications.get(id).follow_up_on, null, 'a blank date clears the follow-up');
+  await ok({ op: 'outcome', outcome: '' });
+  assert.equal(store.applications.get(id).outcome, null, 'a blank outcome is waiting again');
+
+  await no({ id, op: 'delete' }, /unknown change/);
+  await no({ id, op: { x: 1 } }, /unknown change/);
+  for (const bad of [undefined, 0, -1, 1.5, '1', null, 999999]) await no({ id: bad, op: 'note', text: 'x' }, /application/);
+  await no({ id, op: 'step', name: '' }, /needs a name/);
+  await no({ id, op: 'step', name: ['x'] }, /must be text/);
+  await no({ id, op: 'step', name: 'x', date: 'Thursday' }, /YYYY-MM-DD/);
+  await no({ id, op: 'step', name: 'x', time: '14:00' }, /needs a date/);
+  await no({ id, op: 'step', name: 'x', parentId: 123456 }, /same application/);
+  await no({ id, op: 'step', name: 'x', parentId: String(r1.step) }, /same application/);
+  await no({ id, op: 'follow_up', date: '2026-02-30' }, /YYYY-MM-DD/);
+  await no({ id, op: 'follow_up', date: '2026-11-30', text: { a: 1 } }, /must be text/);
+  await no({ id, op: 'note', text: '   ' }, /needs text/);
+  await no({ id, op: 'note' }, /needs text/);
+  await no({ id, op: 'outcome', outcome: 'hired' }, /an outcome is one of/);
+  await no({ id, op: 'outcome', outcome: 'undone' }, /an outcome is one of/);
+  await no({ id, op: 'people' }, /say who/);
+  await no({ id, op: 'people', recruiter: 5 }, /must be text/);
+  const before = store.applications.get(id).events.length;
+  // The same checks as every other write: our page's origin, JSON, small.
+  assert.equal((await post('/api/application', { id, op: 'note', text: 'x' }, { origin: 'http://evil.example' })).status, 403);
+  assert.equal((await post('/api/application', { id, op: 'note', text: 'x' }, { 'content-type': 'text/plain' })).status, 415);
+  assert.equal((await post('/api/application', JSON.stringify({ id, op: 'note', text: 'x'.repeat(30 * 1024) }))).status, 413);
+  assert.equal((await post('/api/application', '[1]')).status, 400);
+  assert.equal(store.applications.get(id).events.length, before, 'refused changes write nothing');
+});
