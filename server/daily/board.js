@@ -156,9 +156,9 @@ function pane(r, i, now, ctx) {
   const shown = r.status === 'shown';
   const warn = [...(r.watch_out || []).filter((w) => !/^partial:/i.test(w)), ...(s.flags || []), ...(r.ghost.length ? [`Possible ghost listing: ${r.ghost.join(', ')}`] : [])];
   const reasons = [];
-  if (sup[0]) reasons.push(`Your ${sup[0].note} covers their ask: ${sup[0].text.charAt(0).toLowerCase()}${sup[0].text.slice(1)}`);
+  if (sup[0]) reasons.push(`They ask for ${sup[0].text.charAt(0).toLowerCase()}${sup[0].text.slice(1)}. You have ${sup[0].note}.`);
   if (sk.length) reasons.push(sk.every((x) => x.have) ? `All ${sk.length} skills named in the posting are on your profile` : `${sk.filter((x) => x.have).length} of the ${sk.length} skills named in the posting are on your profile`);
-  else if (sup[1]) reasons.push(`Your ${sup[1].note} covers: ${sup[1].text.charAt(0).toLowerCase()}${sup[1].text.slice(1)}`);
+  else if (sup[1]) reasons.push(`They ask for ${sup[1].text.charAt(0).toLowerCase()}${sup[1].text.slice(1)}. You have ${sup[1].note}.`);
   const headline = !shown ? 'Filtered out of your Today.' : n >= 80 ? 'Strong fit. Worth a tailored application.' : n >= 65 ? 'Good fit. Worth applying.' : 'Possible fit. Check the gaps first.';
   const verdict = shown
     ? `<div class="tile s2 verdict v-${b.cls}"><small>Fit</small><p class="vt">${headline}</p>${reasons.length ? `<ul>${reasons.slice(0, 2).map((x) => `<li>✓ ${esc(shorten(x, 170))}</li>`).join('')}</ul>` : ''}
@@ -202,7 +202,7 @@ export function renderJobsBoard({ status, nav, now, nonce, model, query }) {
 ${whyChips}
 ${m.list.length ? `<div class="md"><div class="lcol"><ol class="jlist">${m.list.map((r, i) => item(r, i, now, m.ctx.mine)).join('')}</ol>
 ${m.matching > m.list.length ? `<a class="cb more" href="${link(query, { shown: query.shown + PAGE })}">Show ${Math.min(PAGE, m.matching - m.list.length)} more</a>` : ''}</div>
-<div class="dcol">${m.list.map((r, i) => pane(r, i, now, m.ctx)).join('')}</div></div>` : `<p class="empty2">No jobs here${query.q ? ` match “${esc(query.q)}”` : ''}.</p>`}
+<div class="dcol" id="jobsheet" aria-label="Job details"><div class="sheetbar"><button type="button" class="back">← All jobs</button></div>${m.list.map((r, i) => pane(r, i, now, m.ctx)).join('')}</div></div>` : `<p class="empty2">No jobs here${query.q ? ` match “${esc(query.q)}”` : ''}.</p>`}
 </div>`;
   return layout({ title: 'Jobs', active: '/jobs', status, nav, now, body, nonce, theme: 'clean', script: m.list.length ? BOARD_JS : '' });
 }
@@ -225,9 +225,32 @@ function pick(i, focus) {
   if (focus) items[i].querySelector('a').focus();
   items[i].scrollIntoView({ block: 'nearest' });
 }
+// Narrow screens: the same detail opens as a full-screen sheet over the list; Back (or the browser's back) closes it.
+const sheet = md.querySelector('.dcol');
+let opener = null;
+function openSheet(i, a) {
+  pick(i);
+  opener = a;
+  md.classList.add('sheet-open');
+  document.documentElement.classList.add('locked');
+  sheet.scrollTop = 0;
+  if (!reduce) sheet.animate([{ transform: 'translateY(24px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 240, easing: 'cubic-bezier(0.23,1,0.32,1)' });
+  try { history.pushState({ jobsheet: i }, ''); } catch {}
+  const h = panes[i].querySelector('h2'); h.setAttribute('tabindex', '-1'); h.focus({ preventScroll: true });
+}
+function closeSheet() {
+  if (!md.classList.contains('sheet-open')) return;
+  md.classList.remove('sheet-open');
+  document.documentElement.classList.remove('locked');
+  if (opener) opener.focus({ preventScroll: true });
+}
+sheet.querySelector('.back').addEventListener('click', () => { if (history.state && history.state.jobsheet != null) history.back(); else closeSheet(); });
+addEventListener('popstate', closeSheet);
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && md.classList.contains('sheet-open')) sheet.querySelector('.back').click(); });
 md.addEventListener('click', (e) => {
-  const a = e.target.closest('a.jl'); if (!a || !wide() || e.metaKey || e.ctrlKey || e.shiftKey) return;
-  e.preventDefault(); pick(+a.dataset.i);
+  const a = e.target.closest('a.jl'); if (!a || e.metaKey || e.ctrlKey || e.shiftKey) return;
+  e.preventDefault();
+  if (wide()) pick(+a.dataset.i); else openSheet(+a.dataset.i, a);
 });
 md.addEventListener('keydown', (e) => {
   if (!wide() || !e.target.closest('.jlist')) return;

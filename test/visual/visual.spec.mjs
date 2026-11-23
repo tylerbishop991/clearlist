@@ -246,3 +246,27 @@ test('Jobs: picking a job shows it in the pane, keys move, and Save updates in p
   await ctx.close();
   expect(problems, problems.join('\n')).toEqual([]);
 });
+
+test('Jobs on a phone: tapping a job opens its detail as a sheet, and Back closes it', async ({ browser }, info) => {
+  test.skip(info.project.name !== 'phone-light', 'one phone project is enough');
+  const ctx = await browser.newContext({ baseURL: info.project.use.baseURL, viewport: { width: 390, height: 844 }, hasTouch: true, reducedMotion: 'no-preference', timezoneId: 'America/Chicago', locale: 'en-US' });
+  const page = await ctx.newPage();
+  const problems = [];
+  page.on('pageerror', (e) => problems.push(`script error: ${e.message}`));
+  await page.goto('/jobs');
+  if (await page.locator('.dcol').isVisible()) problems.push('the detail shows before a job is tapped');
+  await page.locator('a.jl').nth(1).click();
+  await expect(page.locator('#pane-1')).toBeVisible();
+  if (!/\/jobs/.test(page.url())) problems.push('tapping navigated away instead of opening the sheet');
+  // Measure once the slide-in has settled.
+  await page.waitForFunction(() => document.querySelector('.dcol').getAnimations().every((x) => x.playState !== 'running'));
+  const box = await page.locator('.dcol').boundingBox();
+  if (!box || box.width < 380 || box.y > 1) problems.push(`the sheet does not cover the screen (${JSON.stringify(box)})`);
+  const audit = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
+  if (audit) problems.push('the sheet scrolls sideways');
+  await page.locator('.sheetbar .back').click();
+  await expect(page.locator('.dcol')).toBeHidden();
+  await expect(page.locator('a.jl').nth(1)).toBeFocused();
+  await ctx.close();
+  expect(problems, problems.join('\n')).toEqual([]);
+});
