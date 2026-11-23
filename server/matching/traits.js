@@ -7,6 +7,8 @@ import { summarize } from './summary.js';
 export const LOWER_BY = 10; // "Show fewer": how far those jobs move down
 export const MIN_PASSES = 5; // a pattern needs at least this many Not for me picks sharing the trait...
 export const MIN_SHARE = 0.8; // ...and at least this share of your decisions on jobs with it
+export const MIN_LIFT = 0.2; // ...and that share must beat your pass rate on jobs without it by this much
+const MIN_BASELINE = 3; // (once there are enough decisions without it to compare)
 
 export const TRAITS = {
   oncall: { label: 'On-call duty', many: 'on-call jobs', test: (s) => s.flags.includes('On-call') },
@@ -66,7 +68,11 @@ export function findPatterns(decisions, { settings = null, rejectRules = setting
     if (filters[id] || dismissed.includes(id) || t.coveredBy?.(rejectRules)) continue;
     const withIt = decisions.filter((d) => d.traits.includes(id));
     const passes = withIt.filter((d) => d.action === 'not_for_me').length;
-    if (passes >= MIN_PASSES && passes / withIt.length >= MIN_SHARE) out.push({ id, label: t.label, many: t.many, passes, total: withIt.length });
+    if (passes < MIN_PASSES || passes / withIt.length < MIN_SHARE) continue;
+    // It must set these jobs apart: if you pass on most jobs without it too, it is not the reason.
+    const without = decisions.filter((d) => !d.traits.includes(id));
+    if (without.length >= MIN_BASELINE && passes / withIt.length - without.filter((d) => d.action === 'not_for_me').length / without.length < MIN_LIFT) continue;
+    out.push({ id, label: t.label, many: t.many, passes, total: withIt.length });
   }
   return out.sort((a, b) => b.passes / b.total - a.passes / a.total || b.passes - a.passes);
 }

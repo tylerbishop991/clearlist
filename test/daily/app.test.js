@@ -600,6 +600,30 @@ test('learned filters: five Not for me picks on on-call jobs bring a card; Show 
     r = await post('/api/learned', { trait: 'oncall', action: 'dismiss' });
     assert.doesNotMatch((await call('GET', '/')).text, /Not for me to \d+ of \d+ on-call jobs/, 'No, keep showing these stops the question');
     assert.match((await call('GET', '/settings')).text, /As you pass on jobs, Clearlist spots what they have in common/);
+    // Review: a dismissed pattern can be asked about again from Settings.
+    assert.match((await call('GET', '/settings')).text, /data-learn="undismiss" data-trait="oncall"/);
+    await post('/api/learned', { trait: 'oncall', action: 'undismiss' });
+    assert.match((await call('GET', '/')).text, /Not for me to 5 of 5 on-call jobs/);
+    // Review: the card counts only today's jobs still to decide (every on-call job here is decided or not on Today).
+    assert.match((await call('GET', '/')).text, /None of today's jobs are like that|1 of today's jobs is one/);
+    // Review: Undo only removes a filter learned minutes ago; a later mode switch keeps its learned time.
+    const set = (filters) => { const s = JSON.parse(fs.readFileSync(path.join(ldir, 'settings.json'), 'utf8')); s.learnedFilters = { filters, dismissed: [] }; fs.writeFileSync(path.join(ldir, 'settings.json'), JSON.stringify(s)); };
+    set({ oncall: { mode: 'lower', on: true, at: '2026-01-01T00:00:00.000Z' } });
+    assert.equal((await post('/api/learned', { trait: 'oncall', action: 'hide' })).status, 200);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(ldir, 'settings.json'), 'utf8')).learnedFilters.filters.oncall.at, '2026-01-01T00:00:00.000Z');
+    r = await post('/api/learned', { trait: 'oncall', action: 'undo' });
+    assert.equal(r.status, 400);
+    assert.match(r.json().error, /switch it off in Settings/);
+    assert.doesNotMatch((await call('GET', '/')).text, /class="lnundo"/, 'no Undo offered for an old filter');
+    // Review: a broken settings file is a 400 with the reason; a failed rescore says so.
+    const good = fs.readFileSync(path.join(ldir, 'settings.json'), 'utf8');
+    fs.writeFileSync(path.join(ldir, 'settings.json'), '{oops');
+    r = await post('/api/learned', { trait: 'oncall', action: 'off' });
+    assert.equal(r.status, 400);
+    fs.writeFileSync(path.join(ldir, 'settings.json'), good.replace(/"profilePath":\s*"[^"]*"/, '"profilePath": "C:/nowhere/profile.json"'));
+    r = await post('/api/learned', { trait: 'oncall', action: 'off' });
+    assert.equal(r.status, 200);
+    assert.match(r.json().warning, /not re-checked/);
   } finally {
     app = prev;
     for (const k of keys) store.recordAction({ dedupeKey: k.dedupe_key, jobId: k.id, action: 'cleared', at: NOW });

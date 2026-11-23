@@ -80,6 +80,8 @@ export function applyLearned(m, job, learned, showAt = SHOW_AT) {
   }
   m.score = Math.max(0, m.score - LOWER_BY * hits.length);
   m.learned = hits.map((l) => l.id);
+  // Say why the score is lower, where the job's other heads-up notes show.
+  m.watchOut = [...(m.watchOut || []), `Shown less: you asked to see fewer ${hits.map((l) => TRAITS[l.id].many).join(' and ')} (−${LOWER_BY * hits.length})`];
   if (m.score < showAt) {
     m.status = 'hidden';
     m.reasons = [`score ${m.score} is below ${showAt} after showing fewer ${hits.map((l) => TRAITS[l.id].many).join(' and ')}`, ...m.reasons];

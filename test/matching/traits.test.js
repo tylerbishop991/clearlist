@@ -56,3 +56,16 @@ test('applying learned filters: show fewer moves a job down (a great match stays
   const other = applyLearned(m(70), job('No rotation here.'), [{ id: 'oncall', mode: 'hide' }], 60);
   assert.equal(other.status, 'shown');
 });
+
+test('review: a trait must set your passes apart, and a lowered job says why', () => {
+  const d = (action, ...traits) => ({ action, traits });
+  const withPay = (action) => d(action);
+  // 9 of 10 passes on jobs without pay, but also 9 of 10 on jobs with pay: pay is not the reason.
+  const same = [...Array.from({ length: 9 }, () => d('not_for_me', 'nopay')), d('applied', 'nopay'), ...Array.from({ length: 9 }, () => withPay('not_for_me')), withPay('applied')];
+  assert.deepEqual(findPatterns(same), []);
+  // Passing on most jobs without pay but few with it is a pattern.
+  const apart = [...Array.from({ length: 9 }, () => d('not_for_me', 'nopay')), d('applied', 'nopay'), withPay('not_for_me'), withPay('applied'), withPay('applied'), withPay('saved')];
+  assert.deepEqual(findPatterns(apart).map((x) => x.id), ['nopay']);
+  const shownLess = applyLearned({ score: 90, status: 'shown', reasons: [], rejectedBy: [], watchOut: [] }, job('Join the on-call rotation.'), [{ id: 'oncall', mode: 'lower' }], 60);
+  assert.match(shownLess.watchOut.at(-1), /^Shown less: you asked to see fewer on-call jobs \(−10\)$/);
+});

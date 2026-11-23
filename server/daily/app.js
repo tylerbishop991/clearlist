@@ -344,9 +344,12 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     let today = null;
     if (pattern) {
       try {
-        const shown = new Set(store.matchResults().filter((r) => r.status === 'shown').map((r) => r.dedupe_key));
-        const jobs = store.jobsByDedupeKeys ? store.jobsByDedupeKeys([...shown]) : [];
-        today = jobs.filter((j) => traitsOf(j).includes(pattern.id)).length;
+        // Today's jobs still to decide (decided ones have left Today).
+        const keys = store.matchResults().filter((r) => r.status === 'shown').map((r) => r.dedupe_key);
+        const acted = store.latestActions(keys);
+        const open = keys.filter((k) => { const a = acted.get(k); return !a || a.action === 'saved'; });
+        const seen = new Set();
+        today = store.jobsByDedupeKeys(open).filter((j) => !seen.has(j.dedupe_key) && seen.add(j.dedupe_key) && traitsOf(j).includes(pattern.id)).length;
       } catch { today = null; }
     }
     return { pattern: pattern && { ...pattern, today }, recent: recentId ? { id: recentId, label: TRAITS[recentId].many, mode: filters[recentId].mode } : null };
@@ -355,28 +358,36 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     const body = await readBody(req);
     const { trait, action } = body;
     if (typeof trait !== 'string' || !Object.hasOwn(TRAITS, trait)) return json(res, 400, { error: 'which pattern? (trait)' });
-    if (!['lower', 'hide', 'dismiss', 'off', 'on', 'undo'].includes(action)) return json(res, 400, { error: 'action is lower, hide, dismiss, off, on or undo' });
-    const settings = loadSettings({ dir });
+    if (!['lower', 'hide', 'dismiss', 'undismiss', 'off', 'on', 'undo'].includes(action)) return json(res, 400, { error: 'action is lower, hide, dismiss, undismiss, off, on or undo' });
+    let settings;
+    try { settings = loadSettings({ dir }); } catch (err) { return json(res, 400, { error: err.message.replace(/^.*?settings\.json: /, '') }); }
     const { filters, dismissed } = learnedOf(settings);
     const at = now();
-    if (action === 'lower' || action === 'hide') filters[trait] = { mode: action, on: true, at };
+    // "at" marks when a filter was first learned: only a brand-new one offers Undo (which removes it).
+    if (action === 'lower' || action === 'hide') filters[trait] = filters[trait] ? { ...filters[trait], mode: action, on: true } : { mode: action, on: true, at };
     else if (action === 'dismiss') { if (!dismissed.includes(trait)) dismissed.push(trait); delete filters[trait]; }
-    else if (action === 'undo') delete filters[trait];
-    else if (!filters[trait]) return json(res, 400, { error: 'there is no learned filter for that' });
-    else filters[trait] = { ...filters[trait], on: action === 'on', at };
+    else if (action === 'undismiss') { const i = dismissed.indexOf(trait); if (i >= 0) dismissed.splice(i, 1); }
+    else if (action === 'undo') {
+      if (!filters[trait] || !filters[trait].at || Date.parse(at) - Date.parse(filters[trait].at) > 10 * 60000) return json(res, 400, { error: 'only a filter learned in the last few minutes can be undone; switch it off in Settings instead' });
+      delete filters[trait];
+    } else if (!filters[trait]) return json(res, 400, { error: 'there is no learned filter for that' });
+    else filters[trait] = { ...filters[trait], on: action === 'on' };
     const saved = saveSettings({ learnedFilters: { filters, dismissed } }, { dir });
-    let shown = null;
-    try { const r = rematch({ store, settings: saved, profile: loadProfile(saved), now: now() }); shown = r.saved ? r.shown : null; } catch { /* rescoring follows on the next run */ }
-    return json(res, 200, { ok: true, shown });
+    try {
+      const r = rematch({ store, settings: saved, profile: loadProfile(saved), now: now() });
+      return json(res, 200, { ok: true, shown: r.saved ? r.shown : null });
+    } catch (err) {
+      return json(res, 200, { ok: true, shown: null, warning: `Saved, but jobs were not re-checked: ${err.message}` });
+    }
   }
   // Settings: each learned filter with how many jobs it kept off Today in the latest run.
   function learnedForSettings(settings) {
-    const { filters } = learnedOf(settings);
+    const { filters, dismissed } = learnedOf(settings);
     const kept = {};
     try {
       for (const r of store.matchResults()) for (const by of new Set(r.rejected_by || [])) if (String(by).startsWith('learned:')) kept[by.slice(8)] = (kept[by.slice(8)] || 0) + 1;
     } catch { /* counts are optional */ }
-    return { minPasses: MIN_PASSES, filters: Object.entries(filters).map(([id, f]) => ({ id, label: TRAITS[id].label, mode: f.mode, on: f.on, count: kept[id] || 0 })) };
+    return { minPasses: MIN_PASSES, filters: Object.entries(filters).map(([id, f]) => ({ id, label: TRAITS[id].label, mode: f.mode, on: f.on, count: kept[id] || 0 })), dismissed: dismissed.map((id) => ({ id, label: TRAITS[id].label })) };
   }
 
   // ---------- Your profile, owned and edited in Clearlist (roadmap 4.1 / 4.2) ----------

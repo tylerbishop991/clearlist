@@ -3,6 +3,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+
+// The fixture listens on 4399-4402 (playwright.config.mjs and fixture-server.mjs).
+function freeFixturePorts() {
+  if (process.platform !== 'win32') return;
+  spawnSync('powershell', ['-NoProfile', '-Command', 'Get-NetTCPConnection -State Listen -LocalPort 4399,4400,4401,4402 -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }'], { encoding: 'utf8' });
+}
 import { fileURLToPath } from 'node:url';
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const RENDER = path.join(root, 'server', 'daily', 'render.js');
@@ -59,7 +65,12 @@ try {
     const m = mutate(original);
     if (m === original) { console.log(`MUTANT NOT APPLIED: ${name}`); ok = false; continue; }
     fs.writeFileSync(file, m);
-    const r = spawnSync('npx', ['playwright', 'test', '-c', 'test/visual/playwright.config.mjs', '--reporter=line', `--project=${project}`], { cwd: root, encoding: 'utf8', shell: true });
+    // A run that crashes (not a pass or a test failure) can leave the fixture server holding its
+    // ports, which would fail every later run: free them and try that mutant once more.
+    const run = () => spawnSync('npx', ['playwright', 'test', '-c', 'test/visual/playwright.config.mjs', '--reporter=line', `--project=${project}`], { cwd: root, encoding: 'utf8', shell: true });
+    let r = run();
+    if (r.status !== 0 && r.status !== 1) { freeFixturePorts(); r = run(); }
+    freeFixturePorts();
     fs.writeFileSync(file, original);
     const out = r.stdout + r.stderr;
     const caught = r.status !== 0 && expect.test(out);

@@ -889,7 +889,7 @@ export function reasonText(s) {
 
 // Filtered out: what never reached the desk, by reason, with struck-through slips.
 export function renderFiltered({ status, groups, total, now, nonce, nav }) {
-  const ruleOf = (g) => (g.id?.startsWith('rule:') ? `#rule-${esc(encodeURIComponent(g.id.slice(5)))}` : '');
+  const ruleOf = (g) => (g.id?.startsWith('rule:') ? `#rule-${esc(encodeURIComponent(g.id.slice(5)))}` : g.id === 'learned' ? '#lh' : '');
   const gid = (g) => `g-${esc(String(g.id || 'other').replace(/[^\w-]+/g, '-'))}`;
   const body = `${subtabs('/filtered', nav)}<div class="page-h"><p class="lede">${total ? `${plural(total, 'job')} never reached your desk.` : 'Nothing was filtered out.'}</p><p>Each with the reason, biggest groups first. If a group looks wrong, change it in Settings.</p></div>
 ${groups.length ? `<div class="shred">${groups.map((g) => `<details class="group" id="${gid(g)}"><summary>${bar(g.rows.length, total)}${esc(g.label)} <span class="pill num">${g.rows.length}</span>${ruleOf(g) ? `<a href="/settings${ruleOf(g)}">Change this rule →</a>` : ''}</summary>${g.rows.slice(0, 200).map((r) => `<div class="hrow"><div class="t"><a href="${esc(safeUrl(r.url))}" target="_blank" rel="noopener noreferrer">${esc(r.title)}</a><div>${esc(r.company)}${r.location ? ` · ${esc(places(r.location))}` : ''}</div></div><span class="reason" title="${esc(reasonText(r.reasons[0]))}">${esc(reasonText(r.reasons[0]))}</span></div>`).join('')}${g.rows.length > 200 ? `<p class="note more">and ${g.rows.length - 200} more</p>` : ''}</details>`).join('')}</div>` : ''}`;
@@ -907,10 +907,11 @@ const RULES = [
 // Learned filters (matching/traits.js): what each does, a switch, how many jobs it kept off Today.
 function learnedSection(learned) {
   if (!learned) return '';
-  const rows = learned.filters.map((f) => `<div class="rule lrow"><div><div class="n">${esc(f.label)}</div><div class="d">${f.mode === 'hide' ? 'Hidden from Today' : 'Shown less: they move down, great matches still appear'} · learned from your choices</div><div class="hides">${f.on ? `Kept ${f.count} off Today today` : 'Off'}</div></div>
+  const rows = learned.filters.map((f) => `<div class="rule lrow"><div><div class="n">${esc(f.label)}</div><div class="d">${f.mode === 'hide' ? 'Hidden from Today' : 'Shown less: they move down, great matches still appear'} · learned from your choices</div><div class="hides">${f.on ? (f.count ? `Keeping ${plural(f.count, 'job')} off Today` : 'Keeping none off Today right now') : 'Off'}</div></div>
 <div class="lacts"><button type="button" class="ob" data-learn="${f.on ? 'off' : 'on'}" data-trait="${esc(f.id)}" aria-pressed="${f.on}">${f.on ? 'Switch off' : 'Switch on'}</button><button type="button" class="ob quiet" data-learn="${f.mode === 'hide' ? 'lower' : 'hide'}" data-trait="${esc(f.id)}">${f.mode === 'hide' ? 'Show fewer instead' : 'Hide instead'}</button></div></div>`).join('');
   return `<section class="sheet paper learned" aria-labelledby="lh"><div class="head"><span class="label" id="lh">Learned from your choices</span></div>
-${rows || `<p class="lempty">As you pass on jobs, Clearlist spots what they have in common and asks before changing anything. A suggestion appears after ${learned.minPasses} Not for me picks that share something.</p>`}</section>`;
+${rows || `<p class="lempty">As you pass on jobs, Clearlist spots what they have in common and asks before changing anything. A suggestion appears after ${learned.minPasses} Not for me picks that share something.</p>`}
+${(learned.dismissed || []).length ? `<div class="rule lrow"><div><div class="n">Not asked about again</div><div class="d">You said to keep showing these: ${esc(learned.dismissed.map((d) => d.label).join(', '))}</div></div><div class="lacts">${learned.dismissed.map((d) => `<button type="button" class="ob quiet" data-learn="undismiss" data-trait="${esc(d.id)}">Ask about ${esc(d.label.toLowerCase())} again</button>`).join('')}</div></div>` : ''}</section>`;
 }
 
 // Settings: one paper sheet of ruled rows, and the show line as a ruler.
@@ -1228,10 +1229,11 @@ export const LEARN_JS = `document.addEventListener('click', async (e) => {
   const action = b.dataset.learn, trait = b.dataset.trait;
   const group = [...(b.closest('.lnc, .lacts, .lnundo') || b.parentElement).querySelectorAll('button')];
   group.forEach((x) => { x.disabled = true; });
-  try { await post('/api/learned', { trait, action }); }
+  let r;
+  try { r = await post('/api/learned', { trait, action }); }
   catch (err) { toast('Not saved: ' + err.message); group.forEach((x) => { x.disabled = false; }); return; }
-  const said = { lower: 'Showing fewer of these now.', hide: 'Hiding these from Today now.', dismiss: 'Got it: Clearlist keeps showing these.', off: 'Switched off.', on: 'Switched on.', undo: 'Undone.' };
-  store.set('clearlist.toast', { msg: said[action] || 'Saved.' });
+  const said = { lower: 'Showing fewer of these now.', hide: 'Hiding these from Today now.', dismiss: 'Got it: Clearlist keeps showing these.', undismiss: 'Clearlist may ask about these again.', off: 'Switched off.', on: 'Switched on.', undo: 'Undone.' };
+  store.set('clearlist.toast', { msg: r && r.warning ? r.warning : (said[action] || 'Saved.') });
   location.reload();
 });`;
 
