@@ -559,3 +559,51 @@ test('profile editing: preview changes nothing, save keeps a version and rescore
     fs.rmSync(pdir, { recursive: true, force: true });
   }
 });
+
+test('learned filters: five Not for me picks on on-call jobs bring a card; Show fewer saves, rescores and can be undone', async () => {
+  const ldir = fs.mkdtempSync(path.join(os.tmpdir(), 'clearlist-learn-'));
+  fs.writeFileSync(path.join(ldir, 'profile.json'), JSON.stringify(PROFILE));
+  fs.writeFileSync(path.join(ldir, 'settings.json'), JSON.stringify({ profilePath: path.join(ldir, 'profile.json') }));
+  const prev = app;
+  app = createApp({ store, dir: ldir, port, now: () => NOW });
+  const emp = store.upsertEmployer({ slug: 'oncallco', name: 'Oncall Co' });
+  const oc = ['1', '2', '3', '4', '5', '6'].map((id) => job(`oc${id}`, { company: 'Oncall Co', boardKey: 'oncallco', title: `Support Analyst ${id}`, url: `https://jobs.example/oc${id}`, description: `${DESC}\n- Participate in the on-call rotation` }));
+  store.syncBoardJobs(emp, 'greenhouse', 'oncallco', oc);
+  const keys = store.db.prepare("SELECT dedupe_key, id FROM sourced_jobs WHERE title LIKE 'Support Analyst %' ORDER BY id").all();
+  try {
+    let page = await call('GET', '/');
+    assert.doesNotMatch(page.text, /<section class="lnc/, 'no card before a pattern');
+    for (const k of keys.slice(0, 4)) store.recordAction({ dedupeKey: k.dedupe_key, jobId: k.id, action: 'not_for_me', reason: 'hours', at: NOW });
+    assert.doesNotMatch((await call('GET', '/')).text, /<section class="lnc/, 'four is not yet a pattern');
+    store.recordAction({ dedupeKey: keys[4].dedupe_key, jobId: keys[4].id, action: 'not_for_me', at: NOW });
+    page = await call('GET', '/');
+    assert.match(page.text, /You said Not for me to 5 of 5 on-call jobs</);
+    assert.match(page.text, /data-learn="lower" data-trait="oncall"/);
+    for (const [body, msg] of [[{ trait: 'bogus', action: 'hide' }, /which pattern/], [{ trait: 'oncall', action: 'delete' }, /action is/], [{ trait: 'oncall', action: 'off' }, /no learned filter/], [{ trait: ['oncall'], action: 'hide' }, /which pattern/]]) {
+      const r = await post('/api/learned', body);
+      assert.equal(r.status, 400, r.text);
+      assert.match(r.json().error, msg);
+    }
+    let r = await post('/api/learned', { trait: 'oncall', action: 'lower' });
+    assert.equal(r.status, 200, r.text);
+    const saved = JSON.parse(fs.readFileSync(path.join(ldir, 'settings.json'), 'utf8'));
+    assert.equal(saved.learnedFilters.filters.oncall.mode, 'lower');
+    page = await call('GET', '/');
+    assert.doesNotMatch(page.text, /Not for me to \d+ of \d+ on-call jobs/, 'a learned pattern is not asked about again');
+    assert.match(page.text, /Showing fewer on-call jobs now/, 'a fresh filter offers Undo');
+    assert.match((await call('GET', '/settings')).text, /Learned from your choices[\s\S]*On-call duty[\s\S]*Switch off/);
+    r = await post('/api/learned', { trait: 'oncall', action: 'off' });
+    assert.equal(JSON.parse(fs.readFileSync(path.join(ldir, 'settings.json'), 'utf8')).learnedFilters.filters.oncall.on, false);
+    r = await post('/api/learned', { trait: 'oncall', action: 'undo' });
+    assert.equal(JSON.parse(fs.readFileSync(path.join(ldir, 'settings.json'), 'utf8')).learnedFilters.filters.oncall, undefined);
+    assert.match((await call('GET', '/')).text, /Not for me to 5 of 5 on-call jobs/, 'after Undo the question comes back');
+    r = await post('/api/learned', { trait: 'oncall', action: 'dismiss' });
+    assert.doesNotMatch((await call('GET', '/')).text, /Not for me to \d+ of \d+ on-call jobs/, 'No, keep showing these stops the question');
+    assert.match((await call('GET', '/settings')).text, /As you pass on jobs, Clearlist spots what they have in common/);
+  } finally {
+    app = prev;
+    for (const k of keys) store.recordAction({ dedupeKey: k.dedupe_key, jobId: k.id, action: 'cleared', at: NOW });
+    rematch({ store, settings: loadSettings({ dir, env: {} }), profile: PROFILE, now: NOW });
+    fs.rmSync(ldir, { recursive: true, force: true });
+  }
+});

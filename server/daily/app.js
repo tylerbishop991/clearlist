@@ -8,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadSettings, saveSettings, settingsFrom, loadProfile as defaultLoadProfile } from '../config.js';
 import { runMatching, groupLabel, localDate } from '../matching/run.js';
+import { activeLearned, findPatterns, learnedOf, traitsOf, TRAITS, MIN_PASSES } from '../matching/traits.js';
 import { summarize } from '../matching/summary.js';
 import { ACTIONS } from '../sourcing/store.js';
 import { runStatus } from './status.js';
@@ -38,7 +39,7 @@ const fontCache = new Map();
 export function rematch({ store, settings, profile, now }) {
   const jobs = store.openJobs({ locClasses: ALL_LOCATIONS, maxAgeDays: 90 });
   if (!jobs.length) return { shown: 0, saved: false };
-  const run = runMatching(jobs, profile, { now, rejectRules: settings.rejectRules, showAt: settings.matching.showAt });
+  const run = runMatching(jobs, profile, { now, rejectRules: settings.rejectRules, showAt: settings.matching.showAt, learned: activeLearned(settings) });
   store.saveMatchRun(run.runDate, run.rows, { at: now });
   return { shown: run.counts.shown, saved: true };
 }
@@ -317,11 +318,72 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     return json(res, 200, { ok: true, id: out.id, created: out.created });
   }
 
+  // ---------- Filters that learn from your choices (matching/traits.js) ----------
+  // Your latest decision on each job, with the traits its posting has. Cached until you decide again.
+  let decisionCache = null;
+  function decisionsWithTraits() {
+    const sig = store.db.prepare('SELECT COUNT(*) AS n, MAX(id) AS m FROM user_actions').get();
+    const key = `${sig.n}|${sig.m}`;
+    if (decisionCache?.key === key) return decisionCache.rows;
+    const rows = store.db.prepare(`SELECT a.action, j.description, j.title, j.location, j.loc_class, j.is_remote FROM user_actions a
+      JOIN sourced_jobs j ON j.id = COALESCE(a.job_id, (SELECT MIN(id) FROM sourced_jobs s WHERE s.dedupe_key = a.dedupe_key))
+      WHERE a.id = (SELECT MAX(id) FROM user_actions b WHERE b.dedupe_key = a.dedupe_key) AND a.action IN ('not_for_me', 'applied', 'saved')`).all()
+      .map((r) => ({ action: r.action, traits: traitsOf(r) }));
+    decisionCache = { key, rows };
+    return rows;
+  }
+  // The suggestion to show on Today (the strongest pattern), and a filter learned in the last 10 minutes (for Undo).
+  function learnModel() {
+    let settings;
+    try { settings = loadSettings({ dir }); } catch { return { pattern: null, recent: null }; }
+    let pattern = null;
+    try { pattern = findPatterns(decisionsWithTraits(), { settings })[0] || null; } catch { pattern = null; }
+    const { filters } = learnedOf(settings);
+    const t = Date.parse(now());
+    const recentId = Object.keys(filters).find((id) => filters[id].on && filters[id].at && t - Date.parse(filters[id].at) < 10 * 60000);
+    let today = null;
+    if (pattern) {
+      try {
+        const shown = new Set(store.matchResults().filter((r) => r.status === 'shown').map((r) => r.dedupe_key));
+        const jobs = store.jobsByDedupeKeys ? store.jobsByDedupeKeys([...shown]) : [];
+        today = jobs.filter((j) => traitsOf(j).includes(pattern.id)).length;
+      } catch { today = null; }
+    }
+    return { pattern: pattern && { ...pattern, today }, recent: recentId ? { id: recentId, label: TRAITS[recentId].many, mode: filters[recentId].mode } : null };
+  }
+  async function postLearned(req, res) {
+    const body = await readBody(req);
+    const { trait, action } = body;
+    if (typeof trait !== 'string' || !Object.hasOwn(TRAITS, trait)) return json(res, 400, { error: 'which pattern? (trait)' });
+    if (!['lower', 'hide', 'dismiss', 'off', 'on', 'undo'].includes(action)) return json(res, 400, { error: 'action is lower, hide, dismiss, off, on or undo' });
+    const settings = loadSettings({ dir });
+    const { filters, dismissed } = learnedOf(settings);
+    const at = now();
+    if (action === 'lower' || action === 'hide') filters[trait] = { mode: action, on: true, at };
+    else if (action === 'dismiss') { if (!dismissed.includes(trait)) dismissed.push(trait); delete filters[trait]; }
+    else if (action === 'undo') delete filters[trait];
+    else if (!filters[trait]) return json(res, 400, { error: 'there is no learned filter for that' });
+    else filters[trait] = { ...filters[trait], on: action === 'on', at };
+    const saved = saveSettings({ learnedFilters: { filters, dismissed } }, { dir });
+    let shown = null;
+    try { const r = rematch({ store, settings: saved, profile: loadProfile(saved), now: now() }); shown = r.saved ? r.shown : null; } catch { /* rescoring follows on the next run */ }
+    return json(res, 200, { ok: true, shown });
+  }
+  // Settings: each learned filter with how many jobs it kept off Today in the latest run.
+  function learnedForSettings(settings) {
+    const { filters } = learnedOf(settings);
+    const kept = {};
+    try {
+      for (const r of store.matchResults()) for (const by of new Set(r.rejected_by || [])) if (String(by).startsWith('learned:')) kept[by.slice(8)] = (kept[by.slice(8)] || 0) + 1;
+    } catch { /* counts are optional */ }
+    return { minPasses: MIN_PASSES, filters: Object.entries(filters).map(([id, f]) => ({ id, label: TRAITS[id].label, mode: f.mode, on: f.on, count: kept[id] || 0 })) };
+  }
+
   // ---------- Your profile, owned and edited in Clearlist (roadmap 4.1 / 4.2) ----------
   const profiles = profileStore({ dir });
   // What a profile would do to your jobs: score every open job with it, as the daily run would.
   function scoreWith(profile, settings, jobs) {
-    return runMatching(jobs, profile, { now: now(), rejectRules: settings.rejectRules, showAt: settings.matching.showAt });
+    return runMatching(jobs, profile, { now: now(), rejectRules: settings.rejectRules, showAt: settings.matching.showAt, learned: activeLearned(settings) });
   }
   function effectOf(draft) {
     const edited = profiles.apply(draft); // a mistake in the draft is answered before any scoring
@@ -400,6 +462,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         if (url.pathname === '/api/applications/new') return await postNewApplication(req, res);
         const pm = url.pathname.match(/^[/]api[/]profile[/](adopt|preview|save|restore)$/);
         if (pm) return await postProfile(req, res, pm[1]);
+        if (url.pathname === '/api/learned') return await postLearned(req, res);
         return send(res, 404, 'text/plain', 'not found');
       }
       if (req.method !== 'GET') return send(res, 405, 'text/plain', 'method not allowed');
@@ -429,7 +492,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         const day = localDate(t);
         const due = (apps || []).filter((a) => (a.outcome == null || a.outcome === 'offer') && a.follow_up_on && a.follow_up_on <= day)
           .sort((x, y) => x.follow_up_on.localeCompare(y.follow_up_on) || x.id - y.id);
-        return html(renderTodayFocus({ ...page, rows, ctx: paneCtx(rows), counts: today.counts, due }));
+        return html(renderTodayFocus({ ...page, rows, ctx: paneCtx(rows), counts: today.counts, due, learn: learnModel() }));
       }
       if (url.pathname === '/done') return html(renderDone({ ...page, done: today.done, saved: today.shown.filter((r) => r.action?.action === 'saved'), decidedEarlier: today.decidedEarlier }));
       if (url.pathname === '/filtered') return html(renderFiltered({ ...page, ...filteredModel() }));
@@ -454,7 +517,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
             for (const id of new Set(r.rejected_by || [])) hiddenBy[id] = (hiddenBy[id] || 0) + 1;
           }
         } catch { /* counts are optional */ }
-        return html(renderSettings({ ...page, rules: settings.rejectRules, showAt: settings.matching.showAt, levels: LEVELS, profileProblem, hiddenBy }));
+        return html(renderSettings({ ...page, rules: settings.rejectRules, showAt: settings.matching.showAt, levels: LEVELS, profileProblem, hiddenBy, learned: learnedForSettings(settings) }));
       }
       if (url.pathname.startsWith('/job/')) {
         const key = decodePath(url.pathname.slice(5));

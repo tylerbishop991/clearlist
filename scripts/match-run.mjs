@@ -9,6 +9,7 @@ import { parseArgs } from 'node:util';
 import { openStore } from '../server/sourcing/store.js';
 import { dataPath, loadSettings, loadProfile } from '../server/config.js';
 import { runMatching } from '../server/matching/run.js';
+import { activeLearned } from '../server/matching/traits.js';
 
 const ALL_LOCATIONS = ['dfw', 'remote_us', 'texas', 'us_other', 'remote_other', 'non_us', 'unknown'];
 
@@ -34,7 +35,7 @@ try {
     process.exitCode = 1;
     throw Object.assign(new Error('no open jobs'), { quiet: true });
   }
-  const run = runMatching(jobs, profile, { now, rejectRules: settings.rejectRules, showAt: settings.matching.showAt });
+  const run = runMatching(jobs, profile, { now, rejectRules: settings.rejectRules, showAt: settings.matching.showAt, learned: activeLearned(settings) });
   const saved = store.saveMatchRun(run.runDate, run.rows, { at: now });
   console.log(`match-run ${run.runDate}: ${jobs.length} jobs, ${run.counts.shown} shown, ${run.counts.hidden} hidden`);
   try {

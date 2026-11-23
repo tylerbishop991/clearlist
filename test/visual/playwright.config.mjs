@@ -7,7 +7,7 @@ import { defineConfig } from '@playwright/test';
 const PORT = 4399;
 export default defineConfig({
   testDir: '.',
-  testMatch: /visual\.spec\.mjs$/,
+  testMatch: /(visual|learned)\.spec\.mjs$/,
   outputDir: '../../.visual/results',
   snapshotPathTemplate: '{testDir}/baselines/{platform}/{arg}{ext}',
   fullyParallel: true,
