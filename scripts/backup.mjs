@@ -4,8 +4,8 @@
 //   "backup": { "keep": 14, "maxMB": 200, "copyTo": null }   (or CLEARLIST_BACKUP_COPY)
 // Exit code 1 if the backup fails.
 import { parseArgs } from 'node:util';
-import { dataPath, loadSettings } from '../server/config.js';
-import { backupStore } from '../server/db/backup.js';
+import { dataDir, dataPath, loadSettings } from '../server/config.js';
+import { backupStore, backupProfile } from '../server/db/backup.js';
 
 const { values } = parseArgs({ options: { db: { type: 'string', default: dataPath('sourcing.db') } } });
 const { backup } = loadSettings();
@@ -16,6 +16,9 @@ try {
   // The local backup is good either way; a failed second copy is a warning, not a failure.
   if (r.copyError) console.warn(`warning: second copy to ${backup.copyTo} failed: ${r.copyError}`);
   if (r.pruned.length) console.log(`removed ${r.pruned.length} old backup(s)`);
+  // Your profile too, once it is Clearlist's own: the current one and every saved version.
+  const p = backupProfile(dataDir(), { dir: dataPath('backups'), keep: backup.keep, copyTo: backup.copyTo });
+  if (p) console.log(`profile backup ok: ${p.file} (${p.versions} version(s))${p.copyError ? `; warning: second copy failed: ${p.copyError}` : ''}`);
 } catch (err) {
   console.error(`backup FAILED: ${err.message}`);
   process.exit(1);

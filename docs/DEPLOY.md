@@ -69,6 +69,15 @@ powershell -NoProfile -File C:\Users\tyler\clearlist-releases\current\scripts\up
 
 Migrations are additive only, so an older release still reads the newer store and no data is lost. If `current` itself is broken, run the same command from the dev checkout instead: `C:\Users\tyler\clearlist\scripts\update.ps1`.
 
+### Your profile
+
+Once the profile is Clearlist's own (Profile → Make it Clearlist's own), it lives in `clearlist-data\profile.json`, and every saved version is kept in `clearlist-data\profile-versions\`. The original file is never changed.
+
+- **Backups:** each backup run also writes `backups\profile-YYYYMMDD-HHMMSS.json`, holding the current profile and every version. These are rotated like the store backups.
+- **Restore a version:** use Profile → Versions → Restore. It adds a new version, so nothing is lost.
+- **Restore from a backup file:** copy its `profile` to `profile.json`, and each of its `versions` to `profile-versions\NNNN.json`.
+- **Go back to the original file:** set `profilePath` in `settings.json` to that file's path.
+
 ## One-time cutover from the dev checkout
 
 `scripts\cutover.ps1` moves the scheduled task from the dev folder to released code. Every change it makes is recorded first, so it can be undone.
