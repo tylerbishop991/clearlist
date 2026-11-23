@@ -64,3 +64,23 @@ test('a known working board skips discovery; a broken hint falls back to discove
   assert.equal(discoveries, 1, 'second run reuses the working board without rediscovery');
   assert.equal(s2.totals.updated, 2);
 });
+
+test('a posting still on the board but now set aside by the title rules is filtered, not closed; a vanished one waits a day', async () => {
+  const store = openStore(':memory:');
+  const discover = async () => ({ status: 'found', visited: [], boards: [{ ats: 'greenhouse', boardKey: 'acme', supported: true }] });
+  const http = fakeHttp({ [greenhouse.feedUrl('acme')]: jsonFixture('ats/greenhouse.json') });
+  await runPipeline({ employers: [seed('acme')], store, http, discover, runId: 'r1' });
+  const emp = store.db.prepare('SELECT id FROM employers').get().id;
+  // Pretend earlier title rules kept the marketing role (7002), and that 7999 was on the board then.
+  const ins = store.db.prepare("INSERT INTO sourced_jobs (employer_id, ats, board_key, external_id, title, url, dedupe_key, first_seen_at, last_seen_at) VALUES (?, 'greenhouse', 'acme', ?, ?, 'u', ?, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')");
+  ins.run(emp, '7002', 'Senior Marketing Manager', 'k7002');
+  ins.run(emp, '7999', 'Gone Analyst', 'k7999');
+  const s = await runPipeline({ employers: [seed('acme')], store, http, discover, runId: 'r2' });
+  const state = (id) => store.db.prepare('SELECT closed_at IS NOT NULL closed, closed_reason, missing_since IS NOT NULL missing FROM sourced_jobs WHERE external_id = ?').get(id);
+  assert.deepEqual({ ...state('7002') }, { closed: 1, closed_reason: 'filtered', missing: 0 });
+  assert.deepEqual({ ...state('7999') }, { closed: 0, closed_reason: null, missing: 1 }, 'missing once is not closed');
+  assert.deepEqual([s.totals.closed, s.totals.filtered], [0, 1]);
+  const ev = store.db.prepare("SELECT e.event FROM job_events e JOIN sourced_jobs j ON j.id = e.job_id WHERE j.external_id = '7002'").all().map((r) => r.event);
+  assert.deepEqual(ev, ['filtered']);
+  assert.equal(store.db.prepare("SELECT good_total FROM employer_boards").get().good_total, 3);
+});

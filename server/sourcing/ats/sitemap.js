@@ -140,6 +140,7 @@ export async function fetchJobs(boardKey, { http, company, logger, maxPages = 40
   const { picked, unfilterable } = selectJobUrls(urls, { prefix });
   const jobs = [];
   let noMarkup = 0;
+  let failed = 0;
   for (const u of picked.slice(0, maxPages)) {
     try {
       const page = await http.request(u.loc, { headers: { Accept: 'text/html' } });
@@ -147,6 +148,7 @@ export async function fetchJobs(boardKey, { http, company, logger, maxPages = 40
       if (job) jobs.push(job);
       else noMarkup++;
     } catch (err) {
+      failed++;
       logger?.debug('job page fetch failed', { url: u.loc, err });
     }
   }
@@ -157,5 +159,6 @@ export async function fetchJobs(boardKey, { http, company, logger, maxPages = 40
     err.code = 'NO_SITEMAP';
     throw err;
   }
-  return { jobs, total: urls.length };
+  // Complete only when every picked page was read: a job missing then really left the site.
+  return { jobs, total: urls.length, complete: picked.length <= maxPages && failed === 0 };
 }

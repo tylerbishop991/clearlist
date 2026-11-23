@@ -157,5 +157,6 @@ export async function fetchJobs(boardKey, { http, company, logger, queries, page
   if (details >= maxDetails) logger?.warn('workday detail cap reached', { boardKey, relevant: relevant.length, maxDetails });
   const rejected = [...stubs.values()].filter((s) => classifyRole(s.title).excluded)
     .map((s) => toRejection({ externalId: s.reqId || s.externalPath, title: s.title, location: s.locationsText, url: publicUrl(boardKey, s.externalPath) }));
-  return { jobs, total: stubs.size, searched, rejected };
+  // Searches return only their top results, so only a sitemap read lists the whole board.
+  return { jobs, total: stubs.size, searched, rejected, complete: fromSitemap > 0 };
 }

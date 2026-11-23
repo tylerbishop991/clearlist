@@ -21,22 +21,85 @@ test('employer upsert is idempotent and keeps provenance', () => {
   assert.equal(JSON.parse(row.provenance).source, 'test2');
 });
 
-test('sync inserts, refreshes, and closes jobs that disappeared from the board', () => {
-  const { store, employerId } = setup();
-  let r = store.syncBoardJobs(employerId, 'greenhouse', 'acme', [job('1'), job('2', { title: 'SRE' })], '2026-11-01T00:00:00.000Z');
-  assert.deepEqual(r, { inserted: 2, updated: 0, closed: 0 });
+const at = (d, h = 14) => `2026-11-${String(d).padStart(2, '0')}T${String(h).padStart(2, '0')}:00:00.000Z`;
+const row = (store, id) => store.db.prepare('SELECT closed_at, closed_reason, missing_since, first_seen_at FROM sourced_jobs WHERE external_id = ?').get(id);
 
-  r = store.syncBoardJobs(employerId, 'greenhouse', 'acme', [job('1')], '2026-11-02T00:00:00.000Z');
-  assert.deepEqual(r, { inserted: 0, updated: 1, closed: 1 });
-  const closed = store.db.prepare("SELECT closed_at FROM sourced_jobs WHERE external_id = '2'").get();
-  assert.equal(closed.closed_at, '2026-11-02T00:00:00.000Z');
+test('sync inserts and refreshes; a job missing once is only marked, and closes on the next day\'s read', () => {
+  const { store, employerId } = setup();
+  let r = store.syncBoardJobs(employerId, 'greenhouse', 'acme', [job('1'), job('2', { title: 'SRE' })], at(1));
+  assert.deepEqual(r, { inserted: 2, updated: 0, closed: 0, filtered: 0, missing: 0, held: false });
+
+  r = store.syncBoardJobs(employerId, 'greenhouse', 'acme', [job('1')], at(2));
+  assert.deepEqual([r.closed, r.missing], [0, 1], 'missing once: still open');
+  assert.deepEqual([row(store, '2').closed_at, row(store, '2').missing_since], [null, at(2)]);
+  // A second read the same day (a retry) does not close it either.
+  r = store.syncBoardJobs(employerId, 'greenhouse', 'acme', [job('1')], at(2, 18));
+  assert.equal(r.closed, 0);
+
+  r = store.syncBoardJobs(employerId, 'greenhouse', 'acme', [job('1')], at(3));
+  assert.equal(r.closed, 1);
+  assert.deepEqual([row(store, '2').closed_at, row(store, '2').closed_reason], [at(3), null]);
 
   // A job that comes back is reopened, and first_seen is preserved.
-  r = store.syncBoardJobs(employerId, 'greenhouse', 'acme', [job('1'), job('2', { title: 'SRE' })], '2026-11-03T00:00:00.000Z');
-  assert.deepEqual(r, { inserted: 0, updated: 2, closed: 0 });
-  const back = store.db.prepare("SELECT closed_at, first_seen_at FROM sourced_jobs WHERE external_id = '2'").get();
-  assert.equal(back.closed_at, null);
-  assert.equal(back.first_seen_at, '2026-11-01T00:00:00.000Z');
+  r = store.syncBoardJobs(employerId, 'greenhouse', 'acme', [job('1'), job('2', { title: 'SRE' })], at(4));
+  assert.deepEqual([r.updated, r.closed], [2, 0]);
+  assert.deepEqual([row(store, '2').closed_at, row(store, '2').first_seen_at], [null, at(1)]);
+});
+
+test('a job that shows up again before closing just clears its missing mark', () => {
+  const { store, employerId } = setup();
+  store.syncBoardJobs(employerId, 'greenhouse', 'acme', [job('1'), job('2', { title: 'SRE' })], at(1));
+  store.syncBoardJobs(employerId, 'greenhouse', 'acme', [job('1')], at(2));
+  store.syncBoardJobs(employerId, 'greenhouse', 'acme', [job('1'), job('2', { title: 'SRE' })], at(3));
+  store.syncBoardJobs(employerId, 'greenhouse', 'acme', [job('1')], at(4));
+  assert.deepEqual([row(store, '2').closed_at, row(store, '2').missing_since], [null, at(4)], 'the clock starts again');
+  const events = store.db.prepare("SELECT event FROM job_events j JOIN sourced_jobs s ON s.id = j.job_id WHERE s.external_id = '2'").all().map((e) => e.event);
+  assert.deepEqual(events, ['opened'], 'a blip is not a close and reopen');
+});
+
+test('a job still listed but set aside by the title rules is filtered, never closed or reopened', () => {
+  const { store, employerId } = setup();
+  store.syncBoardJobs(employerId, 'greenhouse', 'acme', [job('1'), job('2', { title: 'SRE' })], at(1));
+  // Job 2 is still on the board (it is in `seen`) but no longer relevant.
+  const r = store.syncBoardJobs(employerId, 'greenhouse', 'acme', [job('1')], at(2), { seen: ['1', '2'] });
+  assert.deepEqual([r.closed, r.filtered, r.missing], [0, 1, 0]);
+  assert.deepEqual([row(store, '2').closed_at, row(store, '2').closed_reason], [at(2), 'filtered']);
+  store.syncBoardJobs(employerId, 'greenhouse', 'acme', [job('1'), job('2', { title: 'SRE' })], at(3));
+  assert.equal(row(store, '2').closed_reason, null);
+  const events = store.db.prepare("SELECT event FROM job_events j JOIN sourced_jobs s ON s.id = j.job_id WHERE s.external_id = '2'").all().map((e) => e.event);
+  assert.deepEqual(events, ['opened', 'filtered'], 'coming back after a filter is not a reopen');
+  // A filtered copy does not make a new ID for the same role count as a repost.
+  store.syncBoardJobs(employerId, 'greenhouse', 'acme', [job('1')], at(4), { seen: ['1', '2'] });
+  store.syncBoardJobs(employerId, 'greenhouse', 'acme', [job('1'), job('9', { title: 'SRE' })], at(5), { seen: ['1', '2', '9'] });
+  const nine = store.db.prepare("SELECT event FROM job_events j JOIN sourced_jobs s ON s.id = j.job_id WHERE s.external_id = '9'").get().event;
+  assert.equal(nine, 'opened');
+});
+
+test('a partial read only closes after a week of missing', () => {
+  const { store, employerId } = setup();
+  store.syncBoardJobs(employerId, 'greenhouse', 'acme', [job('1'), job('2', { title: 'SRE' })], at(1));
+  const partial = { complete: false };
+  store.syncBoardJobs(employerId, 'greenhouse', 'acme', [job('1')], at(2), partial);
+  assert.equal(store.syncBoardJobs(employerId, 'greenhouse', 'acme', [job('1')], at(8), partial).closed, 0, '6 days');
+  assert.equal(store.syncBoardJobs(employerId, 'greenhouse', 'acme', [job('1')], at(9), partial).closed, 1, '7 days');
+});
+
+test('a read that would close half a board (5 or more) closes nothing that day', () => {
+  const { store, employerId } = setup();
+  const titles = ['QA Analyst', 'SRE', 'Support Engineer', 'Data Analyst', 'Systems Administrator', 'Network Engineer', 'DevOps Engineer', 'Cloud Engineer', 'Help Desk Technician', 'Database Administrator'];
+  const all = titles.map((t, i) => job(String(i), { title: t }));
+  store.syncBoardJobs(employerId, 'greenhouse', 'acme', all, at(1));
+  store.syncBoardJobs(employerId, 'greenhouse', 'acme', all.slice(0, 4), at(2));
+  const r = store.syncBoardJobs(employerId, 'greenhouse', 'acme', all.slice(0, 4), at(3));
+  assert.deepEqual([r.closed, r.held, r.missing], [0, true, 6]);
+  assert.equal(store.db.prepare('SELECT COUNT(*) n FROM sourced_jobs WHERE closed_at IS NULL').get().n, 10);
+  // Four of ten is under half: those close normally.
+  const { store: s2, employerId: e2 } = setup();
+  s2.syncBoardJobs(e2, 'greenhouse', 'acme', all, at(1));
+  s2.syncBoardJobs(e2, 'greenhouse', 'acme', all.slice(0, 6), at(2));
+  assert.deepEqual([s2.syncBoardJobs(e2, 'greenhouse', 'acme', all.slice(0, 6), at(3)).closed], [4]);
+  // After a week the held jobs close anyway: that is no longer one bad read.
+  assert.equal(store.syncBoardJobs(employerId, 'greenhouse', 'acme', all.slice(0, 4), at(9)).closed, 6);
 });
 
 test('sync on one board never closes another board\'s jobs', () => {
@@ -95,14 +158,46 @@ test('rejections: upserted per posting; non-near-misses expire after 30 days, ne
 test('job history: opened, closed, reopened, and reposted under a new ID', () => {
   const { store, employerId } = setup();
   const day = (d) => `2026-11-${String(d).padStart(2, '0')}T00:00:00.000Z`;
+  // Each disappearance spans two reads: the first marks the job missing, the next day's closes it.
   store.syncBoardJobs(employerId, 'greenhouse', 'acme', [job('1')], day(1));
   store.syncBoardJobs(employerId, 'greenhouse', 'acme', [], day(2));
-  store.syncBoardJobs(employerId, 'greenhouse', 'acme', [job('1')], day(3));
-  store.syncBoardJobs(employerId, 'greenhouse', 'acme', [], day(4));
-  store.syncBoardJobs(employerId, 'greenhouse', 'acme', [job('2')], day(5)); // same title and city, new ID
+  store.syncBoardJobs(employerId, 'greenhouse', 'acme', [], day(3));
+  store.syncBoardJobs(employerId, 'greenhouse', 'acme', [job('1')], day(4));
+  store.syncBoardJobs(employerId, 'greenhouse', 'acme', [], day(5));
+  store.syncBoardJobs(employerId, 'greenhouse', 'acme', [], day(6));
+  store.syncBoardJobs(employerId, 'greenhouse', 'acme', [job('2')], day(7)); // same title and city, new ID
 
-  const { events, reposts } = store.postingHistory(job('1').dedupeKey, { asOf: day(6) });
+  const { events, reposts } = store.postingHistory(job('1').dedupeKey, { asOf: day(8) });
   assert.deepEqual(events.map((e) => `${e.external_id}:${e.event}`), ['1:opened', '1:closed', '1:reopened', '1:closed', '2:reposted']);
   assert.equal(reposts, 2);
-  assert.equal(store.postingHistory(job('1').dedupeKey, { asOf: day(7), days: 1 }).reposts, 0, 'older than the window');
+  assert.equal(store.postingHistory(job('1').dedupeKey, { asOf: day(9), days: 1 }).reposts, 0, 'older than the window');
+});
+
+test('a read is complete only from a full feed (or an adapter that says so) and not much shorter than the last one', async () => {
+  const { readIsComplete } = await import('../../server/sourcing/pipeline.js');
+  assert.equal(readIsComplete('greenhouse', { total: 50 }, 50), true);
+  assert.equal(readIsComplete('eightfold', { total: 50 }, 50), false, 'search adapters are partial unless they say otherwise');
+  assert.equal(readIsComplete('workday', { total: 50, complete: true }, 50), true);
+  assert.equal(readIsComplete('workday', { total: 120, complete: false }, 304), false);
+  assert.equal(readIsComplete('greenhouse', { total: 120 }, 304), false, 'Citi: 304 to 120 in one read');
+  assert.equal(readIsComplete('greenhouse', { total: 10 }, 19), true, 'small boards swing; no short-read rule under 20');
+  assert.equal(readIsComplete('greenhouse', { total: 50 }, null), true);
+});
+
+test('migration 4 marks earlier closures of still-listed jobs as filtered and keeps the last good board size', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { migrate } = await import('../../server/db/migrations.js');
+  const { MIGRATIONS } = await import('../../server/sourcing/store.js');
+  const db = new DatabaseSync(':memory:');
+  migrate(db, MIGRATIONS.slice(0, 3));
+  db.exec("INSERT INTO employers (id, slug, name, provenance, updated_at) VALUES (1, 'a', 'A', '{}', 'x')");
+  db.exec("INSERT INTO employer_boards (employer_id, ats, board_key, supported, status, last_job_count, discovered_via) VALUES (1, 'greenhouse', 'a', 1, 'ok', 40, 'seed')");
+  const ins = db.prepare("INSERT INTO sourced_jobs (ats, board_key, external_id, title, url, dedupe_key, first_seen_at, last_seen_at, closed_at) VALUES ('greenhouse', 'a', ?, 'T', 'u', ?, 'x', 'x', ?)");
+  ins.run('kept', 'k1', '2026-11-21T14:00:00Z');
+  ins.run('gone', 'k2', '2026-11-21T14:00:00Z');
+  db.exec("INSERT INTO rejections (ats, board_key, external_id, title, reason, near_miss, first_seen_at, last_seen_at) VALUES ('greenhouse', 'a', 'kept', 'T', 'r', 0, '2026-11-21T14:00:00Z', '2026-11-22T14:00:00Z')");
+  migrate(db, MIGRATIONS);
+  const reasons = db.prepare('SELECT external_id, closed_reason FROM sourced_jobs ORDER BY external_id').all().map((r) => `${r.external_id}:${r.closed_reason}`);
+  assert.deepEqual(reasons, ['gone:null', 'kept:filtered']);
+  assert.equal(db.prepare('SELECT good_total FROM employer_boards').get().good_total, 40);
 });

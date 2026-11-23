@@ -148,11 +148,34 @@ const DECISIONS = `
 
 export const ACTIONS = ['applied', 'saved', 'not_for_me', 'cleared'];
 
+// A job missing from one read is not closed yet: missing_since marks it, and it closes on a later
+// day's complete read (or after a week of partial reads). closed_reason says why a job closed:
+// NULL (gone from the employer's board) or 'filtered' (still listed, but our title rules now set it
+// aside). good_total is the size of the board's last successful read, to spot a short read.
+// The backfill marks earlier closures of jobs the title rules still saw on the board as filtered.
+const CAREFUL_CLOSING = `
+  ALTER TABLE sourced_jobs ADD COLUMN missing_since TEXT;
+  ALTER TABLE sourced_jobs ADD COLUMN closed_reason TEXT;
+  ALTER TABLE employer_boards ADD COLUMN good_total INTEGER;
+  UPDATE employer_boards SET good_total = last_job_count WHERE status = 'ok';
+  UPDATE sourced_jobs SET closed_reason = 'filtered'
+  WHERE closed_at IS NOT NULL AND EXISTS (
+    SELECT 1 FROM rejections r WHERE r.ats = sourced_jobs.ats AND r.board_key = sourced_jobs.board_key
+      AND r.external_id = sourced_jobs.external_id AND r.last_seen_at >= sourced_jobs.closed_at);
+`;
+
+/** Close nothing when this share or more of a board's open jobs would close in one read. */
+export const MAX_CLOSE_SHARE = 0.5;
+/** A read this much smaller than the board's last good read is treated as partial. */
+export const SHORT_READ = 0.7;
+const DAY_MS = 86400000;
+
 /** Add new versions at the end. Additive only: see server/db/migrations.js. */
 export const MIGRATIONS = [
   { version: 1, name: 'baseline', sql: BASELINE },
   { version: 2, name: 'decisions', sql: DECISIONS },
   { version: 3, name: 'applications', sql: APPLICATIONS_SQL },
+  { version: 4, name: 'careful closing', sql: CAREFUL_CLOSING },
 ];
 
 export function openStore(file) {
@@ -196,8 +219,9 @@ export function openStore(file) {
     return db.prepare('SELECT * FROM employer_boards WHERE employer_id = ? ORDER BY supported DESC, id').all(employerId);
   }
 
-  function markBoard(boardId, { status, error = null, jobCount = null }) {
-    db.prepare('UPDATE employer_boards SET status = ?, last_error = ?, last_job_count = ?, last_checked_at = ? WHERE id = ?').run(status, error, jobCount, now(), boardId);
+  function markBoard(boardId, { status, error = null, jobCount = null, goodTotal = null }) {
+    db.prepare('UPDATE employer_boards SET status = ?, last_error = ?, last_job_count = ?, last_checked_at = ?, good_total = COALESCE(?, good_total) WHERE id = ?')
+      .run(status, error, jobCount, now(), goodTotal, boardId);
   }
 
   /** ISO time of the most recent careers discovery for this employer, or null. */
@@ -212,15 +236,22 @@ export function openStore(file) {
   }
 
   /**
-   * Upsert the jobs from one successful board fetch and close jobs on that board that
-   * were not seen this time. Returns { inserted, updated, closed }.
+   * Upsert the jobs from one successful board fetch, then deal with this board's open jobs that
+   * were not among them:
+   *  - still listed (in `seen`, the IDs of every posting read, title-filtered ones included) but no
+   *    longer relevant: closed as 'filtered', never counted as the employer closing it;
+   *  - not listed: marked missing first. A missing job closes on a complete read at least ~a day
+   *    after it went missing, or after a week of missing on partial reads.
+   * A complete read that would close half or more of the board's open jobs (5 or more) closes none:
+   * that is far likelier a bad read than a mass removal. Returns { inserted, updated, closed,
+   * filtered, missing, held }.
    */
-  function syncBoardJobs(employerId, ats, boardKey, jobs, seenAt = now()) {
+  function syncBoardJobs(employerId, ats, boardKey, jobs, seenAt = now(), { seen = [], complete = true } = {}) {
     let inserted = 0;
     let updated = 0;
-    const find = db.prepare('SELECT id, closed_at FROM sourced_jobs WHERE ats = ? AND board_key = ? AND external_id = ?');
+    const find = db.prepare('SELECT id, closed_at, closed_reason FROM sourced_jobs WHERE ats = ? AND board_key = ? AND external_id = ?');
     const event = db.prepare('INSERT INTO job_events (job_id, event, at) VALUES (?, ?, ?)');
-    const closedTwin = db.prepare('SELECT 1 FROM sourced_jobs WHERE dedupe_key = ? AND closed_at IS NOT NULL LIMIT 1');
+    const closedTwin = db.prepare("SELECT 1 FROM sourced_jobs WHERE dedupe_key = ? AND closed_at IS NOT NULL AND closed_reason IS NOT 'filtered' LIMIT 1");
     const ins = db.prepare(`
       INSERT INTO sourced_jobs (employer_id, ats, board_key, external_id, company, title, role_family, seniority, location, loc_class,
         is_remote, url, posted_at, description, department, employment_type, dedupe_key, first_seen_at, last_seen_at)
@@ -229,7 +260,7 @@ export function openStore(file) {
     const upd = db.prepare(`
       UPDATE sourced_jobs SET company = ?, title = ?, role_family = ?, seniority = ?, location = ?, loc_class = ?, is_remote = ?,
         url = ?, posted_at = COALESCE(?, posted_at), description = ?, department = ?, employment_type = ?, dedupe_key = ?,
-        last_seen_at = ?, closed_at = NULL
+        last_seen_at = ?, closed_at = NULL, closed_reason = NULL, missing_since = NULL
       WHERE id = ?
     `);
     db.exec('BEGIN');
@@ -239,7 +270,7 @@ export function openStore(file) {
         const common = [j.company, j.title, j.roleFamily, j.seniority, j.location, j.locClass, j.isRemote ? 1 : 0, j.url, j.postedAt, j.description, j.department, j.employmentType, j.dedupeKey];
         if (row) {
           upd.run(...common, seenAt, row.id);
-          if (row.closed_at) event.run(row.id, 'reopened', seenAt);
+          if (row.closed_at && row.closed_reason !== 'filtered') event.run(row.id, 'reopened', seenAt);
           updated++;
         } else {
           const reposted = Boolean(closedTwin.get(j.dedupeKey));
@@ -248,11 +279,39 @@ export function openStore(file) {
           inserted++;
         }
       }
-      const closing = db.prepare('SELECT id FROM sourced_jobs WHERE ats = ? AND board_key = ? AND closed_at IS NULL AND last_seen_at < ?').all(ats, boardKey, seenAt);
-      for (const c of closing) event.run(c.id, 'closed', seenAt);
-      const closed = db.prepare('UPDATE sourced_jobs SET closed_at = ? WHERE ats = ? AND board_key = ? AND closed_at IS NULL AND last_seen_at < ?').run(seenAt, ats, boardKey, seenAt);
+      const listed = new Set(seen.map(String));
+      const open = db.prepare('SELECT id, external_id, missing_since FROM sourced_jobs WHERE ats = ? AND board_key = ? AND closed_at IS NULL AND last_seen_at < ?').all(ats, boardKey, seenAt);
+      const openCount = db.prepare('SELECT COUNT(*) n FROM sourced_jobs WHERE ats = ? AND board_key = ? AND closed_at IS NULL').get(ats, boardKey).n;
+      const close = db.prepare('UPDATE sourced_jobs SET closed_at = ?, closed_reason = ? WHERE id = ?');
+      const markMissing = db.prepare('UPDATE sourced_jobs SET missing_since = ? WHERE id = ?');
+      const t = Date.parse(seenAt);
+      let filtered = 0;
+      let missing = 0;
+      const due = [];
+      for (const j of open) {
+        if (listed.has(j.external_id)) {
+          close.run(seenAt, 'filtered', j.id);
+          event.run(j.id, 'filtered', seenAt);
+          filtered++;
+          continue;
+        }
+        if (!j.missing_since) { markMissing.run(seenAt, j.id); missing++; continue; }
+        const away = t - Date.parse(j.missing_since);
+        if ((complete && away >= DAY_MS * 0.8) || away >= DAY_MS * 7) due.push(j);
+        else missing++;
+      }
+      // A week of missing closes regardless; only the quick (next-day) closures can be held.
+      const quick = due.filter((j) => t - Date.parse(j.missing_since) < DAY_MS * 7);
+      const held = quick.length >= 5 && quick.length >= MAX_CLOSE_SHARE * openCount;
+      let closed = 0;
+      for (const j of due) {
+        if (held && quick.includes(j)) { missing++; continue; }
+        close.run(seenAt, null, j.id);
+        event.run(j.id, 'closed', seenAt);
+        closed++;
+      }
       db.exec('COMMIT');
-      return { inserted, updated, closed: Number(closed.changes) };
+      return { inserted, updated, closed, filtered, missing, held };
     } catch (err) {
       db.exec('ROLLBACK');
       throw err;

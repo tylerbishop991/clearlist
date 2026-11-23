@@ -5,6 +5,21 @@ import { getAdapter, UNSUPPORTED_REASON } from './ats/index.js';
 import { ELIGIBLE_LOCATIONS } from './classify.js';
 import { toRejection } from './normalize.js';
 import { silentLogger } from './log.js';
+import { SHORT_READ } from './store.js';
+
+// One request returns the whole board. Other adapters search or page with caps, so their reads
+// count as complete only when they say so (`complete: true`).
+const FULL_FEED_ATS = new Set(['greenhouse', 'lever', 'ashby']);
+
+/**
+ * Whether a read lists the whole board, so a job missing from it has really gone. A read much
+ * smaller than the board's last complete read (20+ postings) counts as partial too: boards rarely
+ * lose 30% overnight, but a throttled or broken read often does.
+ */
+export function readIsComplete(ats, { complete, total = 0 }, goodTotal) {
+  if (!(complete ?? FULL_FEED_ATS.has(ats))) return false;
+  return !(goodTotal >= 20 && total < SHORT_READ * goodTotal);
+}
 
 async function pool(items, limit, fn) {
   const results = new Array(items.length);
@@ -129,15 +144,18 @@ export async function runPipeline({ employers, store, http, logger = silentLogge
         const blog = log.child({ ats: board.ats, board: board.board_key });
         const started = Date.now();
         try {
-          const { jobs, total, rejected = [] } = await adapter.fetchJobs(board.board_key, { http, company: seed.name, logger: blog });
+          const fetched = await adapter.fetchJobs(board.board_key, { http, company: seed.name, logger: blog });
+          const { jobs, total, rejected = [] } = fetched;
           const relevant = jobs.filter((j) => j.roleFamily);
           const eligible = relevant.filter((j) => ELIGIBLE_LOCATIONS.has(j.locClass));
           // Full-feed adapters return every posting; the others report their title rejects separately.
           const rejects = [...jobs.filter((j) => !j.roleFamily).map(toRejection), ...rejected];
-          const sync = store.syncBoardJobs(employerId, board.ats, board.board_key, relevant, now());
+          const complete = readIsComplete(board.ats, fetched, board.good_total);
+          const seen = [...jobs.map((j) => j.externalId), ...rejected.map((r) => r.externalId)];
+          const sync = store.syncBoardJobs(employerId, board.ats, board.board_key, relevant, now(), { seen, complete });
           store.syncBoardRejections(employerId, board.ats, board.board_key, rejects, now());
           totals.rejected = (totals.rejected || 0) + rejects.length;
-          store.markBoard(board.id, { status: 'ok', jobCount: total });
+          store.markBoard(board.id, { status: 'ok', jobCount: total, goodTotal: complete ? total : null });
           const b = { ats: board.ats, boardKey: board.board_key, status: 'ok', total, relevant: relevant.length, eligible: eligible.length, ...sync, ms: Date.now() - started };
           row.boards.push(b);
           totals.boards.ok++;
@@ -147,6 +165,10 @@ export async function runPipeline({ employers, store, http, logger = silentLogge
           totals.inserted += sync.inserted;
           totals.updated += sync.updated;
           totals.closed += sync.closed;
+          totals.filtered = (totals.filtered || 0) + sync.filtered;
+          totals.missing = (totals.missing || 0) + sync.missing;
+          if (sync.held) totals.held = (totals.held || 0) + 1;
+          if (!complete) totals.partial = (totals.partial || 0) + 1;
           const a = (totals.byAts[board.ats] ||= { boards: 0, fetched: 0, relevant: 0, eligible: 0 });
           a.boards++;
           a.fetched += total;
