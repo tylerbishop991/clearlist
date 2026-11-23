@@ -17,7 +17,7 @@ import { jobBoard, jobTexts, jobByKey, searchJobs, companies, companyBySlug, ins
 import { SKILL_NAMES } from '../matching/summary.js';
 import { DatabaseSync } from 'node:sqlite';
 import { annualPay } from './pay.js';
-import { boardQuery, boardModel, renderJobsBoard } from './board.js';
+import { boardQuery, boardModel, renderJobsBoard, renderTodayFocus, ghostSigns } from './board.js';
 
 const ALL_LOCATIONS = ['dfw', 'remote_us', 'texas', 'us_other', 'remote_other', 'non_us', 'unknown'];
 const LEVELS = ['senior', 'lead', 'staff', 'principal'];
@@ -183,6 +183,34 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     const shown = store.matchResults().filter((r) => r.status === 'shown').length;
     return { profileOk: !!profile, profileProblem: problem, jobs, runs, shown };
   }
+  // Facts read from each posting itself (so nothing on the page is guessed): summary, degree wording, deadline.
+  function postingFacts(rows, texts) {
+    for (const r of rows) {
+      const j = texts.get(r.job_id) || (r.description != null ? r : null);
+      r.summary = r.summary || (j ? safeSummary(j) : null);
+      const desc = String(j?.description || '');
+      r.equiv = /equivalent/i.test(desc.split('\n').filter((l) => /degree/i.test(l)).join(' '));
+      r.deadline = /\b(apply by|closing date|application deadline|deadline to apply)\b/i.test(desc);
+    }
+  }
+  // What the detail pane needs about you and the market: your skills and years, today's rank, pay reference, company roles.
+  function paneCtx(shownRows) {
+    const { profile } = currentProfile();
+    let market = null;
+    try { const pay = marketModel().pay; if (pay.length) market = { n: pay.length, median: pay[Math.floor(pay.length / 2)].mid }; } catch { /* reference only */ }
+    const ranked = shownRows.slice().sort((x, y) => y.score - x.score);
+    const openByCo = new Map(store.db.prepare('SELECT company, COUNT(DISTINCT dedupe_key) AS n FROM sourced_jobs WHERE closed_at IS NULL GROUP BY company').all().map((x) => [x.company, x.n]));
+    return { mine: profileNames(profile), years: Number.isFinite(Number(profile?.totalYears)) ? Number(profile.totalYears) : null, rank: new Map(ranked.map((x, k) => [x.dedupe_key, k + 1])), shownN: ranked.length, market, openByCo };
+  }
+  // Today's shown jobs shaped like board rows (undecided first, then saved).
+  function todayRows(today) {
+    const keys = today.shown.map((r) => r.dedupe_key);
+    const slugs = new Map(keys.length ? store.db.prepare('SELECT j.dedupe_key k, e.slug FROM sourced_jobs j JOIN employers e ON e.id = j.employer_id WHERE j.dedupe_key IN (SELECT value FROM json_each(?))').all(JSON.stringify(keys)).map((x) => [x.k, x.slug]) : []);
+    const rows = today.shown.map((r) => ({ ...r, action: r.action?.action || null, why: [], employer_slug: slugs.get(r.dedupe_key) || null,
+      ghost: ghostSigns({ posted_at: r.posted_at, copies: 1 + (r.reposts || 0), reopened: 0 }, now()) }));
+    postingFacts(rows, new Map());
+    return rows;
+  }
   const decodePath = (s) => { try { return decodeURIComponent(s); } catch { return null; } };
   const LOC_KEYS = new Set(['dfw', 'remote_us', 'texas', 'us_other', 'remote_other', 'non_us', 'unknown']);
   function jobsQuery(params) {
@@ -267,7 +295,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
       let applied = null;
       try { applied = store.db ? appliedJobs(store.db) : null; } catch { applied = null; }
       const page = { status, nonce, now: t, nav: today ? { ...today.nav, applied: applied ? applied.length : null } : null };
-      if (url.pathname === '/') return html(renderToday({ ...page, ...today }));
+      if (url.pathname === '/') { const rows = todayRows(today); return html(renderTodayFocus({ ...page, rows, ctx: paneCtx(rows), counts: today.counts })); }
       if (url.pathname === '/done') return html(renderDone({ ...page, done: today.done, saved: today.shown.filter((r) => r.action?.action === 'saved'), decidedEarlier: today.decidedEarlier }));
       if (url.pathname === '/filtered') return html(renderFiltered({ ...page, ...filteredModel() }));
       if (url.pathname === '/settings') {
@@ -304,21 +332,8 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         const model = boardModel(jobBoard(store.db).rows, query, t);
         // Pay for the rows on screen only (summaries read the whole posting).
         const texts = jobTexts(store.db, model.list.map((r) => r.job_id));
-        for (const r of model.list) {
-          const j = texts.get(r.job_id);
-          r.summary = j ? safeSummary(j) : null;
-          // Plain facts read from the posting itself, so nothing on the page is guessed.
-          const degreeLines = String(j?.description || '').split('\n').filter((l) => /degree/i.test(l)).join(' ');
-          r.equiv = /equivalent/i.test(degreeLines);
-          r.deadline = /(apply by|closing date|application deadline|deadline to apply)/i.test(String(j?.description || ''));
-        }
-        // What the detail pane needs about you and the market.
-        const { profile } = currentProfile();
-        let market = null;
-        try { const pay = marketModel().pay; if (pay.length) market = { n: pay.length, median: pay[Math.floor(pay.length / 2)].mid }; } catch { /* reference only */ }
-        const shownRows = model.all.filter((r) => r.status === 'shown').sort((x, y) => y.score - x.score);
-        const openByCo = new Map(store.db.prepare('SELECT company, COUNT(DISTINCT dedupe_key) AS n FROM sourced_jobs WHERE closed_at IS NULL GROUP BY company').all().map((x) => [x.company, x.n]));
-        model.ctx = { mine: profileNames(profile), years: Number.isFinite(Number(profile?.totalYears)) ? Number(profile.totalYears) : null, rank: new Map(shownRows.map((x, k) => [x.dedupe_key, k + 1])), shownN: shownRows.length, market, openByCo };
+        postingFacts(model.list, texts);
+        model.ctx = paneCtx(model.all.filter((r) => r.status === 'shown'));
         return html(renderJobsBoard({ ...page, query, model }));
       }
       if (url.pathname === '/companies') return html(renderCompanies({ ...page, model: companies(store.db) }));

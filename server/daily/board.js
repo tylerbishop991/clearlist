@@ -280,3 +280,104 @@ md.addEventListener('click', async (e) => {
   finally { for (const x of group) x.disabled = false; }
 });
 })();`;
+
+// ---------- Today: one job at a time, the same detail as Jobs ----------
+const DASH = { applied: 'd-ap', saved: 'd-sv', not_for_me: 'd-no' };
+const dayName = (now) => new Date(now).toLocaleDateString('en-US', { weekday: 'long' });
+
+/**
+ * Today's matches as a focused deck: a progress strip (one dash per job, coloured by match, marked
+ * when decided), the current job's full detail, what is up next, and Previous / Next.
+ * rows: today's shown jobs (undecided first, then saved), already shaped like the board rows.
+ */
+export function renderTodayFocus({ status, nav, now, nonce, rows, ctx, counts }) {
+  if (!rows.length) {
+    const msg = !counts ? 'No results yet. The daily run fills this page each morning.'
+      : `Nothing left to decide today. ${counts.hidden} jobs were filtered out; Done has what you decided.`;
+    const body = `<div class="board today2"><header class="tdhead"><div><h1>Today</h1><p>${esc(dayName(now))}</p></div></header>
+<div class="tdempty"><p>${esc(msg)}</p><p><a href="/done">See Done</a> · <a href="/jobs">Browse all jobs</a></p></div></div>`;
+    return layout({ title: 'Today', active: '/', status, nav, now, body, nonce, theme: 'clean' });
+  }
+  const left = rows.filter((r) => !r.action || r.action === 'saved').length;
+  const start = Math.max(0, rows.findIndex((r) => !r.action));
+  const dash = rows.map((r, i) => `<button type="button" class="dash b-${bandOf(r.score).cls}${r.action ? ` ${DASH[r.action] || ''}` : ''}" data-i="${i}" aria-label="${esc(`${r.title} at ${r.company}, match ${Math.round(r.score)}${r.action ? `, ${DECIDED[r.action]}` : ''}`)}"${i === start ? ' aria-current="true"' : ''}></button>`).join('');
+  const next = rows.map((r, i) => `<li data-i="${i}" hidden><button type="button" class="nx" data-i="${i}"><b class="f-${bandOf(r.score).cls}">${Math.round(r.score)}</b><span><strong>${esc(r.title)}</strong>${esc(r.company)}</span></button></li>`).join('');
+  const panes = rows.map((r, i) => pane(r, i, now, ctx)).join('');
+  const body = `<div class="board today2" data-start="${start}">
+<header class="tdhead"><div><h1>Today</h1><p><span>${esc(dayName(now))}</span> · <b class="num" data-left>${left}</b> to decide · <a href="/done">Done</a> · <a href="/filtered">Filtered out</a></p></div>
+<div class="prog" role="group" aria-label="Today's jobs">${dash}</div><div class="prog2" aria-hidden="true">${rows.map((r, i) => `<i class="b-${bandOf(r.score).cls}${r.action ? ` ${DASH[r.action] || ''}` : ''}${i === start ? ' on' : ''}"></i>`).join('')}</div></header>
+<div class="tdwrap"><div class="tdcard">${panes}</div>
+<aside class="tdnext" aria-label="Up next"><small>Up next</small><ol>${next}</ol><p class="cap tdend" hidden>That's the last one today.</p></aside></div>
+<nav class="tdnav" aria-label="Move between jobs"><button type="button" class="ob" data-move="-1">← Previous</button><span class="kb">j / k move · a applied · s save · n not for me · u undo</span><button type="button" class="ob" data-move="1">Next job →</button></nav>
+</div>`;
+  return layout({ title: 'Today', active: '/', status, nav, now, body, nonce, theme: 'clean', script: TODAY_FOCUS_JS });
+}
+
+export const TODAY_FOCUS_JS = `(() => {
+const root = document.querySelector('.today2'); if (!root || !root.querySelector('.tdcard')) return;
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const panes = [...root.querySelectorAll('.pane')], dashes = [...root.querySelectorAll('.dash')], nexts = [...root.querySelectorAll('.tdnext li')];
+const leftEl = root.querySelector('[data-left]'), bits = [...root.querySelectorAll('.prog2 i')];
+let cur = +root.dataset.start || 0, last = null;
+panes.forEach((p, i) => { p.hidden = i !== cur; });
+function show(i, dir) {
+  if (i < 0 || i >= panes.length) return;
+  const prev = cur; cur = i;
+  panes[prev].hidden = true; panes[i].hidden = false;
+  dashes.forEach((d, k) => { if (k === i) d.setAttribute('aria-current', 'true'); else d.removeAttribute('aria-current'); });
+  bits.forEach((d, k) => d.classList.toggle('on', k === i));
+  const upcoming = [];
+  for (let k = i + 1; k < panes.length && upcoming.length < 4; k++) upcoming.push(k);
+  nexts.forEach((li) => { li.hidden = !upcoming.includes(+li.dataset.i); });
+  root.querySelector('.tdend').hidden = upcoming.length > 0;
+  if (!reduce && prev !== i) panes[i].animate([{ opacity: 0, transform: 'translateX(' + (dir || 1) * 16 + 'px)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: 'cubic-bezier(0.23,1,0.32,1)' });
+  if (root.getBoundingClientRect().top < 0) root.scrollIntoView({ block: 'start', behavior: reduce ? 'auto' : 'smooth' });
+}
+show(cur, 1);
+root.addEventListener('click', (e) => {
+  const m = e.target.closest('[data-move]'); if (m) return show(cur + +m.dataset.move, +m.dataset.move);
+  const d = e.target.closest('.dash, .nx'); if (d) return show(+d.dataset.i, +d.dataset.i > cur ? 1 : -1);
+});
+const LABEL = { applied: 'Applied', saved: 'Saved', not_for_me: 'Passed' };
+const DONE = { applied: 'Marked applied. It is in Applications now.', saved: 'Saved for later.', not_for_me: 'Passed. It moves to Done.' };
+const DASH = { applied: 'd-ap', saved: 'd-sv', not_for_me: 'd-no' };
+function left() { return dashes.filter((d) => !d.classList.contains('d-ap') && !d.classList.contains('d-no')).length; }
+async function decide(b) {
+  const act = b.dataset.act, key = b.dataset.key, i = +b.dataset.i;
+  const group = [...b.parentElement.querySelectorAll('button[data-act]')];
+  const send = b.getAttribute('aria-pressed') === 'true' && act !== 'cleared' ? 'cleared' : act;
+  const before = group.find((x) => x.getAttribute('aria-pressed') === 'true');
+  for (const x of group) x.disabled = true;
+  try {
+    await post('/api/action', { key, action: send });
+    const now = send === 'cleared' ? null : send;
+    for (const x of group) {
+      if (x.classList.contains('save')) { const on = now === 'saved'; x.dataset.act = on ? 'cleared' : 'saved'; x.textContent = on ? 'Saved' : 'Save'; x.setAttribute('aria-pressed', String(on)); }
+      else x.setAttribute('aria-pressed', String(x.dataset.act === now));
+    }
+    for (const d of [dashes[i], bits[i]]) { if (!d) continue; d.classList.remove('d-ap', 'd-sv', 'd-no'); if (now) d.classList.add(DASH[now]); }
+    leftEl.textContent = left();
+    last = { i, key, prev: before ? (before.classList.contains('save') ? 'saved' : before.dataset.act) : null };
+    toast(now ? DONE[now] + ' Press u to undo.' : 'Cleared.');
+    // A decision moves you on to the next job; saving keeps you here.
+    if (now === 'applied' || now === 'not_for_me') { const n = cur + 1 < panes.length ? cur + 1 : null; if (n != null) setTimeout(() => { if (cur === i) show(n, 1); }, reduce ? 0 : 450); }
+  } catch (err) { toast('Not saved: ' + err.message); }
+  finally { for (const x of group) x.disabled = false; }
+}
+root.addEventListener('click', (e) => { const b = e.target.closest('button[data-act]'); if (b && !b.disabled) decide(b); });
+addEventListener('keydown', (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest('input, textarea, select, [contenteditable]')) return;
+  const pane = panes[cur];
+  const btn = (act) => pane.querySelector('button[data-act="' + act + '"]') || (act === 'saved' ? pane.querySelector('button.save') : null);
+  if (e.key === 'j' || e.key === 'ArrowRight') { e.preventDefault(); show(cur + 1, 1); }
+  else if (e.key === 'k' || e.key === 'ArrowLeft') { e.preventDefault(); show(cur - 1, -1); }
+  else if (e.key === 'a' && btn('applied')) btn('applied').click();
+  else if (e.key === 's' && btn('saved')) btn('saved').click();
+  else if (e.key === 'n' && btn('not_for_me')) btn('not_for_me').click();
+  else if (e.key === 'o') { const a = pane.querySelector('a.go'); if (a) a.click(); }
+  else if (e.key === 'u' && last) {
+    const l = last; last = null;
+    post('/api/action', { key: l.key, action: l.prev || 'cleared' }).then(() => location.reload()).catch((err) => toast('Could not undo: ' + err.message));
+  }
+});
+})();`;

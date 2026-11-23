@@ -75,23 +75,16 @@ test('Today lists shown jobs with reasons and buttons, escaped, with a strict CS
   assert.doesNotMatch(r.text, /Senior Application Support Analyst/);
   // The CSP allows only the nonced <style>: no style="" attribute may appear on any page.
   for (const page of ['/', '/done', '/filtered', '/settings']) assert.doesNotMatch((await call('GET', page)).text, /\sstyle="/, page);
-  assert.match(r.text, /role="listbox"[\s\S]*role="option"/);
-  assert.match(r.text, /<section class="job paper first" id="job-0"[^>]*>/);
-  // Six sections plus a Settings gear; Done and Filtered out are tabs under Today.
+  // Six sections plus a Settings gear.
   assert.match(r.text, /<nav class="tabs" aria-label="Sections">[\s\S]*href="\/applications"[\s\S]*href="\/jobs"[\s\S]*href="\/companies"[\s\S]*href="\/profile"[\s\S]*href="\/insights"/);
   assert.match(r.text, /<a class="gear" href="\/settings" aria-label="Settings"/);
-  assert.match(r.text, /<nav class="subtabs" aria-label="Today">[\s\S]*href="\/filtered">Filtered out <span class="num" data-count="hidden">2<\/span>/);
-  // Layout: the sidebar with today's run, the up-next strip, the focus card with its dock.
-  // The Docket: a top bar, a deck (top card plus the cards beneath), a stamp on every card.
-  assert.match(r.text, /<header class="top">[\s\S]*<nav class="tabs"/);
-  assert.match(r.text, /<div class="deck" id="deck"><div class="under u1 paper" aria-hidden="true">/);
-  assert.match(r.text, /<section class="job paper first" id="job-0"[^>]*>\s*<div class="stamp" aria-hidden="true"><\/div>/);
-  // Phones get one decision bar outside the cards.
-  assert.match(r.text, /<div class="actions phonebar" aria-label="Decide" role="group">/);
-  assert.match(r.text, /<div class="score (strong|good|fair)" role="img" aria-label="Match \d+ of 100/);
-  assert.match(r.text, /class="list queue" role="listbox" aria-orientation="horizontal"/);
-  assert.match(r.text, /<div class="actions dock">[\s\S]*?data-nav="1"/);
-  assert.match(r.text, /<div role="progressbar" aria-labelledby="prog-l" aria-valuemin="0" aria-valuemax="[1-9]/);
+  // Today: one job at a time. A progress strip of buttons, the Jobs detail for each, up next, and Previous / Next.
+  assert.match(r.text, /<div class="board today2" data-start="\d+">/);
+  assert.match(r.text, /<div class="prog" role="group" aria-label="Today's jobs"><button type="button" class="dash b-(hi|mid|lo)" data-i="0" aria-label="[^"]+, match \d+"/);
+  assert.match(r.text, /<article class="pane" id="pane-0"[^>]*>[\s\S]*class="tile s2 verdict v-(hi|mid|lo)"/);
+  assert.match(r.text, /<aside class="tdnext" aria-label="Up next">/);
+  assert.match(r.text, /data-move="-1">← Previous<\/button>[\s\S]*data-move="1">Next job →/);
+  assert.match(r.text, /href="\/filtered">Filtered out<\/a>/);
 });
 
 test('Filtered out puts every hidden job under one group with its reason', async () => {
@@ -186,7 +179,7 @@ test('review cases: bad bodies, hidden jobs, Unsave, Done is today only, warning
   const key = results.find((r) => r.status === 'shown').dedupe_key;
   assert.equal((await post('/api/action', { key, action: 'saved', note: { x: 1 } })).status, 400);
   await post('/api/action', { key, action: 'saved' });
-  assert.match((await call('GET', '/')).text, /data-act="cleared"[^>]*>Unsave/);
+  assert.match((await call('GET', '/')).text, /class="ob save" data-act="cleared"[^>]*aria-pressed="true">Saved<\/button>/);
   assert.match((await call('GET', '/done')).text, /<span class="status sv">Saved<\/span>/);
   await post('/api/action', { key, action: 'cleared' });
   // A decision from an earlier day is not listed under Done.
@@ -219,7 +212,7 @@ test('status API, unknown paths and methods, and the earlier-decisions count', a
   const key = store.matchResults().find((r) => r.status === 'shown').dedupe_key;
   store.recordAction({ dedupeKey: key, action: 'applied', at: '2020-01-01T12:00:00Z' });
   assert.match((await call('GET', '/done')).text, /1 you decided on before today is not listed/);
-  assert.match((await call('GET', '/')).text, /<dt><kbd>u<\/kbd><\/dt><dd>Undo the last decision/);
+  assert.match((await call('GET', '/')).text, /<span class="kb">j \/ k move · a applied · s save · n not for me · u undo<\/span>/);
   store.recordAction({ dedupeKey: key, action: 'cleared' });
 });
 
@@ -247,13 +240,15 @@ test('an empty store re-check says so instead of reporting zero jobs', async () 
   }
 });
 
-test('Today list groups: options sit in groups, saved ones under a labelled Saved group', async () => {
+test('Today order: jobs still to decide come first, saved ones after, with their dash marked', async () => {
   const key = store.matchResults().find((r) => r.status === 'shown').dedupe_key;
   await post('/api/action', { key, action: 'saved' });
   const page = (await call('GET', '/')).text;
-  assert.match(page, /role="listbox"[^>]*><div role="group" aria-label="To review">/);
-  assert.match(page, /<div role="group" aria-labelledby="saved-l"><div class="label sub" id="saved-l">Saved<\/div><button[^>]*role="option"/);
-  assert.doesNotMatch(page, /role="presentation"/);
+  const dashes = [...page.matchAll(/<button type="button" class="dash ([^"]+)"/g)].map((m) => m[1]);
+  assert.ok(dashes.length >= 2);
+  assert.match(dashes.at(-1), /d-sv/, 'the saved job is last');
+  assert.ok(dashes.slice(0, -1).every((d) => !/d-/.test(d)), 'the rest are undecided');
+  assert.doesNotMatch(page, new RegExp('data-start="' + (dashes.length - 1) + '"'), 'Today opens on a job still to decide');
   await post('/api/action', { key, action: 'cleared' });
 });
 
