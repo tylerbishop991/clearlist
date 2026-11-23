@@ -645,6 +645,7 @@ ol.steps { list-style:none; max-width:760px; margin:0 auto; padding:0; display:g
   .top .in { flex-wrap:wrap; gap:0 12px; padding:8px 16px 0; }
   .tabs { order:3; width:100%; margin:4px -12px 0; overflow-x:auto; scrollbar-width:none; }
   .fresh { margin-left:auto; }
+  .fresh .fwide { display:none; }
   main { padding:20px 12px 140px; }
   .dateline { margin-bottom:16px; }
   .tick, button.tick { width:44px; height:44px; }
@@ -751,8 +752,15 @@ function layout({ title, active, status, nav, now, body, nonce, script = '', the
     .map(([href, label, n, key]) => `<a href="${href}"${section === href ? ' class="on" aria-current="page"' : ''}><span>${label}</span>${n != null ? `<span class="n num" data-count="${key}">${n}</span>` : ''}</a>`).join('');
   const banner = status.problems.length
     ? `<div class="banner" role="alert">${SVG.alert}<div>${status.problems.map((p) => `<p>${esc(p)}</p>`).join('')}</div></div>` : '';
+  // Say which day the jobs were collected when it is not today: "Updated" alone would hide a
+  // collection that stopped early behind a fresh matching time.
   const last = status.lastMatchAt || status.lastRunAt;
-  const fresh = last ? `<div class="fresh${status.problems.length ? ' stale' : ''}" title="${esc(status.update?.current || '')}"><i></i><span>Updated ${esc(when(last, now))}</span></div>` : '<div class="fresh stale"><i></i><span>No run yet</span></div>';
+  const older = status.jobsFrom && new Date(status.jobsFrom).toDateString() !== new Date(now).toDateString();
+  // Narrow screens drop the words in .fwide, so the header keeps to one row.
+  const label = status.collecting ? 'Collecting<span class="fwide"> jobs now</span>'
+    : older ? `<span class="fwide">Jobs from </span>${esc(new Date(status.jobsFrom).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }))}`
+    : `Updated ${esc(when(last, now))}`;
+  const fresh = last ? `<div class="fresh${status.problems.length ? ' stale' : ''}" title="${esc(status.update?.current || '')}"><i></i><span>${label}</span></div>` : '<div class="fresh stale"><i></i><span>No run yet</span></div>';
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)} · Clearlist</title><style nonce="${nonce}">${CSS}</style></head><body${theme ? ` class="${theme}"` : ''}>${FILTERS}
 <header class="top"><div class="in"><a class="brand" href="/" aria-label="Clearlist">${LOGO}<span>Clearlist</span></a><nav class="tabs" aria-label="Sections">${links}</nav>${fresh}<a class="gear${active === '/settings' ? ' on' : ''}" href="/settings" aria-label="Settings" title="Settings"${active === '/settings' ? ' aria-current="page"' : ''}>${GEAR}</a></div></header>

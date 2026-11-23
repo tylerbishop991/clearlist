@@ -4,6 +4,7 @@
 // It checks generic secret patterns plus the owner's own personal values, read at run time from
 // data/application-profile.json (never committed), so the check knows exactly what must not leak.
 // Findings print file, line and rule only; matched values are never printed. Exit code 1 on findings.
+import { isMain } from '../server/is-main.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -85,7 +86,7 @@ export function scanHistory(repo, rules) {
   return findings;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   const { values } = parseArgs({ options: { tree: { type: 'string' }, history: { type: 'string' }, profile: { type: 'string' } } });
   const rules = [...GENERIC_RULES, ...personalRules(values.profile)];
   const findings = values.history ? scanHistory(values.history, rules) : scanTree(values.tree || root, rules);

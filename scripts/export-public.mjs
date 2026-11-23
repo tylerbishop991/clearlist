@@ -2,6 +2,7 @@
 // personal or out of scope can slip in by default.
 //   node scripts/export-public.mjs <targetDir> [--name <package-name>]
 // Copies the allowlisted files, writes a minimal package.json and README, and leaves git to the caller.
+import { isMain } from '../server/is-main.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -71,7 +72,7 @@ export function exportPublic(target, { name = 'clearlist' } = {}) {
   return target;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   const { values, positionals } = parseArgs({ allowPositionals: true, options: { name: { type: 'string' } } });
   if (!positionals[0]) {
     console.error('usage: node scripts/export-public.mjs <targetDir> [--name <package-name>]');

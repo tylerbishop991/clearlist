@@ -8,7 +8,8 @@ import { openStore } from '../../server/sourcing/store.js';
 import { makeJob } from '../../server/sourcing/normalize.js';
 import { createApp, rematch } from '../../server/daily/app.js';
 import { runStatus } from '../../server/daily/status.js';
-import { esc, safeUrl, evidence, reasonText, when, monogram } from '../../server/daily/render.js';
+import { esc, safeUrl, evidence, reasonText, when, monogram, pageLayout } from '../../server/daily/render.js';
+const renderLayoutFor = (status, now) => pageLayout({ title: 't', active: '/', status, now, body: '', nonce: 'n' });
 import { loadSettings } from '../../server/config.js';
 
 const PROFILE = {
@@ -160,13 +161,44 @@ test('status: freshness needs both a sourcing run and a matching run within 26 h
   assert.match(late.problems[0], /27 hours ago/);
   // Matching again (as a Settings re-check would through the store) does not count; only logs do.
   log('match-run-2026-11-22.json', at + 26 * 3600000);
-  assert.match(runStatus({ dir: sdir, now: plus(28) }).problems[0], /last collected 28 hours ago/);
+  assert.match(runStatus({ dir: sdir, now: plus(28) }).problems[0], /job collection stopped before it finished, so the jobs here were collected Saturday, Nov 21/);
+  assert.match(runStatus({ dir: sdir, now: plus(60) }).problems[0], /last collected 60 hours ago/, 'days later, the plain staleness message');
   fs.writeFileSync(path.join(logs, 'daily-run-2026-11-21.json'), JSON.stringify({ at: plus(0), steps: [{ name: 'update', exit: 2, ok: true, note: 'deferred' }, { name: 'backup', exit: 1, ok: false, note: 'exited with 1' }] }));
   const named = runStatus({ dir: sdir, now: plus(1) }).problems.join(' ');
   assert.match(named, /the backup step did not finish: exited with 1/);
   assert.doesNotMatch(named, /update step/);
   fs.writeFileSync(path.join(sdir, 'update-status.json'), '﻿' + JSON.stringify({ result: 'failed', failedStep: 'smoke', error: 'boom', current: 'v0.1.0' }));
   assert.match(runStatus({ dir: sdir, now: plus(1) }).problems.join(), /update failed at "smoke": boom/);
+  fs.rmSync(sdir, { recursive: true, force: true });
+});
+
+test('status: a collection that stopped early is named in plain words, and the header says which day the jobs are from', () => {
+  const sdir = fs.mkdtempSync(path.join(os.tmpdir(), 'clearlist-status-'));
+  const logs = path.join(sdir, 'logs');
+  fs.mkdirSync(logs);
+  const log = (name, iso) => { const f = path.join(logs, name); fs.writeFileSync(f, '{}'); const t = Date.parse(iso) / 1000; fs.utimesSync(f, t, t); };
+  // Sunday's run finished; Monday's stopped after 4 seconds, and matching still ran.
+  log('sourcing-run-sun.json', '2026-11-22T14:40:00Z');
+  log('sourcing-2026-11-23.jsonl', '2026-11-23T14:00:06Z');
+  log('match-run-2026-11-23.json', '2026-11-23T14:00:07Z');
+  fs.writeFileSync(path.join(logs, 'daily-run-2026-11-23.json'), JSON.stringify({ at: '2026-11-23T14:00:08Z', steps: [{ name: 'sourcing', exit: -1073740791, ok: false, note: 'exited with -1073740791' }] }));
+  const s = runStatus({ dir: sdir, now: '2026-11-23T17:00:00Z' });
+  assert.deepEqual([s.behind, s.collecting], [true, false]);
+  assert.deepEqual(s.problems, ["This morning's job collection stopped before it finished, so the jobs here were collected Sunday, Nov 22. The next run catches up."], 'one plain message, not the exit code too');
+  const html = renderLayoutFor(s, '2026-11-23T17:00:00Z');
+  assert.match(html, /<span><span class="fwide">Jobs from <\/span>Sun, Nov 22<\/span>/);
+  assert.match(html, /job collection stopped before it finished/);
+  // While the next collection is writing its log, the header says so.
+  log('sourcing-2026-11-24.jsonl', '2026-11-24T14:05:00Z');
+  const now = runStatus({ dir: sdir, now: '2026-11-24T14:06:00Z' });
+  assert.equal(now.collecting, true);
+  assert.match(renderLayoutFor(now, '2026-11-24T14:06:00Z'), /<span>Collecting<span class="fwide"> jobs now<\/span><\/span>/);
+  // A normal day: collected and matched today.
+  log('sourcing-run-tue.json', '2026-11-24T14:40:00Z');
+  log('match-run-2026-11-24.json', '2026-11-24T14:41:00Z');
+  const ok = runStatus({ dir: sdir, now: '2026-11-24T17:00:00Z' });
+  assert.deepEqual([ok.behind, ok.collecting], [false, false]);
+  assert.match(renderLayoutFor(ok, '2026-11-24T17:00:00Z'), /<span>Updated \d/);
   fs.rmSync(sdir, { recursive: true, force: true });
 });
 
