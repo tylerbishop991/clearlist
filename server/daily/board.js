@@ -141,8 +141,8 @@ function item(r, i, now, mine) {
 
 /** The detail: verdict and actions, the gap, the score, the evidence table, how to apply, and plain facts. */
 const RQ_COMPACT = 6; // requirements shown on Today; the rest are a click away
-// compact (Today): one screen, no scrolling. Posted and pay join the company line, requirements take one
-// line each, and the tiles the job page already has (prepare, posted, pay, company) stay there.
+// compact (Today): the score joins the header, posted and pay join the company line, at most six
+// requirements show, and the tiles the job page already has (prepare, posted, pay, company) stay there.
 function pane(r, i, now, ctx, { compact = false } = {}) {
   const s = r.summary || { skills: [], mustHave: [], flags: [] };
   const mg = monogram(r.company);
@@ -174,7 +174,7 @@ function pane(r, i, now, ctx, { compact = false } = {}) {
   const match = `<div class="tile matcht"><small>Match</small><div class="sm"><b class="f-${b.cls}">${n}</b>${rank ? `<span>#${rank} of ${ctx.shownN} today</span>` : ''}</div>${compact ? '' : '<p class="cap">How much of what this posting asks for your profile backs up, plus place and recency.</p>'}</div>`;
   const evid = reqs.length ? `<div class="tile s4 evid"><div class="eh"><small>What they ask, and your evidence</small><div class="tally"><span class="t sup">${count('sup')} supported</span>${count('part') ? `<span class="t part">${count('part')} partial</span>` : ''}${count('none') ? `<span class="t none">${count('none')} not evidenced</span>` : ''}</div></div>
 <div class="bar" aria-hidden="true">${reqs.map((q) => `<i class="${q.st}"></i>`).join('')}</div>
-<ol class="rq">${reqs.map((q) => `<li class="${q.st}"><span class="st">${{ sup: 'Supported', part: 'Partial', none: 'Not evidenced' }[q.st]}</span><div><b${compact ? ` title="${esc(q.text)}"` : ''}>${esc(shorten(q.text, 150))}</b>${compact ? '' : `<p>${q.quote ? `“${esc(shorten(q.note, 120))}”` : esc(q.note)}</p>`}</div></li>`).slice(0, compact ? RQ_COMPACT : Infinity).join('')}</ol>
+<ol class="rq">${reqs.map((q) => `<li class="${q.st}"><span class="st">${{ sup: 'Supported', part: 'Partial', none: 'Not evidenced' }[q.st]}</span><div><b>${esc(shorten(q.text, 150))}</b><p>${q.quote ? `“${esc(shorten(q.note, 120))}”` : esc(q.note)}</p></div></li>`).slice(0, compact ? RQ_COMPACT : Infinity).join('')}</ol>
 ${compact && reqs.length > RQ_COMPACT ? `<p class="cap rqmore"><a href="/job/${key}">${reqs.length - RQ_COMPACT} more on the full posting</a></p>` : ''}
 ${compact ? '' : '<p class="cap">“Not evidenced” means your profile doesn\'t show it yet, not that you can\'t do it.</p>'}</div>` : '';
   const prep = shown && (sup[0] || gap) ? `<div class="tile s2 prep"><small>For your application</small><div class="pp">${sup[0] ? `<div><b>Lead with</b><p>“${esc(shorten(sup[0].note, 110))}”, the evidence that covers the most of what they ask.</p></div>` : ''}${gap ? `<div><b>Address</b><p>${esc(shorten(gap.text, 80))}: ${esc(gap.note.charAt(0).toLowerCase() + gap.note.slice(1))}.</p></div>` : ''}</div></div>` : '';
