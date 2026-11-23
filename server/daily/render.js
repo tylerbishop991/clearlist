@@ -517,9 +517,23 @@ body.clean main:has(.today2) { padding-top:12px; padding-bottom:40px; }
 .phm { display:flex; align-items:center; gap:10px; } .phm b { font:700 48px/1 var(--sans); letter-spacing:-.04em; } .phm span { font-size:13px; line-height:1.35; color:#393D47; }
 .today2 .ph { grid-template-columns:56px minmax(0,1fr) auto; align-items:center; }
 .today2 .pt h2 a { color:#101114; text-decoration:none; } .today2 .pt h2 a:hover { text-decoration:underline; } .today2 .pt h2 a:focus-visible { outline:2px solid #101114; outline-offset:2px; } .today2 .pco .pay { color:#0B6A47; font-weight:600; }
-.today2 .verdict { grid-column:span 3; } .today2 .gapt { grid-column:span 1; }
+.today2 .verdict, .today2 .gapt { grid-column:1 / -1; }
 .today2 .rqmore { margin:8px 0 0; } .today2 .rqmore a { color:#101114; display:inline-block; padding:6px 0; }
-@media (max-width:1180px) { .today2 .verdict, .today2 .gapt { grid-column:1 / -1; } }
+/* No dead space (owner, Nov 23): the right column follows the scroll with this job's gap and heads-up, then
+   what is next; the header is one line beside the progress strip. Narrow screens keep both notes in the card. */
+@media (min-width:961px) { .today2 .tdwrap { grid-template-columns:minmax(0,1fr) 320px; } }
+.today2 .tdrail { position:sticky; top:84px; display:grid; gap:12px; align-self:start; min-width:0; }
+.today2 .tdrail .tdnext { position:static; }
+.today2 .tdside { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; } .today2 .tdside[hidden] { display:none; } .today2 .tdside > .tile { grid-column:1 / -1; justify-self:stretch; }
+.today2 .tile.inl { display:none; }
+.today2 .tdhead { align-items:center; }
+.today2 .tdhead > div:first-child { display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 16px; }
+.today2 .tdhead p { margin:0; }
+@media (max-width:960px) {
+  .today2 .tdside { display:none; }
+  .today2 .tile.inl { display:block; }
+  .today2 .tdrail { position:static; }
+}
 @media (max-width:720px) {
   .today2 .ph { grid-template-columns:44px minmax(0,1fr) auto; }
   .phm b { font-size:34px; } .phm span { display:none; }

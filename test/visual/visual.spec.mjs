@@ -297,8 +297,10 @@ test('Today: every job\'s decision buttons are on the first screen', async ({ pa
   await page.goto('/');
   const n = await page.locator('.pane').count();
   for (let i = 0; i < n; i += 1) {
-    const r = await page.evaluate(() => { const p = document.querySelector('.pane:not([hidden])'); return { id: p.id, bottom: Math.round(p.querySelector('.vb').getBoundingClientRect().bottom) }; });
+    const r = await page.evaluate(() => { const p = document.querySelector('.pane:not([hidden])'); const side = [...document.querySelectorAll('.tdside')].filter((s) => getComputedStyle(s).display !== 'none').map((s) => s.dataset.i); return { id: p.id, side, bottom: Math.round(p.querySelector('.vb').getBoundingClientRect().bottom) }; });
     if (r.bottom > info.project.use.viewport.height) problems.push(`${r.id}: the decision buttons end ${r.bottom - info.project.use.viewport.height}px below the screen`);
+    // Wide screens: the right column shows this job's gap and heads-up, and only this job's.
+    if (info.project.name.startsWith('desktop') && (r.side.length !== 1 || `pane-${r.side[0]}` !== r.id)) problems.push(`${r.id}: the right column shows the notes for ${r.side.map((x) => `pane-${x}`).join(', ') || 'no job'}`);
     if (i < n - 1) await page.locator('[data-move="1"]').click();
     await page.evaluate(() => scrollTo(0, 0));
   }

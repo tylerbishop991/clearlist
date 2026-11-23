@@ -143,7 +143,7 @@ function item(r, i, now, mine) {
 const RQ_COMPACT = 6; // requirements shown on Today; the rest are a click away
 // compact (Today): the score joins the header, posted and pay join the company line, at most six
 // requirements show, and the tiles the job page already has (prepare, posted, pay, company) stay there.
-function pane(r, i, now, ctx, { compact = false } = {}) {
+function pane(r, i, now, ctx, { compact = false, part = 'main' } = {}) {
   const s = r.summary || { skills: [], mustHave: [], flags: [] };
   const mg = monogram(r.company);
   const n = Math.round(Number(r.score) || 0);
@@ -183,10 +183,13 @@ ${compact ? '' : '<p class="cap">“Not evidenced” means your profile doesn\'t
   const open = ctx.openByCo.get(r.company);
   const co = `<div class="tile s4 co"><small>Company</small><span><b>${esc(r.company)}</b>${open ? ` · ${open} open role${open === 1 ? '' : 's'} here` : ''}</span>${r.employer_slug ? `<a href="/company/${esc(encodeURIComponent(r.employer_slug))}">Company page →</a>` : ''}</div>`;
   const warnT = warn.length ? `<div class="tile s4 warnt"><small>Heads up</small><ul>${warn.slice(0, 3).map((w) => `<li>${esc(shorten(w, 160))}</li>`).join('')}</ul></div>` : '';
+  // Today's right column carries the gap and heads-up beside the job; narrow screens keep them in the card (.inl).
+  if (part === 'side') return `<div class="tdside" data-i="${i}"${i === 0 ? '' : ' hidden'}>${gapTile}${warnT}</div>`;
+  const inl = (html) => (compact ? html.replace('class="tile ', 'class="tile inl ') : html);
   return `<article class="pane" id="pane-${i}" aria-labelledby="pt-${i}"${i === 0 ? '' : ' hidden'}>
 <header class="ph"><span class="lg big" aria-hidden="true">${esc(mg.letters)}</span><div class="pt"><h2 id="pt-${i}">${compact ? `<a href="/job/${key}" title="Full posting and history">${esc(r.title)}</a>` : esc(r.title)}</h2>
 <p class="pco">${esc(r.company)} · ${esc(places(r.location))}${s.setup ? ` · ${esc(s.setup)}` : ''}${compact ? ` · Posted ${posted == null ? 'date unknown' : posted === 0 ? 'today' : `${posted} days ago`} · ${s.pay ? `<span class="pay">${esc(s.pay)}</span>` : 'Pay not listed'}` : ''}</p></div>${compact ? `<div class="phm" aria-label="Match ${n} of 100${rank ? `, number ${rank} of ${ctx.shownN} today` : ''}"><b class="f-${b.cls}" aria-hidden="true">${n}</b><span aria-hidden="true">match${rank ? `<br>#${rank} of ${ctx.shownN}` : ''}</span></div>` : ''}</header>
-<div class="bento">${verdict}${gapTile}${compact ? '' : match}${evid}${warnT}${compact ? '' : `${prep}${postedT}${payT}${co}`}</div>
+<div class="bento">${verdict}${inl(gapTile)}${compact ? '' : match}${evid}${inl(warnT)}${compact ? '' : `${prep}${postedT}${payT}${co}`}</div>
 ${compact ? '' : `<p class="full"><a href="/job/${key}">Full posting and history →</a></p>`}
 </article>`;
 }
@@ -311,7 +314,8 @@ export function renderTodayFocus({ status, nav, now, nonce, rows, ctx, counts })
 <header class="tdhead"><div><h1>Today</h1><p><span>${esc(dayName(now))}</span> · <b class="num" data-left>${left}</b> to decide · <a href="/done">Done</a> · <a href="/filtered">Filtered out</a></p></div>
 <div class="prog" role="group" aria-label="Today's jobs">${dash}</div><div class="prog2" aria-hidden="true">${rows.map((r, i) => `<i class="b-${bandOf(r.score).cls}${r.action ? ` ${DASH[r.action] || ''}` : ''}${i === start ? ' on' : ''}"></i>`).join('')}</div></header>
 <div class="tdwrap"><div class="tdcard">${panes}</div>
-<aside class="tdnext" aria-label="Up next"><small>Up next</small><ol>${next}</ol><p class="cap tdend" hidden>That's the last one today.</p></aside></div>
+<div class="tdrail">${rows.map((r, i) => pane(r, i, now, ctx, { compact: true, part: 'side' })).join('')}
+<aside class="tdnext" aria-label="Up next"><small>Up next</small><ol>${next}</ol><p class="cap tdend" hidden>That's the last one today.</p></aside></div></div>
 <nav class="tdnav" aria-label="Move between jobs"><button type="button" class="ob" data-move="-1">← Previous</button><span class="kb">j / k move · a applied · s save · n not for me · u undo</span><button type="button" class="ob" data-move="1">Next job →</button></nav>
 </div>`;
   return layout({ title: 'Today', active: '/', status, nav, now, body, nonce, theme: 'clean', script: TODAY_FOCUS_JS });
@@ -328,6 +332,7 @@ function show(i, dir) {
   if (i < 0 || i >= panes.length) return;
   const prev = cur; cur = i;
   panes[prev].hidden = true; panes[i].hidden = false;
+  root.querySelectorAll('.tdside').forEach((s) => { s.hidden = +s.dataset.i !== i; });
   dashes.forEach((d, k) => { if (k === i) d.setAttribute('aria-current', 'true'); else d.removeAttribute('aria-current'); });
   bits.forEach((d, k) => d.classList.toggle('on', k === i));
   const upcoming = [];

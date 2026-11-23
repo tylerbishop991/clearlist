@@ -28,6 +28,8 @@ const MUTANTS = [
   // Today: the decision buttons must stay on the first screen (very long titles on phones, a pushed-down header).
   ['very long titles uncapped on phones', RENDER, (s) => s.replace('  .today2 .pt h2 a, .today2 .pco { display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }', ''), /decision buttons end \d+px below the screen/, 'phone-light'],
   ['Today header pushed down', RENDER, (s) => s.replace('.board.today2 { padding-top:16px; }', '.board.today2 { padding-top:520px; }'), /decision buttons end \d+px below the screen/],
+  ['right column stuck on the first job', BOARD, (s) => s.replace("  root.querySelectorAll('.tdside').forEach((s) => { s.hidden = +s.dataset.i !== i; });\n", ''), /right column shows the notes for/],
+  ['right column shows every job', RENDER, (s) => s.replace(' .today2 .tdside[hidden] { display:none; }', ''), /right column shows the notes for/],
   // Pixel-only: passes every strict check, so only the screenshot comparison can catch it (Linux).
   ['subtle colour shift', RENDER, (s) => s.replace('body.clean { --paper:#FFFFFF;', 'body.clean { --paper:#F3F4F6;'), /pixels \(ratio/, 'desktop-light', true],
   ['rounder corners', RENDER, (s) => s.replace('.tdcard { background:#FFFFFF; border:1px solid #E6E8ED; border-radius:22px;', '.tdcard { background:#FFFFFF; border:1px solid #E6E8ED; border-radius:6px;'), /pixels \(ratio/, 'desktop-light', true],
