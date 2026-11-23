@@ -39,6 +39,10 @@ const MUTANTS = [
   // Follow-ups on Today: Done must say done; phones must start folded so the decision stays on the first screen.
   ['Done forgets it was done', BOARD, (s) => s.replace("{ id, op: 'follow_up', date: '', done: true }", "{ id, op: 'follow_up', date: '' }"), /Done sent/],
   ['phone follow-ups start open', BOARD, (s) => s.replace("if (matchMedia('(max-width: 960px)').matches) q.open = false;", ''), /do not start folded|decision buttons end/, 'phone-light'],
+  // Profile editing: the draft must carry what you typed, the save bar must appear, a title must stay text.
+  ['draft drops the evidence', SKILLS, (s) => s.replace('    if (ev.trim()) skills[id].evidence = ev;', ''), /the draft sent is/],
+  ['save bar never shows', SKILLS, (s) => s.replace('  bar.hidden = !c.length;', '  bar.hidden = true;'), /does not say|toBeVisible/],
+  ['effect shown as HTML', SKILLS, (s) => s.replace("if (text != null) n.textContent = text;", "if (text != null) n.innerHTML = text;"), /not shown as plain text/],
   // Pixel-only: passes every strict check, so only the screenshot comparison can catch it (Linux).
   ['subtle colour shift', RENDER, (s) => s.replace('body.clean { --paper:#FFFFFF;', 'body.clean { --paper:#F3F4F6;'), /pixels \(ratio/, 'desktop-light', true],
   ['rounder corners', RENDER, (s) => s.replace('.tdcard { background:#FFFFFF; border:1px solid #E6E8ED; border-radius:22px;', '.tdcard { background:#FFFFFF; border:1px solid #E6E8ED; border-radius:6px;'), /pixels \(ratio/, 'desktop-light', true],

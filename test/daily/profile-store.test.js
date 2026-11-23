@@ -109,3 +109,47 @@ test('adopt refuses a missing or broken source and an existing file it did not w
     assert.throws(() => ps.adopt(), /not found/);
   } finally { done(); }
 });
+
+test('review: Resume Copilot stays found after the copy; a crash mid-copy can be retried; gaps in versions are skipped', () => {
+  const { dir, src, ps, done } = setup();
+  try {
+    fs.writeFileSync(path.join(path.dirname(src), 'copilot.db'), '');
+    // A copy that stopped after writing profile.json: pressing again finishes it.
+    fs.writeFileSync(path.join(dir, 'profile.json'), JSON.stringify(PROFILE));
+    const s = ps.adopt();
+    assert.equal(s.owned, true);
+    assert.equal(loadSettings({ dir, env: {} }).copilotDb, path.join(path.dirname(src), 'copilot.db'));
+    // A missing version in the middle: the next one follows the highest.
+    ps.save(draftOf(PROFILE));
+    fs.rmSync(path.join(dir, 'profile-versions', '0001.json'));
+    assert.equal(ps.save(draftOf(PROFILE, { totalYears: 5 })).version, 3);
+    // A version with no profile in it is refused, and nothing changes.
+    fs.writeFileSync(path.join(dir, 'profile-versions', '0002.json'), JSON.stringify({ version: 2 }));
+    const before = fs.readFileSync(path.join(dir, 'profile.json'), 'utf8');
+    assert.throws(() => ps.restore(2), /no profile in it/);
+    assert.equal(fs.readFileSync(path.join(dir, 'profile.json'), 'utf8'), before);
+  } finally { done(); }
+});
+
+test('review: adopt refuses when CLEARLIST_PROFILE chooses the file, and when a different profile.json is already there', () => {
+  const { dir, root, ps, done } = setup();
+  try {
+    assert.throws(() => profileStore({ dir, env: { CLEARLIST_PROFILE: path.join(root, 'x.json') } }).adopt(), /CLEARLIST_PROFILE/);
+    fs.writeFileSync(path.join(dir, 'profile.json'), JSON.stringify({ other: true }));
+    assert.throws(() => ps.adopt(), /already exists and differs/);
+  } finally { done(); }
+});
+
+test('review: a failed version write leaves the current profile as it was; numbers must be plain', () => {
+  const { dir, ps, done } = setup();
+  try {
+    ps.adopt();
+    const before = fs.readFileSync(path.join(dir, 'profile.json'), 'utf8');
+    fs.rmSync(path.join(dir, 'profile-versions'), { recursive: true }); fs.writeFileSync(path.join(dir, 'profile-versions'), 'not a folder'); // versions cannot be written
+    assert.throws(() => ps.save(draftOf(PROFILE, { totalYears: 9 })));
+    assert.equal(fs.readFileSync(path.join(dir, 'profile.json'), 'utf8'), before);
+    assert.equal(fs.existsSync(path.join(dir, 'profile.json.next')), false);
+    for (const y of [[], ' ', [7], '0x10', '1e2']) assert.throws(() => validateDraft(draftOf(PROFILE, { totalYears: y })), /years of work/, JSON.stringify(y));
+    assert.equal(validateDraft(draftOf(PROFILE, { totalYears: ' 4.5 ' })).totalYears, 4.5);
+  } finally { done(); }
+});

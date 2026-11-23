@@ -546,7 +546,7 @@ test('profile editing: preview changes nothing, save keeps a version and rescore
     assert.equal(r.status, 200, r.text);
     assert.equal(r.json().version, 2);
     assert.equal(JSON.parse(fs.readFileSync(path.join(pdir, 'profile.json'), 'utf8')).skills.networking.level, 'basic');
-    // (the Profile page's edit mode and its Versions list come with the page step)
+    assert.match((await call('GET', '/profile')).text, /Versions/);
     r = await post('/api/profile/restore', { version: 1 });
     assert.equal(r.json().version, 3);
     assert.equal(JSON.parse(fs.readFileSync(path.join(pdir, 'profile.json'), 'utf8')).skills.networking, undefined);

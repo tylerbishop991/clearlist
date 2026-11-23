@@ -165,7 +165,9 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     const { profile, problem } = currentProfile();
     let skills = null;
     try { skills = skillsOf(profile).skills; } catch { /* the market view is optional on Profile */ }
-    return { profile, problem, skills };
+    let own = { owned: false, path: null, versions: [] };
+    try { const st = profiles.status(); own = { owned: st.owned, path: st.path, versions: st.owned ? profiles.versions() : [] }; } catch { /* settings problems show on Settings */ }
+    return { profile, problem, skills, own };
   }
   function insightsModel() {
     const { profile } = currentProfile();
@@ -322,10 +324,11 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     return runMatching(jobs, profile, { now: now(), rejectRules: settings.rejectRules, showAt: settings.matching.showAt });
   }
   function effectOf(draft) {
+    const edited = profiles.apply(draft); // a mistake in the draft is answered before any scoring
     const settings = loadSettings({ dir });
     const jobs = store.openJobs({ locClasses: ALL_LOCATIONS, maxAgeDays: 90 });
     const before = scoreWith(profiles.current(), settings, jobs);
-    const after = scoreWith(profiles.apply(draft), settings, jobs);
+    const after = scoreWith(edited, settings, jobs);
     const was = new Map(before.rows.map((r) => [r.dedupeKey, r]));
     const info = new Map(jobs.map((j) => [j.dedupe_key, j]));
     const row = (r) => ({ title: info.get(r.dedupeKey)?.title || '', company: info.get(r.dedupeKey)?.company || '', from: was.get(r.dedupeKey)?.score ?? null, to: r.score });

@@ -17,6 +17,8 @@ const NOTE_MAX = 200;
 const MAX_SKILLS = 60;
 
 const bad = (msg) => Object.assign(new Error(msg), { status: 400 });
+const NUM_TEXT = /^\s*\d+(\.\d+)?\s*$/;
+const numberOf = (v) => (typeof v === 'number' ? v : typeof v === 'string' && NUM_TEXT.test(v) ? Number(v) : NaN);
 const text = (v, max) => (typeof v === 'string' ? Array.from(v.replace(/\0/g, '').trim()).slice(0, max).join('') : '');
 
 /**
@@ -38,8 +40,8 @@ export function validateDraft(draft) {
     if (!LEVELS.includes(s.level)) throw bad(`${SKILL_NAMES[id]}: level is basic, intermediate or advanced`);
     const skill = { level: s.level };
     if (s.years !== undefined && s.years !== null && s.years !== '') {
-      const y = Number(s.years);
-      if (typeof s.years === 'boolean' || !Number.isFinite(y) || y < 0 || y > 50) throw bad(`${SKILL_NAMES[id]}: years is a number from 0 to 50`);
+      const y = numberOf(s.years);
+      if (!Number.isFinite(y) || y < 0 || y > 50) throw bad(`${SKILL_NAMES[id]}: years is a number from 0 to 50`);
       skill.years = Math.round(y * 10) / 10;
     }
     if (s.evidence !== undefined && s.evidence !== null && typeof s.evidence !== 'string') throw bad(`${SKILL_NAMES[id]}: evidence must be text`);
@@ -47,8 +49,8 @@ export function validateDraft(draft) {
     if (ev) skill.evidence = ev;
     out.skills[id] = skill;
   }
-  const y = Number(draft.totalYears);
-  if (draft.totalYears === undefined || draft.totalYears === null || draft.totalYears === '' || typeof draft.totalYears === 'boolean' || !Number.isFinite(y) || y < 0 || y > 60) throw bad('years of work is a number from 0 to 60');
+  const y = numberOf(draft.totalYears);
+  if (!Number.isFinite(y) || y < 0 || y > 60) throw bad('years of work is a number from 0 to 60');
   out.totalYears = Math.round(y * 10) / 10;
   for (const k of ['hasDegree', 'hasClearance']) {
     if (typeof draft[k] !== 'boolean') throw bad(`${k === 'hasDegree' ? 'degree' : 'clearance'} is yes or no`);
@@ -76,18 +78,32 @@ export function profileStore({ dir, env = process.env }) {
   const versionFiles = () => (fs.existsSync(versionsDir) ? fs.readdirSync(versionsDir).filter((f) => /^\d{4}\.json$/.test(f)).sort() : []);
   const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
   const settings = () => loadSettings({ dir, env });
+  const same = (a, b) => { const x = path.resolve(a), y = path.resolve(b); return process.platform === 'win32' ? x.toLowerCase() === y.toLowerCase() : x === y; };
   const owned = () => {
     const p = settings().profilePath;
-    return !!p && path.resolve(p) === path.resolve(ownPath) && fs.existsSync(ownPath);
+    return !!p && same(p, ownPath) && fs.existsSync(ownPath);
   };
   // A version records the whole profile as saved, when, and why.
   function addVersion(profile, note, at) {
-    const n = versionFiles().length + 1;
+    const files = versionFiles();
+    const n = files.length ? Number(files[files.length - 1].slice(0, 4)) + 1 : 1;
     if (n > 9999) throw bad('too many profile versions');
     const file = path.join(versionsDir, `${String(n).padStart(4, '0')}.json`);
-    if (fs.existsSync(file)) throw new Error(`profile version ${n} already exists`);
-    writeAtomic(file, { version: n, at, note: text(note, NOTE_MAX) || null, profile });
+    // Exclusive create: a second writer can never overwrite a version.
+    fs.mkdirSync(versionsDir, { recursive: true });
+    fs.writeFileSync(file, `${JSON.stringify({ version: n, at, note: text(note, NOTE_MAX) || null, profile }, null, 2)}
+`, { flag: 'wx' });
     return n;
+  }
+
+  function commit(profile, note, at) {
+    const tmp = `${ownPath}.next`;
+    fs.writeFileSync(tmp, `${JSON.stringify(profile, null, 2)}
+`);
+    let version;
+    try { version = addVersion(profile, note, at); } catch (err) { try { fs.rmSync(tmp, { force: true }); } catch { /* best effort */ } throw err; }
+    fs.renameSync(tmp, ownPath);
+    return version;
   }
 
   /** Is the profile Clearlist's own yet, where it is read from, and how many versions there are. */
@@ -101,29 +117,44 @@ export function profileStore({ dir, env = process.env }) {
    * Idempotent: once owned, it does nothing. The source file is only read.
    */
   function adopt({ at = new Date().toISOString() } = {}) {
+    if (env.CLEARLIST_PROFILE) throw bad('CLEARLIST_PROFILE chooses your profile file; remove it from the environment first');
     if (owned()) return status();
-    const src = settings().profilePath;
+    const st = settings();
+    const src = st.profilePath;
     if (!src) throw bad('no profile to copy: set a profile file in settings first');
     if (!fs.existsSync(src)) throw bad(`the profile file was not found: ${src}`);
     let profile;
     try { profile = readJson(src); } catch { throw bad('the profile file is not valid JSON'); }
     if (!profile || typeof profile !== 'object' || Array.isArray(profile)) throw bad('the profile file must hold an object');
-    if (fs.existsSync(ownPath) && path.resolve(src) !== path.resolve(ownPath)) throw bad(`${ownPath} already exists; move it aside first`);
+    // A copy an earlier attempt left behind is fine when it is the same profile: finish that attempt.
+    if (fs.existsSync(ownPath) && !same(src, ownPath)) {
+      let left = null;
+      try { left = readJson(ownPath); } catch { /* not ours */ }
+      if (JSON.stringify(left) !== JSON.stringify(profile)) throw bad(`${ownPath} already exists and differs; move it aside first`);
+    }
     writeAtomic(ownPath, profile);
-    addVersion(profile, `Copied from ${src}`, at);
-    saveSettings({ profilePath: ownPath }, { dir, env: {} });
+    if (!versionFiles().length) addVersion(profile, `Copied from ${src}`, at);
+    // Résumés and the Resume Copilot import look for copilot.db beside the profile: keep pointing at the original.
+    const patch = { profilePath: ownPath };
+    const copilot = path.join(path.dirname(src), 'copilot.db');
+    if (!st.copilotDb && fs.existsSync(copilot)) patch.copilotDb = copilot;
+    saveSettings(patch, { dir, env: {} });
     return status();
   }
 
   /** The current owned profile. */
   function current() {
     if (!owned()) throw bad("make the profile Clearlist's own before editing it");
-    return readJson(ownPath);
+    let p;
+    try { p = readJson(ownPath); } catch { throw new Error(`${ownPath} is not valid JSON`); }
+    if (!p || typeof p !== 'object' || Array.isArray(p)) throw new Error(`${ownPath} must hold an object`);
+    return p;
   }
 
   /** The edited profile a draft would produce (validated), without saving anything. */
   function apply(draft) {
-    return { ...current(), ...validateDraft(draft) };
+    const out = validateDraft(draft);
+    return { gaps: [], dealBreakers: [], ...current(), ...out };
   }
 
   /** Save a draft as the new current profile and a new version. Returns { version, profile }. */
@@ -131,8 +162,7 @@ export function profileStore({ dir, env = process.env }) {
     const next = apply(draft);
     // A profile that already lived here (no versions yet): keep what it was as version 1 first.
     if (!versionFiles().length) addVersion(current(), 'As it was before editing', at);
-    const version = addVersion(next, note || 'Edited in Clearlist', at);
-    writeAtomic(ownPath, next);
+    const version = commit(next, note || 'Edited in Clearlist', at);
     return { version, profile: next };
   }
 
@@ -151,8 +181,8 @@ export function profileStore({ dir, env = process.env }) {
     const file = path.join(versionsDir, `${String(n).padStart(4, '0')}.json`);
     if (!fs.existsSync(file)) throw bad(`there is no version ${n}`);
     const { profile } = readJson(file);
-    const version = addVersion(profile, `Restored version ${n}`, at);
-    writeAtomic(ownPath, profile);
+    if (!profile || typeof profile !== 'object' || Array.isArray(profile)) throw bad(`version ${n} has no profile in it`);
+    const version = commit(profile, `Restored version ${n}`, at);
     return { version, profile };
   }
 
