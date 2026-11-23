@@ -35,6 +35,8 @@ const SCENES = [
   { name: 'company', path: '/companies', act: async (page) => { await page.goto(await page.locator('table.register a[href^="/company/"]').first().getAttribute('href')); await expect(page.locator('h1.title')).toBeVisible(); } },
   { name: 'profile', path: '/profile' },
   { name: 'insights', path: '/insights' },
+  // A skill chosen from a link (Profile links here), and the Grow filter on.
+  { name: 'insights-skill', path: '/insights#skill-sql', act: async (page) => { await expect(page.locator('#skill-sql')).toBeVisible(); await page.locator('[data-f="grow"]').click(); } },
   { name: 'applications', path: '/applications' },
   // The first role's Update panel open: add a step (with Branches from), follow-up, outcome, people, note.
   { name: 'applications-update', path: '/applications', act: async (page) => { await page.locator('details.upd > summary').first().click(); await expect(page.locator('details.upd[open] form[data-op="step"]')).toBeVisible(); } },
@@ -304,5 +306,43 @@ test('Today: every job\'s decision buttons are on the first screen', async ({ pa
     if (i < n - 1) await page.locator('[data-move="1"]').click();
     await page.evaluate(() => scrollTo(0, 0));
   }
+  expect(problems, problems.join('\n')).toEqual([]);
+});
+
+test('Insights: choosing a skill shows its detail and pay, follows the address, and filters dim the rest', async ({ browser }, info) => {
+  test.skip(!['desktop-light', 'phone-light'].includes(info.project.name), 'one desktop and one phone');
+  const phone = info.project.name.startsWith('phone');
+  const ctx = await browser.newContext({ baseURL: info.project.use.baseURL, viewport: info.project.use.viewport, hasTouch: phone, timezoneId: 'America/Chicago', locale: 'en-US' });
+  const page = await ctx.newPage();
+  const problems = [];
+  page.on('pageerror', (e) => problems.push('script error: ' + e.message));
+  await page.goto('/insights');
+  const visibleDetail = () => page.evaluate(() => [...document.querySelectorAll('.sdetail')].filter((d) => getComputedStyle(d).display !== 'none').map((d) => d.dataset.s));
+  const overlay = () => page.evaluate(() => [...document.querySelectorAll('.paychart .pmine')].map((r) => r.getAttribute('height')).join(','));
+  if ((await visibleDetail()).length !== 1) problems.push('on load, not exactly one skill is shown');
+  const before = await overlay();
+  const target = page.locator(phone ? '.srow' : 'a.dot').filter({ hasText: 'Linux' }).first();
+  await target.click();
+  await expect(page).toHaveURL(/#skill-linux$/);
+  await page.waitForFunction(() => document.querySelector('[data-s="linux"].sel'), null, { timeout: 3000 }).catch(() => {});
+  const shown = await visibleDetail();
+  if (shown.length !== 1 || shown[0] !== 'linux') problems.push('choosing Linux shows ' + JSON.stringify(shown));
+  // The dark bars are the chosen skill's postings: a bar shows exactly where Linux has postings.
+  const follows = await page.evaluate(() => { const bins = document.getElementById('skill-linux').dataset.bins.split(',').map(Number); return [...document.querySelectorAll('.paychart .pmine')].every((r, i) => (Number(r.getAttribute('height')) > 0) === (bins[i] > 0)); });
+  if (!follows || (await overlay()) === before && before !== (await overlay())) problems.push('the pay chart did not change for the chosen skill');
+  if (!(await target.evaluate((e) => e.classList.contains('sel')))) problems.push('the chosen skill is not marked');
+  await page.goBack();
+  if ((await visibleDetail())[0] === 'linux') problems.push('Back did not leave the chosen skill');
+  await page.locator('[data-f="grow"]').click();
+  await page.waitForTimeout(400);
+  const f = await page.evaluate(() => ({ wrap: document.querySelector('.smapwrap').dataset.f, dimmed: [...document.querySelectorAll('a.dot:not(.z-grow)')].every((d) => getComputedStyle(d).opacity < 0.5), hidden: [...document.querySelectorAll('.srow:not(.z-grow)')].every((d) => getComputedStyle(d).display === 'none') }));
+  if (f.wrap !== 'grow' || (!phone && !f.dimmed) || (phone && !f.hidden)) problems.push('the Grow filter does not set the rest aside ' + JSON.stringify(f));
+  // Profile links open the map on that skill.
+  await page.goto('/profile');
+  await page.locator('.psk a[href^="/insights#skill-"]').first().click();
+  await expect(page).toHaveURL(/insights#skill-/);
+  const want = page.url().split('#skill-')[1];
+  if ((await visibleDetail())[0] !== want) problems.push('a Profile link does not open the map on its skill');
+  await ctx.close();
   expect(problems, problems.join('\n')).toEqual([]);
 });
