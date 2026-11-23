@@ -68,16 +68,21 @@ export const NOT_READ = [
   ['refused', 'Their job board refused or timed out'],
   ['address', 'Clearlist has the wrong job board address'],
   ['unsupported', 'Uses a job system Clearlist can\'t read yet'],
-  ['nolist', 'Clearlist could not find a job list on their site'],
-  ['none', 'Not checked yet, or no job board found'],
+  ['ownsite', 'Lists jobs on its own careers page, which Clearlist can\'t read yet'],
+  ['nocareers', 'No careers page found on their website'],
+  ['none', 'Not checked yet'],
 ];
-function notReadReason(boards) {
+// Did careers discovery reach a careers or jobs page on the employer's site (its last attempt)?
+const reachedCareers = (detail) => {
+  try { return (JSON.parse(detail || '{}').visited || []).some((v) => v.status === 200 && /career|job|join|hiring|opportunit/i.test(v.finalUrl || v.url || '')); } catch { return false; }
+};
+function notReadReason(boards, detail) {
   const errs = boards.filter((b) => b.status === 'error').map((b) => String(b.last_error || ''));
   if (errs.some((e) => /HTTP 40[13]\b/.test(e))) return 'blocked';
   if (errs.some((e) => /HTTP (408|429|5\d\d)\b|timeout|ETIMEDOUT|ECONNRESET/i.test(e))) return 'refused';
   if (errs.length) return 'address';
   if (boards.some((b) => b.status === 'unsupported')) return 'unsupported';
-  if (boards.some((b) => b.status === 'empty')) return 'nolist';
+  if (boards.some((b) => b.status === 'empty') || detail) return reachedCareers(detail) ? 'ownsite' : 'nocareers';
   return 'none';
 }
 // Where to look yourself: the job system's own page Clearlist found, else the board address that
@@ -96,10 +101,12 @@ const nameKey = (n) => String(n || '').toLowerCase().replace(/&/g, ' and ').repl
  * read, why and where to look yourself (a careers page Clearlist found, else their website).
  */
 export function coverage(db) {
-  const boards = db.prepare('SELECT employer_id, ats, board_key, status, last_error, board_url FROM employer_boards').all();
+  const boards = db.prepare("SELECT employer_id, ats, board_key, status, last_error, board_url FROM employer_boards WHERE status <> 'retired'").all();
   const by = new Map();
   for (const b of boards) (by.get(b.employer_id) || by.set(b.employer_id, []).get(b.employer_id)).push(b);
-  const employers = db.prepare('SELECT id, slug, name, domain, city, state FROM employers ORDER BY name COLLATE NOCASE').all();
+  const employers = db.prepare(`SELECT id, slug, name, domain, city, state,
+      (SELECT detail FROM discovery_attempts a WHERE a.employer_id = employers.id ORDER BY created_at DESC LIMIT 1) AS detail
+    FROM employers ORDER BY name COLLATE NOCASE`).all();
   // The seed list has some employers twice (a national and a local entry, or two spellings): an
   // employer whose board or name matches one that is read counts as read, and the rest once each.
   const okBoards = new Set(boards.filter((b) => b.status === 'ok').map((b) => `${b.ats}|${b.board_key}`));
@@ -115,7 +122,7 @@ export function coverage(db) {
     if (readNames.has(key) || bs.some((b) => okBoards.has(`${b.ats}|${b.board_key}`)) || seen.has(key)) continue;
     seen.add(key);
     total++;
-    notRead.push({ slug: e.slug, name: e.name, city: e.city, state: e.state, reason: notReadReason(bs), ...lookAt(bs, e.domain) });
+    notRead.push({ slug: e.slug, name: e.name, city: e.city, state: e.state, reason: notReadReason(bs, e.detail), ...lookAt(bs, e.domain) });
   }
   return { total, read, notRead };
 }

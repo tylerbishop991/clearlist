@@ -76,6 +76,13 @@ const RULES = [
   },
   { ats: 'brassring', test: (u) => /(^|\.)brassring\.com$/.test(u.hostname), board: (u) => u.searchParams.get('partnerid') || u.hostname },
   { ats: 'phenom', test: (u) => /(^|\.)phenompeople\.com$/.test(u.hostname), board: () => null },
+  // Seen on DFW careers pages whose board was not recognised (Nov 2026): known systems, no adapter yet.
+  { ats: 'paylocity', test: (u) => u.hostname === 'recruiting.paylocity.com', board: (u) => u.pathname.match(/\/Recruiting\/Jobs\/All\/([0-9a-f-]+)/i)?.[1] ?? null },
+  { ats: 'dayforce', test: (u) => /(^|\.)dayforcehcm\.com$/.test(u.hostname) && /jobs|candidateportal/i.test(u.href), board: (u) => u.pathname.split('/').filter(Boolean).slice(0, 2).join('/') || null },
+  { ats: 'breezy', test: (u) => /\.breezy\.hr$/.test(u.hostname), board: (u) => u.hostname.split('.')[0] },
+  { ats: 'rippling', test: (u) => u.hostname === 'ats.rippling.com', board: (u) => u.pathname.split('/').filter(Boolean)[0] ?? null },
+  { ats: 'workstream', test: (u) => /(^|\.)workstream\.(us|is)$/.test(u.hostname), board: (u) => u.pathname.split('/').filter(Boolean)[0] ?? null },
+  { ats: 'jobappnetwork', test: (u) => /(^|\.)jobappnetwork\.com$/.test(u.hostname), board: (u) => u.pathname.split('/').filter(Boolean)[0] ?? null },
 ];
 
 export const SUPPORTED_ATS = new Set(['greenhouse', 'lever', 'ashby', 'workday', 'oracle_hcm', 'eightfold', 'jobvite', 'sitemap', 'adp']);
@@ -92,6 +99,12 @@ export const UNSUPPORTED_REASON = {
   adp: 'only ADP Workforce Now career centers (cid) are readable',
   brassring: 'no public JSON feed',
   phenom: 'front-end layer; the backing ATS must be found instead',
+  paylocity: 'adapter not built yet',
+  dayforce: 'adapter not built yet',
+  breezy: 'adapter not built yet',
+  rippling: 'adapter not built yet',
+  workstream: 'adapter not built yet',
+  jobappnetwork: 'adapter not built yet',
 };
 
 // Path segments that are static assets or app routes, never a company board.

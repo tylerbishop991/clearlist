@@ -2,9 +2,8 @@
   "_comment": "National employers whose public ATS boards the earlier harvester (server/directFeed.js DEFAULT_BOARDS and data/targets.json) already read. They are not DFW-headquartered; they are kept for US-remote and DFW-office roles. Board keys are verified by fetching on every run.",
   "boards": [
     {
-      "ats": "greenhouse",
-      "boardKey": "match",
-      "name": "match"
+      "name": "match",
+      "domain": "mtch.com"
     },
     {
       "ats": "greenhouse",
@@ -92,9 +91,8 @@
       "name": "asana"
     },
     {
-      "ats": "greenhouse",
-      "boardKey": "hubspot",
-      "name": "hubspot"
+      "name": "hubspot",
+      "domain": "hubspot.com"
     },
     {
       "ats": "greenhouse",
@@ -122,24 +120,21 @@
       "name": "lyft"
     },
     {
-      "ats": "greenhouse",
-      "boardKey": "doordash",
-      "name": "doordash"
+      "name": "doordash",
+      "domain": "doordash.com"
     },
     {
-      "ats": "greenhouse",
-      "boardKey": "couchbase",
-      "name": "couchbase"
+      "name": "couchbase",
+      "domain": "couchbase.com"
     },
     {
-      "ats": "greenhouse",
+      "ats": "ashby",
       "boardKey": "snowflake",
       "name": "snowflake"
     },
     {
-      "ats": "greenhouse",
-      "boardKey": "box",
-      "name": "box"
+      "name": "box",
+      "domain": "box.com"
     },
     {
       "ats": "greenhouse",
@@ -167,12 +162,12 @@
       "name": "figma"
     },
     {
-      "ats": "greenhouse",
+      "ats": "ashby",
       "boardKey": "plaid",
       "name": "plaid"
     },
     {
-      "ats": "greenhouse",
+      "ats": "ashby",
       "boardKey": "confluent",
       "name": "confluent"
     },
@@ -212,9 +207,8 @@
       "name": "sumologic"
     },
     {
-      "ats": "greenhouse",
-      "boardKey": "harness",
-      "name": "harness"
+      "name": "harness",
+      "domain": "harness.io"
     },
     {
       "ats": "greenhouse",
@@ -222,9 +216,8 @@
       "name": "launchdarkly"
     },
     {
-      "ats": "greenhouse",
-      "boardKey": "postman",
-      "name": "postman"
+      "name": "postman",
+      "domain": "postman.com"
     },
     {
       "ats": "greenhouse",
@@ -232,29 +225,25 @@
       "name": "saucelabs"
     },
     {
-      "ats": "greenhouse",
-      "boardKey": "alkami",
-      "name": "alkami"
+      "name": "alkami",
+      "domain": "alkami.com"
     },
     {
-      "ats": "greenhouse",
+      "ats": "lever",
       "boardKey": "palantir",
       "name": "palantir"
     },
     {
-      "ats": "greenhouse",
-      "boardKey": "scaleapi",
-      "name": "scaleapi"
+      "name": "scaleapi",
+      "domain": "scale.com"
     },
     {
-      "ats": "greenhouse",
-      "boardKey": "anduril",
-      "name": "anduril"
+      "name": "anduril",
+      "domain": "anduril.com"
     },
     {
-      "ats": "greenhouse",
-      "boardKey": "chainalysis",
-      "name": "chainalysis"
+      "name": "chainalysis",
+      "domain": "chainalysis.com"
     },
     {
       "ats": "greenhouse",
@@ -262,12 +251,12 @@
       "name": "sofi"
     },
     {
-      "ats": "greenhouse",
+      "ats": "ashby",
       "boardKey": "nerdwallet",
       "name": "nerdwallet"
     },
     {
-      "ats": "greenhouse",
+      "ats": "lever",
       "boardKey": "wealthfront",
       "name": "wealthfront"
     },
@@ -277,9 +266,8 @@
       "name": "carta"
     },
     {
-      "ats": "greenhouse",
-      "boardKey": "rippling",
-      "name": "rippling"
+      "name": "rippling",
+      "domain": "rippling.com"
     },
     {
       "ats": "greenhouse",
@@ -287,19 +275,17 @@
       "name": "airtable"
     },
     {
-      "ats": "greenhouse",
+      "ats": "ashby",
       "boardKey": "clickup",
       "name": "clickup"
     },
     {
-      "ats": "greenhouse",
-      "boardKey": "hashicorp",
-      "name": "hashicorp"
+      "name": "hashicorp",
+      "domain": "hashicorp.com"
     },
     {
-      "ats": "greenhouse",
-      "boardKey": "dynatrace",
-      "name": "dynatrace"
+      "name": "dynatrace",
+      "domain": "dynatrace.com"
     },
     {
       "ats": "greenhouse",
@@ -307,12 +293,11 @@
       "name": "newrelic"
     },
     {
-      "ats": "greenhouse",
-      "boardKey": "rapid7",
-      "name": "rapid7"
+      "name": "rapid7",
+      "domain": "rapid7.com"
     },
     {
-      "ats": "greenhouse",
+      "ats": "ashby",
       "boardKey": "snyk",
       "name": "snyk"
     },
@@ -327,19 +312,16 @@
       "name": "circleci"
     },
     {
-      "ats": "greenhouse",
-      "boardKey": "katalon",
-      "name": "katalon"
+      "name": "katalon",
+      "domain": "katalon.com"
     },
     {
-      "ats": "greenhouse",
-      "boardKey": "browserstack",
-      "name": "browserstack"
+      "name": "browserstack",
+      "domain": "browserstack.com"
     },
     {
-      "ats": "greenhouse",
-      "boardKey": "cypress",
-      "name": "cypress"
+      "name": "cypress",
+      "domain": "cypress.io"
     },
     {
       "ats": "greenhouse",
@@ -352,19 +334,17 @@
       "name": "discord"
     },
     {
-      "ats": "greenhouse",
-      "boardKey": "canva",
-      "name": "canva"
+      "name": "canva",
+      "domain": "canva.com"
     },
     {
-      "ats": "greenhouse",
+      "ats": "ashby",
       "boardKey": "miro",
       "name": "miro"
     },
     {
-      "ats": "greenhouse",
-      "boardKey": "square",
-      "name": "square"
+      "name": "square",
+      "domain": "block.xyz"
     },
     {
       "ats": "greenhouse",
@@ -387,9 +367,8 @@
       "name": "fastly"
     },
     {
-      "ats": "greenhouse",
-      "boardKey": "akamai",
-      "name": "akamai"
+      "name": "akamai",
+      "domain": "akamai.com"
     },
     {
       "ats": "greenhouse",
@@ -397,19 +376,17 @@
       "name": "braze"
     },
     {
-      "ats": "greenhouse",
+      "ats": "ashby",
       "boardKey": "amplitude",
       "name": "amplitude"
     },
     {
-      "ats": "greenhouse",
-      "boardKey": "tylertechnologies",
-      "name": "tylertechnologies"
+      "name": "tylertechnologies",
+      "domain": "tylertech.com"
     },
     {
-      "ats": "greenhouse",
-      "boardKey": "realpage",
-      "name": "realpage"
+      "name": "realpage",
+      "domain": "realpage.com"
     },
     {
       "ats": "lever",
@@ -427,22 +404,22 @@
       "name": "spotify"
     },
     {
-      "ats": "lever",
+      "ats": "greenhouse",
       "boardKey": "ramp",
       "name": "ramp"
     },
     {
-      "ats": "lever",
+      "ats": "ashby",
       "boardKey": "notion",
       "name": "notion"
     },
     {
-      "ats": "lever",
+      "ats": "greenhouse",
       "boardKey": "affirm",
       "name": "affirm"
     },
     {
-      "ats": "lever",
+      "ats": "ashby",
       "boardKey": "docker",
       "name": "docker"
     },
@@ -452,47 +429,42 @@
       "name": "kraken"
     },
     {
-      "ats": "lever",
-      "boardKey": "atlassian",
-      "name": "atlassian"
+      "name": "atlassian",
+      "domain": "atlassian.com"
     },
     {
-      "ats": "lever",
-      "boardKey": "eventbrite",
-      "name": "eventbrite"
+      "name": "eventbrite",
+      "domain": "eventbrite.com"
     },
     {
-      "ats": "lever",
-      "boardKey": "shippo",
-      "name": "shippo"
+      "name": "shippo",
+      "domain": "goshippo.com"
     },
     {
-      "ats": "lever",
-      "boardKey": "yelp",
-      "name": "yelp"
+      "name": "yelp",
+      "domain": "yelp.com"
     },
     {
-      "ats": "lever",
+      "ats": "greenhouse",
       "boardKey": "consensys",
       "name": "consensys"
     },
     {
-      "ats": "lever",
+      "ats": "ashby",
       "boardKey": "opensea",
       "name": "opensea"
     },
     {
-      "ats": "lever",
-      "boardKey": "chainlink",
-      "name": "chainlink"
+      "name": "chainlink",
+      "domain": "chain.link"
     },
     {
-      "ats": "lever",
+      "ats": "ashby",
       "boardKey": "uniswap",
       "name": "uniswap"
     },
     {
-      "ats": "lever",
+      "ats": "greenhouse",
       "boardKey": "seatgeek",
       "name": "seatgeek"
     },
@@ -502,19 +474,17 @@
       "name": "angellist"
     },
     {
-      "ats": "lever",
-      "boardKey": "revolut",
-      "name": "revolut"
+      "name": "revolut",
+      "domain": "revolut.com"
     },
     {
-      "ats": "lever",
+      "ats": "ashby",
       "boardKey": "benchling",
       "name": "benchling"
     },
     {
-      "ats": "lever",
-      "boardKey": "canva",
-      "name": "canva"
+      "name": "canva",
+      "domain": "canva.com"
     },
     {
       "ats": "ashby",
@@ -522,14 +492,12 @@
       "name": "linear"
     },
     {
-      "ats": "ashby",
-      "boardKey": "retool",
-      "name": "retool"
+      "name": "retool",
+      "domain": "retool.com"
     },
     {
-      "ats": "ashby",
-      "boardKey": "sourcegraph",
-      "name": "sourcegraph"
+      "name": "sourcegraph",
+      "domain": "sourcegraph.com"
     },
     {
       "ats": "ashby",
@@ -537,7 +505,7 @@
       "name": "openai"
     },
     {
-      "ats": "ashby",
+      "ats": "greenhouse",
       "boardKey": "anthropic",
       "name": "anthropic"
     },
@@ -567,9 +535,8 @@
       "name": "posthog"
     },
     {
-      "ats": "ashby",
-      "boardKey": "clay",
-      "name": "clay"
+      "name": "clay",
+      "domain": "clay.com"
     },
     {
       "ats": "ashby",
@@ -582,7 +549,7 @@
       "name": "modal"
     },
     {
-      "ats": "ashby",
+      "ats": "lever",
       "boardKey": "fly",
       "name": "fly"
     },
@@ -607,14 +574,12 @@
       "name": "cohere"
     },
     {
-      "ats": "ashby",
-      "boardKey": "groq",
-      "name": "groq"
+      "name": "groq",
+      "domain": "groq.com"
     },
     {
-      "ats": "ashby",
-      "boardKey": "together",
-      "name": "together"
+      "name": "together",
+      "domain": "together.ai"
     },
     {
       "ats": "ashby",
@@ -622,9 +587,8 @@
       "name": "baseten"
     },
     {
-      "ats": "ashby",
-      "boardKey": "replicate",
-      "name": "replicate"
+      "name": "replicate",
+      "domain": "replicate.com"
     },
     {
       "ats": "ashby",
@@ -637,9 +601,8 @@
       "name": "cerebras"
     },
     {
-      "ats": "ashby",
-      "boardKey": "mistral",
-      "name": "mistral"
+      "name": "mistral",
+      "domain": "mistral.ai"
     },
     {
       "ats": "ashby",
@@ -647,9 +610,8 @@
       "name": "midjourney"
     },
     {
-      "ats": "ashby",
-      "boardKey": "glean",
-      "name": "glean"
+      "name": "glean",
+      "domain": "glean.com"
     },
     {
       "ats": "ashby",

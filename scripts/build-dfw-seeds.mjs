@@ -153,9 +153,10 @@ function nationalSeeds() {
   return boards.map((b) => ({
     slug: `natl-${slugify(b.name)}`,
     name: b.name.charAt(0).toUpperCase() + b.name.slice(1),
-    domain: null,
+    domain: b.domain || null,
     scope: 'national',
-    boardHints: [{ ats: b.ats, boardKey: b.boardKey }],
+    // A board whose old address stopped working has no hint: discovery finds it from the domain.
+    boardHints: b.ats ? [{ ats: b.ats, boardKey: b.boardKey }] : [],
     provenance: { source: 'legacy-board-list', file: 'data/seeds/national-boards.json', checkedAt },
   }));
 }

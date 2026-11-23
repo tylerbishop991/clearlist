@@ -233,6 +233,12 @@ export function openStore(file) {
     return db.prepare('SELECT MAX(created_at) AS t FROM discovery_attempts WHERE employer_id = ?').get(employerId)?.t ?? null;
   }
 
+  /** How many pages the last careers discovery visited (0 when it had no website to start from), or null. */
+  function lastDiscoveryPages(employerId) {
+    const r = db.prepare("SELECT json_array_length(json_extract(detail, '$.visited')) AS n FROM discovery_attempts WHERE employer_id = ? ORDER BY created_at DESC, id DESC LIMIT 1").get(employerId);
+    return r ? Number(r.n) || 0 : null;
+  }
+
   function recordDiscovery(employerId, runId, result) {
     db.prepare('INSERT INTO discovery_attempts (employer_id, run_id, status, detail, created_at) VALUES (?, ?, ?, ?, ?)').run(
       employerId, runId, result.status, JSON.stringify({ visited: result.visited, boards: result.boards }), now()
@@ -488,5 +494,5 @@ export function openStore(file) {
     db.prepare('UPDATE sourcing_runs SET finished_at = ?, stats = ? WHERE run_id = ?').run(now(), JSON.stringify(stats), runId);
   }
 
-  return { db, schema, upsertEmployer, upsertBoard, boardsFor, markBoard, recordDiscovery, lastDiscoveryAt, syncBoardJobs, syncBoardRejections, postingHistory, postingHistoryMany, openJobs, jobsByDedupeKeys, saveMatchRun, latestRunDate, matchResults, recordAction, latestActions, actionHistory, applications, startRun, finishRun, close: () => db.close() };
+  return { db, schema, upsertEmployer, upsertBoard, boardsFor, markBoard, recordDiscovery, lastDiscoveryAt, lastDiscoveryPages, syncBoardJobs, syncBoardRejections, postingHistory, postingHistoryMany, openJobs, jobsByDedupeKeys, saveMatchRun, latestRunDate, matchResults, recordAction, latestActions, actionHistory, applications, startRun, finishRun, close: () => db.close() };
 }

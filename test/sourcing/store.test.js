@@ -281,7 +281,7 @@ test('coverage: each employer counted once; the unread ones get one plain reason
   emp('nothing', null);
   const c = coverage(store.db);
   assert.deepEqual([c.total, c.read], [6, 1], 'an employer with one working board is read, whatever its other boards say');
-  assert.deepEqual(Object.fromEntries(c.notRead.map((x) => [x.slug, x.reason])), { blocked: 'blocked', busy: 'refused', moved: 'address', nothing: 'none', sitemap: 'nolist' });
+  assert.deepEqual(Object.fromEntries(c.notRead.map((x) => [x.slug, x.reason])), { blocked: 'blocked', busy: 'refused', moved: 'address', nothing: 'none', sitemap: 'nocareers' });
   assert.equal(c.notRead.find((x) => x.slug === 'moved').url, 'https://moved.test');
   assert.equal(c.notRead.find((x) => x.slug === 'nothing').url, null);
 });
@@ -304,4 +304,27 @@ test('coverage: a known job system outranks the site-wide fallback, links prefer
   assert.deepEqual(c.notRead.map((x) => x.slug).sort(), ['brick', 'schwab'], 'Schwab once; Southwest is read through its other entry');
   assert.deepEqual([c.total, c.read], [3, 1]);
   assert.equal(c.notRead.find((x) => x.slug === 'schwab').careers, false, 'a bare website is not called a careers page');
+});
+
+test('coverage: a careers page with no readable job list is told apart from a site with no careers page', async () => {
+  const { coverage } = await import('../../server/sourcing/reads.js');
+  const store = openStore(':memory:');
+  const emp = (slug) => store.upsertEmployer({ slug, name: slug, domain: `${slug}.test`, provenance: { source: 'test' } });
+  const visited = (urls) => ({ status: 'sitemap_fallback', visited: urls.map((u) => ({ url: u, finalUrl: u, status: 200 })), boards: [] });
+  store.recordDiscovery(emp('own'), 'r1', visited(['https://own.test/', 'https://own.test/careers']));
+  store.recordDiscovery(emp('bare'), 'r1', visited(['https://bare.test/']));
+  emp('fresh');
+  const c = coverage(store.db);
+  assert.deepEqual(Object.fromEntries(c.notRead.map((x) => [x.slug, x.reason])), { bare: 'nocareers', fresh: 'none', own: 'ownsite' });
+});
+
+test('detection: careers-page links to Paylocity, Dayforce, Breezy, Rippling and Workstream are known systems', async () => {
+  const { detectFromUrl } = await import('../../server/sourcing/ats/detect.js');
+  const d = (u) => { const r = detectFromUrl(u); return r && [r.ats, r.boardKey, r.supported]; };
+  assert.deepEqual(d('https://recruiting.paylocity.com/Recruiting/Jobs/All/1a2b3c4d-0000-1111-2222-333344445555'), ['paylocity', '1a2b3c4d-0000-1111-2222-333344445555', false]);
+  assert.deepEqual(d('https://jobs.dayforcehcm.com/en-US/moneygram/CANDIDATEPORTAL'), ['dayforce', 'en-US/moneygram', false]);
+  assert.deepEqual(d('https://compass-datacenters.breezy.hr/'), ['breezy', 'compass-datacenters', false]);
+  assert.deepEqual(d('https://ats.rippling.com/netwrix/jobs'), ['rippling', 'netwrix', false]);
+  assert.deepEqual(d('https://www.workstream.us/j/abc/blh'), ['workstream', 'j', false]);
+  assert.equal(d('https://www.dayforcehcm.com/'), null, 'the vendor homepage is not a board');
 });

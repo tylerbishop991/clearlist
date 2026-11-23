@@ -84,3 +84,35 @@ test('a posting still on the board but now set aside by the title rules is filte
   assert.deepEqual(ev, ['filtered']);
   assert.equal(store.db.prepare("SELECT good_total FROM employer_boards").get().good_total, 3);
 });
+
+test('an employer that has since been given a website is rediscovered at once, not after the cooldown', async () => {
+  const store = openStore(':memory:');
+  let discoveries = 0;
+  const discover = async (e) => { discoveries++; return e.domain ? { status: 'found', visited: [{ url: `https://${e.domain}/careers`, status: 200 }], boards: [{ ats: 'greenhouse', boardKey: 'acme', supported: true }] } : { status: 'not_found', visited: [], boards: [] }; };
+  const http = fakeHttp({ [greenhouse.feedUrl('acme')]: jsonFixture('ats/greenhouse.json') });
+  await runPipeline({ employers: [seed('acme', { domain: null })], store, http, discover, runId: 'r1' });
+  assert.equal(store.lastDiscoveryPages(store.db.prepare('SELECT id FROM employers').get().id), 0);
+  const s = await runPipeline({ employers: [seed('acme')], store, http, discover, runId: 'r2' });
+  assert.equal(discoveries, 2, 'no 7-day wait');
+  assert.equal(s.totals.boards.ok, 1);
+  await runPipeline({ employers: [seed('acme')], store, http, discover, runId: 'r3' });
+  assert.equal(discoveries, 2, 'once it has a working board, no more discovery');
+});
+
+test('a failing seed hint that was dropped retires its board (never fetched, never reported); a working one stays; bringing it back revives it', async () => {
+  const store = openStore(':memory:');
+  const discover = async () => ({ status: 'not_found', visited: [], boards: [] });
+  const http = fakeHttp({ [greenhouse.feedUrl('acme')]: jsonFixture('ats/greenhouse.json') });
+  const hinted = seed('acme', { boardHints: [{ ats: 'greenhouse', boardKey: 'acme' }] });
+  await runPipeline({ employers: [hinted], store, http, discover, runId: 'r1' });
+  await runPipeline({ employers: [seed('acme', { boardHints: [] })], store, http, discover, runId: 'r1b' });
+  assert.equal(store.db.prepare('SELECT status FROM employer_boards').get().status, 'ok', 'a working board is kept');
+  store.db.exec("UPDATE employer_boards SET status = 'error', last_error = 'HTTP 404'");
+  await runPipeline({ employers: [seed('acme', { boardHints: [] })], store, http, discover, runId: 'r2' });
+  assert.equal(store.db.prepare('SELECT status FROM employer_boards').get().status, 'retired');
+  const before = http.calls.length;
+  await runPipeline({ employers: [seed('acme', { boardHints: [] })], store, http, discover, runId: 'r3' });
+  assert.equal(http.calls.filter((c, i) => i >= before && c.url === greenhouse.feedUrl('acme')).length, 0, 'not fetched');
+  await runPipeline({ employers: [hinted], store, http, discover, runId: 'r4' });
+  assert.equal(store.db.prepare('SELECT status FROM employer_boards').get().status, 'ok');
+});

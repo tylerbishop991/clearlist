@@ -83,8 +83,15 @@ export async function runPipeline({ employers, store, http, logger = silentLogge
       for (const h of seed.boardHints || []) {
         store.upsertBoard(employerId, { ats: h.ats, boardKey: h.boardKey, url: h.url, supported: Boolean(getAdapter(h.ats)), discoveredVia: 'seed-hint' });
       }
+      // A board that came from a seed hint the seed list no longer has (its address was wrong or it
+      // moved) is retired: never fetched again, and never reported as this employer's board.
+      const hinted = new Set((seed.boardHints || []).map((h) => `${h.ats}|${h.boardKey}`));
+      for (const b of store.boardsFor(employerId)) {
+        if (b.discovered_via === 'seed-hint' && b.status === 'error' && !hinted.has(`${b.ats}|${b.board_key}`)) store.markBoard(b.id, { status: 'retired', error: 'no longer in the seed list' });
+        else if (b.status === 'retired' && hinted.has(`${b.ats}|${b.board_key}`)) store.markBoard(b.id, { status: 'new' });
+      }
 
-      const hasWorking = () => store.boardsFor(employerId).some((b) => b.supported && b.board_key && b.status !== 'error');
+      const hasWorking = () => store.boardsFor(employerId).some((b) => b.supported && b.board_key && b.status !== 'error' && b.status !== 'retired');
       let discovered = false;
       const runDiscovery = async () => {
         discovered = true;
@@ -100,7 +107,9 @@ export async function runPipeline({ employers, store, http, logger = silentLogge
       // Discovery costs several page loads, so an employer with no readable board is re-checked
       // only every rediscoverAfterDays (careers sites rarely change ATS).
       const last = store.lastDiscoveryAt(employerId);
-      const discoveryDue = !last || Date.parse(now()) - Date.parse(last) > rediscoverAfterDays * 86400000;
+      // An employer that has since been given a website is due at once: its last try had nowhere to start.
+      const startedBlind = Boolean(seed.domain) && store.lastDiscoveryPages?.(employerId) === 0;
+      const discoveryDue = !last || startedBlind || Date.parse(now()) - Date.parse(last) > rediscoverAfterDays * 86400000;
       if (rediscover || (!hasWorking() && discoveryDue)) await runDiscovery();
       else if (!hasWorking()) row.discovery = 'cooldown';
 
@@ -108,7 +117,7 @@ export async function runPipeline({ employers, store, http, logger = silentLogge
       const fetchPending = async () => {
         let ok = 0;
         for (const board of store.boardsFor(employerId)) {
-          if (attempted.has(board.id)) continue;
+          if (attempted.has(board.id) || board.status === 'retired') continue;
           attempted.add(board.id);
           if (LANE_ATS.has(board.ats) && board.supported && board.board_key) {
             // Rate-limited ATSs run in their own single lane so they never hold the shared workers.
