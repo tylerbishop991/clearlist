@@ -442,3 +442,52 @@ test('review: application changes refuse NUL-only text, missing fields and odd o
   assert.equal((await send({ op: 'people', recruiter: '\u0000' })).status, 200);
   assert.equal(store.applications.get(id).recruiter, null);
 });
+
+test('applications by hand and from Resume Copilot: validated, idempotent, and Copilot is only read', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const file = path.join(dir, 'copilot.db');
+  const c = new DatabaseSync(file);
+  c.exec("CREATE TABLE jobs (id INTEGER PRIMARY KEY, created_at TEXT, company TEXT, title TEXT, url TEXT, ats_score INTEGER, status TEXT)");
+  // One Copilot job is a posting Clearlist sourced too: it joins that job instead of standing alone.
+  c.prepare('INSERT INTO jobs VALUES (?, ?, ?, ?, ?, ?, ?)').run(7, '2026-10-01T15:00:00.000Z', 'Acme', 'Application Support Analyst', 'https://jobs.example/1', 80, 'applied');
+  c.prepare('INSERT INTO jobs VALUES (?, ?, ?, ?, ?, ?, ?)').run(8, '2026-10-02T15:00:00.000Z', 'Initrode', 'Support Analyst', 'https://initrode.example/8', 70, 'applied');
+  c.prepare('INSERT INTO jobs VALUES (?, ?, ?, ?, ?, ?, ?)').run(9, '2026-10-03T15:00:00.000Z', 'Initrode', 'QA Analyst', null, 60, 'tailored');
+  c.close();
+  const before = fs.statSync(file).mtimeMs;
+  let page = await call('GET', '/applications');
+  assert.match(page.text, /<b>2 applications<\/b> you marked Applied in Resume Copilot are not here yet/);
+  const r = await post('/api/applications/import', {});
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.json().added + r.json().joined, 2);
+  assert.deepEqual((await post('/api/applications/import', {})).json(), { ok: true, added: 0, joined: 0 }, 'a second run adds nothing');
+  const list = store.applications.list();
+  const acme = list.find((a) => a.source === 'resume_copilot' && a.company === 'Acme');
+  const sourced = store.db.prepare("SELECT dedupe_key FROM sourced_jobs WHERE url = 'https://jobs.example/1'").get();
+  assert.equal(acme.dedupe_key, sourced.dedupe_key);
+  assert.ok(list.some((a) => a.dedupe_key === 'resume_copilot:8' && a.applied_at === '2026-10-02T15:00:00.000Z'));
+  assert.ok(!list.some((a) => a.title === 'QA Analyst' && a.company === 'Initrode'), 'tailored only is not an application');
+  assert.equal(fs.statSync(file).mtimeMs, before, 'Copilot is opened read-only');
+  page = await call('GET', '/applications');
+  assert.doesNotMatch(page.text, /not here yet/);
+
+  const ok = await post('/api/applications/new', { company: ' Globex ', title: 'IT Analyst', url: 'https://globex.example/jobs/1', appliedOn: '2026-11-01' });
+  assert.equal(ok.status, 200, ok.text);
+  assert.equal(ok.json().created, true);
+  assert.equal((await post('/api/applications/new', { company: 'globex', title: 'it analyst', appliedOn: '2026-11-01' })).json().id, ok.json().id, 'the same company and role again is the same application');
+  const g = store.applications.get(ok.json().id);
+  assert.deepEqual([g.company, g.title, g.source, g.url], ['Globex', 'IT Analyst', 'manual', 'https://globex.example/jobs/1']);
+  for (const [body, msg] of [
+    [{ title: 'x' }, /company/], [{ company: 'x' }, /role/], [{ company: '\u0000', title: 'x' }, /company/], [{ company: ['x'], title: 'x' }, /must be text/],
+    [{ company: 'x', title: 'y', url: 'javascript:alert(1)' }, /http/], [{ company: 'x', title: 'y', appliedOn: '2026-02-30' }, /YYYY-MM-DD/],
+    [{ company: 'x', title: 'y', appliedOn: '2999-01-01' }, /future/],
+  ]) {
+    const bad = await post('/api/applications/new', body);
+    assert.equal(bad.status, 400, `${JSON.stringify(body)} -> ${bad.text}`);
+    assert.match(bad.json().error, msg);
+  }
+  assert.equal((await post('/api/applications/new', { company: 'x', title: 'y' }, { origin: 'http://evil.example' })).status, 403);
+  fs.rmSync(file);
+  const gone = await post('/api/applications/import', {});
+  assert.equal(gone.status, 400);
+  assert.match(gone.json().error, /not found/);
+});

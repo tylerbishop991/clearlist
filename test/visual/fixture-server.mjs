@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
+import { DatabaseSync } from 'node:sqlite';
 
 // Freeze time before the app loads: every "now", age and date on the page is the same on every run.
 export const FIXED = Date.parse('2026-11-21T14:00:00Z');
@@ -122,6 +123,10 @@ function makeDir(withLogs) {
   // withLogs false: the status banner says no run has finished.
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clearlist-visual-'));
   fs.writeFileSync(path.join(dir, 'profile.json'), JSON.stringify(PROFILE));
+  // SAMPLE Resume Copilot database next to the profile: two applied jobs not yet brought in, one tailored.
+  const copilot = new DatabaseSync(path.join(dir, 'copilot.db'));
+  copilot.exec("CREATE TABLE jobs (id INTEGER PRIMARY KEY, created_at TEXT, company TEXT, title TEXT, url TEXT, ats_score INTEGER, status TEXT); INSERT INTO jobs VALUES (11, '2026-11-08T16:00:00.000Z', 'Bluebonnet Energy', 'IT Support Specialist', 'https://jobs.example/bluebonnet-energy/12', 70, 'applied'), (12, '2026-11-09T16:00:00.000Z', 'Sample Freight Co', 'Support Analyst', 'https://jobs.example/sample-freight/1', 66, 'applied'), (13, '2026-11-10T16:00:00.000Z', 'Sample Freight Co', 'QA Analyst', null, 61, 'tailored');");
+  copilot.close();
   fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ profilePath: path.join(dir, 'profile.json'), matching: { showAt: 55 } }));
   if (withLogs) {
     fs.mkdirSync(path.join(dir, 'logs'));

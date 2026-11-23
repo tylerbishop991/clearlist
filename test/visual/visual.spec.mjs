@@ -39,6 +39,8 @@ const SCENES = [
   // The first role's Update panel open: add a step (with Branches from), follow-up, outcome, people, note.
   { name: 'applications-update', path: '/applications', act: async (page) => { await page.locator('details.upd > summary').first().click(); await expect(page.locator('details.upd[open] form[data-op="step"]')).toBeVisible(); } },
   { name: 'applications-empty', url: `${EMPTY}/applications` },
+  // Add an application by hand, open over the page.
+  { name: 'applications-add', path: '/applications', act: async (page) => { await page.locator('details.addapp > summary').click(); await expect(page.locator('#new-co')).toBeVisible(); } },
   { name: 'resumes', path: '/resumes' },
   { name: 'welcome', path: '/welcome' },
 ];
@@ -259,6 +261,14 @@ test('Applications: a refused change is reported and kept; an accepted one reloa
   const problems = [];
   page.on('pageerror', (e) => problems.push(`script error: ${e.message}`));
   await page.goto('/applications');
+  // Adding by hand, refused by the fixture: the reason shows and the form keeps what you typed.
+  await page.locator('details.addapp > summary').click();
+  await page.locator('#new-co').fill('Sample Co'); await page.locator('#new-role').fill('Support Analyst');
+  await page.locator('form[data-new] button[type="submit"]').click();
+  await expect(page.locator('#toast-msg')).toContainText('Not saved');
+  if ((await page.locator('#new-co').inputValue()) !== 'Sample Co') problems.push('a refused add lost what was typed');
+  await page.locator('details.addapp > summary').click();
+  await page.evaluate(() => { document.getElementById('toast-msg').textContent = ''; document.getElementById('toast').hidden = true; });
   const panel = page.locator('details.upd').first();
   await panel.locator('summary').click();
   const form = panel.locator('form[data-op="step"]');

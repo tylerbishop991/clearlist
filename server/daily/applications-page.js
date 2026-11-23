@@ -157,12 +157,23 @@ ${who ? `<p class="rn">${who}</p>` : ''}${a.notes[0] ? `<p class="rn note">${esc
 <ol class="path" aria-label="Steps for ${esc(a.title || 'this role')}">${pathOf(a, today, now).map(nodeHtml).join('')}</ol>${updatePanel(a)}</li>`;
 }
 
+// Add one Clearlist never saw: company, role, an optional link and the day you applied (today by default).
+function addForm(today) {
+  return `<details class="addapp"><summary class="cb">Add an application</summary><form class="af" data-new data-done="Application added">
+<label class="fld" for="new-co"><span>Company</span><input id="new-co" name="company" required maxlength="200" autocomplete="organization"></label>
+<label class="fld" for="new-role"><span>Role</span><input id="new-role" name="title" required maxlength="300" autocomplete="off"></label>
+<label class="fld" for="new-url"><span>Link to the posting (optional)</span><input id="new-url" name="url" type="url" maxlength="2000" placeholder="https://" autocomplete="off"></label>
+<label class="fld" for="new-on"><span>Applied on</span><input id="new-on" name="appliedOn" type="date" max="${today}" value="${today}" required></label>
+<button class="cb" type="submit">Add application</button></form></details>`;
+}
+
 // Sort: what needs you soonest first (an overdue follow-up, then the nearest), then the newest.
 const urgency = (a, today) => { const f = followUp(a, today); const open = !ENDINGS[a.outcome] || a.outcome === 'offer'; return [open ? 0 : 1, f ? f.days : 9999, -Date.parse(a.applied_at)]; };
 const cmp = (x, y) => { for (let i = 0; i < x.length; i += 1) if (x[i] !== y[i]) return x[i] - y[i]; return 0; };
 
 export function renderApplications({ status, nav, now, nonce, model }) {
   const apps = model.apps || [];
+  const pending = model.copilot?.pending || 0;
   const today = localDate(now);
   const groups = new Map();
   for (const a of apps) { const k = coKey(a); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(a); }
@@ -182,18 +193,38 @@ export function renderApplications({ status, nav, now, nonce, model }) {
 <ul class="roles">${roles.map((a) => roleHtml(a, roles, today, now)).join('')}</ul></section>`;
   }).join('');
   const body = `<style nonce="${nonce}">${CSS}</style><div class="board apps">
-<div class="bh1"><div><h1>Applications</h1><p class="sub">${apps.length ? esc(lede) : 'What happened after you applied: replies, rounds, follow-ups and outcomes.'}</p></div></div>
+<div class="bh1"><div><h1>Applications</h1><p class="sub">${apps.length ? esc(lede) : 'What happened after you applied: replies, rounds, follow-ups and outcomes.'}</p></div>${addForm(today)}</div>
+${pending ? `<form class="importc" data-import><p><b>${plural(pending, 'application')}</b> you marked Applied in Resume Copilot ${pending === 1 ? 'is' : 'are'} not here yet. Bringing ${pending === 1 ? 'it' : 'them'} in reads Resume Copilot and changes nothing there.</p><button class="cb" type="submit">Bring ${pending === 1 ? 'it' : 'them'} in</button></form>` : ''}
 ${apps.length ? `<section class="card flowcard" aria-labelledby="flow-h"><h2 id="flow-h" class="cardh">How your applications have gone</h2>${flowSvg(flow, apps.length)}${flowList(flow)}
 <div class="legend" aria-hidden="true"><span class="lgd l-rep">First reply</span><span class="lgd l-rnd">Later steps</span><span class="lgd l-win">Offer</span><span class="lgd l-no">Rejected</span><span class="lgd l-wait">Waiting or no reply</span></div></section>
 <datalist id="stepnames">${STEP_NAMES.map((s) => `<option value="${esc(s)}"></option>`).join('')}</datalist>${tree}`
-    : '<div class="tdempty"><h2>No applications yet.</h2><p>Stamp a job Applied on Today or Jobs and it lands here, ready for its first reply, rounds and follow-ups.</p><a href="/">Go to Today</a></div>'}
+    : '<div class="tdempty"><h2>No applications yet.</h2><p>Stamp a job Applied on Today or Jobs and it lands here. For one you applied to elsewhere, use Add an application.</p><a href="/">Go to Today</a></div>'}
 </div>`;
-  return layout({ title: 'Applications', active: '/applications', status, nav, now, body, nonce, theme: 'clean', script: apps.length ? APPS_JS : '' });
+  return layout({ title: 'Applications', active: '/applications', status, nav, now, body, nonce, theme: 'clean', script: APPS_JS });
 }
 
 const APPS_JS = `const OPEN_KEY = 'clearlist.apps.open';
 const again = store.get(OPEN_KEY);
 if (again) { const d = document.getElementById('upd-' + again); if (d) { d.open = true; d.scrollIntoView({ block: 'center' }); } }
+async function sendNew(e, f, url, body, done) {
+  e.preventDefault();
+  const buttons = [...f.querySelectorAll('button')];
+  buttons.forEach((b) => { b.disabled = true; });
+  let out;
+  try { out = await post(url, body); }
+  catch (err) { toast('Not saved: ' + err.message); buttons.forEach((b) => { b.disabled = false; }); return; }
+  if (out && out.id) store.set(OPEN_KEY, String(out.id));
+  store.set('clearlist.toast', { msg: done(out) });
+  location.reload();
+}
+document.addEventListener('submit', (e) => {
+  const f = e.target.closest('form[data-new]'); if (!f) return;
+  sendNew(e, f, '/api/applications/new', Object.fromEntries(new FormData(f)), (o) => (o.created ? 'Application added' : 'That one was already here'));
+});
+document.addEventListener('submit', (e) => {
+  const f = e.target.closest('form[data-import]'); if (!f) return;
+  sendNew(e, f, '/api/applications/import', {}, (o) => (o.added + o.joined) + ' brought in from Resume Copilot');
+});
 document.addEventListener('submit', async (e) => {
   const f = e.target.closest('form[data-op]'); if (!f) return;
   e.preventDefault();
@@ -210,6 +241,14 @@ document.addEventListener('submit', async (e) => {
 });`;
 
 const CSS = `
+.apps .bh1 { align-items:flex-start; }
+.addapp { position:relative; }
+.addapp > summary { list-style:none; } .addapp > summary::-webkit-details-marker { display:none; }
+.addapp > summary:focus-visible, .importc .cb:focus-visible { outline:2px solid #101114; outline-offset:2px; }
+.addapp:not([open]) > form { display:none; }
+.addapp > form { width:min(380px, calc(100vw - 32px)); box-sizing:border-box; margin-top:10px; background:#FFFFFF; }
+.importc { display:flex; align-items:center; justify-content:space-between; gap:12px 20px; flex-wrap:wrap; background:#FFFFFF; border:1px solid #C7DAFB; border-radius:16px; padding:14px 18px; margin:0 0 14px; }
+.importc p { margin:0; color:#393D47; font-size:14px; flex:1 1 320px; } .importc b { color:#101114; }
 .apps .card { background:#FFFFFF; border:1px solid #E6E8ED; border-radius:20px; padding:18px 20px; margin-top:4px; }
 .apps .cardh { font:500 11px var(--mono); letter-spacing:.08em; text-transform:uppercase; color:#5A5F6B; margin:0 0 10px; }
 .flowsvg { display:block; }
@@ -283,6 +322,8 @@ const CSS = `
   .upd > summary, .af input, .af select, .af textarea { min-height:44px; }
   .af .two { grid-template-columns:1fr; }
   .updin { grid-template-columns:minmax(0,1fr); }
+  .addapp > form { position:static; width:auto; margin-top:10px; }
+  .addapp > summary { width:100%; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .apps .co, .apps .card { animation:appin .32s var(--ease-out) both; }

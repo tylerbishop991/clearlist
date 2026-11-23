@@ -18,6 +18,8 @@ import { SKILL_NAMES } from '../matching/summary.js';
 import { DatabaseSync } from 'node:sqlite';
 import { annualPay } from './pay.js';
 import { renderApplications } from './applications-page.js';
+import { copilotApplied, copilotPending, importCopilot } from '../sourcing/copilot-import.js';
+import { isDate } from '../sourcing/applications.js';
 import { boardQuery, boardModel, renderJobsBoard, renderTodayFocus, ghostSigns } from './board.js';
 
 const ALL_LOCATIONS = ['dfw', 'remote_us', 'texas', 'us_other', 'remote_other', 'non_us', 'unknown'];
@@ -162,10 +164,13 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     return { pay: m.pay, skills, gaps: m.demand.filter((d) => !have.has(d.name.toLowerCase())).slice(0, 8), funnel, boards: m.raw.boards, runs: m.raw.runs, jobs: m.raw.jobs.length, target: Number(profile?.payTarget) || null };
   }
   // Résumés: Resume Copilot's database next to the profile file, opened read-only.
+  // Resume Copilot's database: settings.copilotDb, or copilot.db next to the profile.
+  function copilotFile() {
+    try { const settings = loadSettings({ dir }); return settings.copilotDb || (settings.profilePath ? path.join(path.dirname(settings.profilePath), 'copilot.db') : null); } catch { return null; }
+  }
   function resumesModel() {
     const { profile, problem } = currentProfile();
-    let file = null;
-    try { const settings = loadSettings({ dir }); file = settings.copilotDb || (settings.profilePath ? path.join(path.dirname(settings.profilePath), 'copilot.db') : null); } catch { /* settings problem shown on Settings */ }
+    const file = copilotFile();
     if (!file || !fs.existsSync(file)) return { rows: [], counts: null, problem: profile ? 'Resume Copilot\'s database was not found next to your profile.' : problem };
     let db = null;
     try {
@@ -264,6 +269,38 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     return json(res, 200, { ok: true });
   }
 
+  // Bring in what you marked Applied in Resume Copilot (read-only there; idempotent here).
+  async function postImport(req, res) {
+    await readBody(req);
+    const { rows, problem } = copilotApplied(copilotFile());
+    if (problem) return json(res, 400, { error: problem });
+    return json(res, 200, { ok: true, ...importCopilot(store, rows, { at: now() }) });
+  }
+
+  // An application you made somewhere Clearlist never saw: company, role, an optional link and the day.
+  async function postNewApplication(req, res) {
+    const body = await readBody(req);
+    const text = (v, max, what, required) => {
+      if (v == null || v === '') { if (required) throw Object.assign(new Error(`say the ${what}`), { status: 400 }); return null; }
+      if (typeof v !== 'string') throw Object.assign(new Error(`the ${what} must be text`), { status: 400 });
+      const t = v.replace(/\0/g, '').trim();
+      if (!t && required) throw Object.assign(new Error(`say the ${what}`), { status: 400 });
+      return t ? Array.from(t).slice(0, max).join('') : null;
+    };
+    const company = text(body.company, 200, 'company', true);
+    const title = text(body.title, 300, 'role', true);
+    const link = text(body.url, 2000, 'link', false);
+    if (link && !/^https?:\/\/[^\s]+$/i.test(link)) return json(res, 400, { error: 'a link starts with http:// or https://' });
+    const day = body.appliedOn == null || body.appliedOn === '' ? localDate(now()) : body.appliedOn;
+    if (!isDate(day)) return json(res, 400, { error: 'the day you applied is YYYY-MM-DD' });
+    if (day > localDate(now())) return json(res, 400, { error: 'the day you applied cannot be in the future' });
+    // Noon local on that day, so the date reads the same in every view.
+    const appliedAt = new Date(`${day}T12:00:00`).toISOString();
+    const key = `manual:${company.toLowerCase()}|${title.toLowerCase()}`;
+    const out = store.applications.start({ dedupeKey: key, source: 'manual', title, company, url: link, appliedAt, at: now() });
+    return json(res, 200, { ok: true, id: out.id, created: out.created });
+  }
+
   async function postSettings(req, res) {
     const body = await readBody(req);
     const patch = {};
@@ -301,6 +338,8 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         if (url.pathname === '/api/action') return await postAction(req, res);
         if (url.pathname === '/api/settings') return await postSettings(req, res);
         if (url.pathname === '/api/application') return await postApplication(req, res);
+        if (url.pathname === '/api/applications/import') return await postImport(req, res);
+        if (url.pathname === '/api/applications/new') return await postNewApplication(req, res);
         return send(res, 404, 'text/plain', 'not found');
       }
       if (req.method !== 'GET') return send(res, 405, 'text/plain', 'method not allowed');
@@ -376,7 +415,8 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
       if (url.pathname === '/insights') return html(renderInsights({ ...page, model: insightsModel() }));
       if (url.pathname === '/applications') {
         if (!apps) apps = store.applications.list(); // a store problem shows as an error here, not as "no applications"
-        return html(renderApplications({ ...page, model: { apps } }));
+        const copilot = copilotApplied(copilotFile());
+        return html(renderApplications({ ...page, model: { apps, copilot: { pending: copilot.problem ? 0 : copilotPending(store, copilot.rows).length } } }));
       }
       if (url.pathname === '/resumes') return html(renderResumes({ ...page, model: resumesModel() }));
       if (url.pathname === '/welcome') return html(renderWelcome({ ...page, model: welcomeModel() }));

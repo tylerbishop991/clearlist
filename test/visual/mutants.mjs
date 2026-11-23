@@ -24,7 +24,7 @@ const MUTANTS = [
   // Applications: faint step dates, date fields that push past their card, a refused change that reloads anyway.
   ['faint step dates', APPS, (s) => s.replace('.lab small { font:500 11px var(--mono); color:#5A5F6B; }', '.lab small { font:500 11px var(--mono); color:#B4BAC5; }'), /contrast/],
   ['update fields overflow', APPS, (s) => s.replace('width:100%; min-width:0; box-sizing:border-box;', 'width:100%; min-width:240px; box-sizing:border-box;'), /overlap|horizontal scroll|clipped/],
-  ['refused change reloads anyway', APPS, (s) => s.replace("catch (err) { toast('Not saved: ' + err.message);", "catch (err) { location.reload(); toast('Not saved: ' + err.message);"), /refused change is reported/],
+  ['refused change reloads anyway', APPS, (s) => s.replaceAll("catch (err) { toast('Not saved: ' + err.message);", "catch (err) { location.reload(); toast('Not saved: ' + err.message);"), /refused change is reported/],
   // Pixel-only: passes every strict check, so only the screenshot comparison can catch it (Linux).
   ['subtle colour shift', RENDER, (s) => s.replace('body.clean { --paper:#FFFFFF;', 'body.clean { --paper:#F3F4F6;'), /pixels \(ratio/, 'desktop-light', true],
   ['rounder corners', RENDER, (s) => s.replace('.tdcard { background:#FFFFFF; border:1px solid #E6E8ED; border-radius:22px;', '.tdcard { background:#FFFFFF; border:1px solid #E6E8ED; border-radius:6px;'), /pixels \(ratio/, 'desktop-light', true],
