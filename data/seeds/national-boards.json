@@ -2,10 +2,6 @@
   "_comment": "National employers whose public ATS boards the earlier harvester (server/directFeed.js DEFAULT_BOARDS and data/targets.json) already read. They are not DFW-headquartered; they are kept for US-remote and DFW-office roles. Board keys are verified by fetching on every run.",
   "boards": [
     {
-      "name": "match",
-      "domain": "mtch.com"
-    },
-    {
       "ats": "greenhouse",
       "boardKey": "island",
       "name": "island"
@@ -167,9 +163,8 @@
       "name": "plaid"
     },
     {
-      "ats": "ashby",
-      "boardKey": "confluent",
-      "name": "confluent"
+      "name": "confluent",
+      "domain": "confluent.io"
     },
     {
       "ats": "greenhouse",
@@ -197,7 +192,7 @@
       "name": "flexport"
     },
     {
-      "ats": "greenhouse",
+      "ats": "ashby",
       "boardKey": "webflow",
       "name": "webflow"
     },
@@ -223,10 +218,6 @@
       "ats": "greenhouse",
       "boardKey": "saucelabs",
       "name": "saucelabs"
-    },
-    {
-      "name": "alkami",
-      "domain": "alkami.com"
     },
     {
       "ats": "lever",
@@ -343,10 +334,6 @@
       "name": "miro"
     },
     {
-      "name": "square",
-      "domain": "block.xyz"
-    },
-    {
       "ats": "greenhouse",
       "boardKey": "block",
       "name": "block"
@@ -381,22 +368,13 @@
       "name": "amplitude"
     },
     {
-      "name": "tylertechnologies",
-      "domain": "tylertech.com"
-    },
-    {
-      "name": "realpage",
-      "domain": "realpage.com"
-    },
-    {
       "ats": "lever",
       "boardKey": "matchgroup",
       "name": "matchgroup"
     },
     {
-      "ats": "lever",
-      "boardKey": "shieldai",
-      "name": "shieldai"
+      "name": "shieldai",
+      "domain": "shield.ai"
     },
     {
       "ats": "lever",
@@ -404,9 +382,10 @@
       "name": "spotify"
     },
     {
-      "ats": "greenhouse",
+      "ats": "ashby",
       "boardKey": "ramp",
-      "name": "ramp"
+      "name": "ramp",
+      "domain": "ramp.com"
     },
     {
       "ats": "ashby",
@@ -424,9 +403,8 @@
       "name": "docker"
     },
     {
-      "ats": "lever",
-      "boardKey": "kraken",
-      "name": "kraken"
+      "name": "kraken",
+      "domain": "kraken.com"
     },
     {
       "name": "atlassian",
@@ -450,9 +428,8 @@
       "name": "consensys"
     },
     {
-      "ats": "ashby",
-      "boardKey": "opensea",
-      "name": "opensea"
+      "name": "opensea",
+      "domain": "opensea.io"
     },
     {
       "name": "chainlink",
@@ -481,10 +458,6 @@
       "ats": "ashby",
       "boardKey": "benchling",
       "name": "benchling"
-    },
-    {
-      "name": "canva",
-      "domain": "canva.com"
     },
     {
       "ats": "ashby",
@@ -525,7 +498,7 @@
       "name": "supabase"
     },
     {
-      "ats": "ashby",
+      "ats": "greenhouse",
       "boardKey": "vercel",
       "name": "vercel"
     },
@@ -551,7 +524,8 @@
     {
       "ats": "lever",
       "boardKey": "fly",
-      "name": "fly"
+      "name": "fly",
+      "domain": "fly.io"
     },
     {
       "ats": "ashby",

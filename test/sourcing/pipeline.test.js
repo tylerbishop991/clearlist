@@ -116,3 +116,28 @@ test('a failing seed hint that was dropped retires its board (never fetched, nev
   await runPipeline({ employers: [hinted], store, http, discover, runId: 'r4' });
   assert.equal(store.db.prepare('SELECT status FROM employer_boards').get().status, 'ok');
 });
+
+test('retiring: only a 404 retires a dropped hint (a 503 is a hiccup); its open jobs close; discovery finding it again brings it back', async () => {
+  const store = openStore(':memory:');
+  let boards = [];
+  const discover = async () => ({ status: boards.length ? 'found' : 'not_found', visited: [], boards });
+  const http = fakeHttp({ [greenhouse.feedUrl('acme')]: jsonFixture('ats/greenhouse.json') });
+  const hinted = seed('acme', { boardHints: [{ ats: 'greenhouse', boardKey: 'acme' }] });
+  await runPipeline({ employers: [hinted], store, http, discover, runId: 'r1' });
+  const status = () => store.db.prepare('SELECT status, discovered_via FROM employer_boards').get();
+  store.db.exec("UPDATE employer_boards SET status = 'error', last_error = 'HttpError: HTTP 503 for x'");
+  const unhinted = seed('acme', { boardHints: [] });
+  // The fetch runs again and succeeds, so it is ok: a hiccup did not retire it.
+  await runPipeline({ employers: [unhinted], store, http, discover, runId: 'r2' });
+  assert.equal(status().status, 'ok');
+  store.db.exec("UPDATE employer_boards SET status = 'error', last_error = 'HttpError: HTTP 404 for x'");
+  await runPipeline({ employers: [unhinted], store, http, discover, runId: 'r3' });
+  assert.equal(status().status, 'retired');
+  assert.equal(store.db.prepare("SELECT COUNT(*) n FROM sourced_jobs WHERE closed_at IS NULL").get().n, 0, 'its jobs close');
+  assert.equal(store.db.prepare("SELECT COUNT(*) n FROM sourced_jobs WHERE closed_reason = 'retired'").get().n, 2);
+  assert.equal(store.db.prepare("SELECT COUNT(*) n FROM job_events WHERE event = 'closed'").get().n, 0, 'not counted as the employer closing them');
+  // Careers discovery finds the same board again: it is live, under its new origin.
+  boards = [{ ats: 'greenhouse', boardKey: 'acme', supported: true }];
+  await runPipeline({ employers: [unhinted], store, http, discover, runId: 'r4', rediscover: true });
+  assert.deepEqual({ ...status() }, { status: 'ok', discovered_via: 'discovery' });
+});

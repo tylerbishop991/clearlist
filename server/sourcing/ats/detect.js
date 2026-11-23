@@ -4,6 +4,9 @@
 // to address the board (a Greenhouse token, a Workday "tenant|wdN|site" triple, ...).
 // "supported" means we have an adapter that reads a public, robots-allowed feed.
 
+// Path segments without locale prefixes ("en-US", "en-GB", "en").
+const boardSegs = (u) => u.pathname.split('/').filter((s) => s && !/^[a-z]{2}([-_][a-z]{2})?$/i.test(s));
+
 const RULES = [
   {
     ats: 'greenhouse',
@@ -78,11 +81,11 @@ const RULES = [
   { ats: 'phenom', test: (u) => /(^|\.)phenompeople\.com$/.test(u.hostname), board: () => null },
   // Seen on DFW careers pages whose board was not recognised (Nov 2026): known systems, no adapter yet.
   { ats: 'paylocity', test: (u) => u.hostname === 'recruiting.paylocity.com', board: (u) => u.pathname.match(/\/Recruiting\/Jobs\/All\/([0-9a-f-]+)/i)?.[1] ?? null },
-  { ats: 'dayforce', test: (u) => /(^|\.)dayforcehcm\.com$/.test(u.hostname) && /jobs|candidateportal/i.test(u.href), board: (u) => u.pathname.split('/').filter(Boolean).slice(0, 2).join('/') || null },
-  { ats: 'breezy', test: (u) => /\.breezy\.hr$/.test(u.hostname), board: (u) => u.hostname.split('.')[0] },
-  { ats: 'rippling', test: (u) => u.hostname === 'ats.rippling.com', board: (u) => u.pathname.split('/').filter(Boolean)[0] ?? null },
-  { ats: 'workstream', test: (u) => /(^|\.)workstream\.(us|is)$/.test(u.hostname), board: (u) => u.pathname.split('/').filter(Boolean)[0] ?? null },
-  { ats: 'jobappnetwork', test: (u) => /(^|\.)jobappnetwork\.com$/.test(u.hostname), board: (u) => u.pathname.split('/').filter(Boolean)[0] ?? null },
+  { ats: 'dayforce', test: (u) => /(^|\.)dayforcehcm\.com$/.test(u.hostname) && /candidateportal/i.test(u.pathname), board: (u) => boardSegs(u).find((s) => !/^candidateportal$/i.test(s)) ?? null },
+  { ats: 'breezy', test: (u) => /\.breezy\.hr$/.test(u.hostname) && !/^(assets|cdn|static|app|www)/.test(u.hostname), board: (u) => u.hostname.split('.')[0] },
+  { ats: 'rippling', test: (u) => u.hostname === 'ats.rippling.com', board: (u) => boardSegs(u)[0] ?? null },
+  { ats: 'workstream', test: (u) => /(^|\.)workstream\.(us|is)$/.test(u.hostname) && /^\/j\//.test(u.pathname), board: () => null },
+  { ats: 'jobappnetwork', test: (u) => /(^|\.)jobappnetwork\.com$/.test(u.hostname) && /^\/apply\//.test(u.pathname), board: (u) => boardSegs(u)[1] ?? null },
 ];
 
 export const SUPPORTED_ATS = new Set(['greenhouse', 'lever', 'ashby', 'workday', 'oracle_hcm', 'eightfold', 'jobvite', 'sitemap', 'adp']);

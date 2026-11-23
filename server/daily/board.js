@@ -47,7 +47,7 @@ export function listingCheck(row, now) {
   if (reposts) (reposts >= 2 ? strong : weak).push(`reposted ${reposts === 1 ? 'once' : `${reposts} times`} in 90 days`);
   if (Number(row.long_reopens) > 0) strong.push('taken down for a week or more, then put back up');
   const unconfirmed = daysAgo(row.last_seen_at, now);
-  if (row.board_status === 'error' && unconfirmed != null && unconfirmed >= LISTING.unconfirmedDays) {
+  if ((row.board_status === 'error' || row.board_status === 'retired') && unconfirmed != null && unconfirmed >= LISTING.unconfirmedDays) {
     strong.push(`not confirmed since ${new Date(row.last_seen_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}: Clearlist could not read the employer's job board`);
   }
   const check = strong.length || weak.length >= 2 ? [...strong, ...weak] : [];

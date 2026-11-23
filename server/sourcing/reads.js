@@ -64,7 +64,7 @@ export function companies(db) {
 // Why Clearlist is not reading an employer, in plain words. The first that fits wins: a known job
 // system Clearlist cannot read outranks the site-wide fallback that found nothing, and so on.
 export const NOT_READ = [
-  ['blocked', 'Their job board blocks automated reading'],
+  ['blocked', 'Their site or job board blocks automated reading'],
   ['refused', 'Their job board refused or timed out'],
   ['address', 'Clearlist has the wrong job board address'],
   ['unsupported', 'Uses a job system Clearlist can\'t read yet'],
@@ -73,23 +73,37 @@ export const NOT_READ = [
   ['none', 'Not checked yet'],
 ];
 // Did careers discovery reach a careers or jobs page on the employer's site (its last attempt)?
-const reachedCareers = (detail) => {
-  try { return (JSON.parse(detail || '{}').visited || []).some((v) => v.status === 200 && /career|job|join|hiring|opportunit/i.test(v.finalUrl || v.url || '')); } catch { return false; }
-};
-function notReadReason(boards, detail) {
+// What the last careers discovery saw on the employer's own site: a careers page that loaded (its
+// URL), or one Clearlist was refused (403, robots), or neither. Only pages on the employer's domain
+// count, and only by their path or by the link that led there ("Careers"), never a word in a host.
+const CAREERS_PATH = /(^|\/)(careers?|jobs?|join-us|join-our-team|work-with-us|work-for-us|employment|opportunities)(\/|$|[-_.])/i;
+const CAREERS_LINK = /^link:.*\b(careers?|jobs?|join|work with us|work for us|employment|opportunities)\b/i;
+function careersSeen(detail, domain, status = null) {
+  let d;
+  try { d = JSON.parse(detail || '{}'); } catch { return { status: null }; }
+  const root = String(domain || '').replace(/^www\./, '').toLowerCase();
+  const own = (u) => { try { const h = new URL(u).hostname.toLowerCase(); return Boolean(root) && (h === root || h.endsWith(`.${root}`)); } catch { return false; } };
+  const careers = (d.visited || []).filter((v) => { const u = v.finalUrl || v.url || ''; return own(u) && (CAREERS_PATH.test(new URL(u).pathname) || CAREERS_LINK.test(v.via || '')); });
+  const ok = careers.find((v) => v.status >= 200 && v.status < 300);
+  const refused = careers.some((v) => v.status === 401 || v.status === 403 || /ROBOTS/.test(v.error || ''));
+  return { status: status || d.status || null, page: ok ? (ok.finalUrl || ok.url) : null, refused };
+}
+function notReadReason(boards, seen) {
   const errs = boards.filter((b) => b.status === 'error').map((b) => String(b.last_error || ''));
   if (errs.some((e) => /HTTP 40[13]\b/.test(e))) return 'blocked';
   if (errs.some((e) => /HTTP (408|429|5\d\d)\b|timeout|ETIMEDOUT|ECONNRESET/i.test(e))) return 'refused';
   if (errs.length) return 'address';
   if (boards.some((b) => b.status === 'unsupported')) return 'unsupported';
-  if (boards.some((b) => b.status === 'empty') || detail) return reachedCareers(detail) ? 'ownsite' : 'nocareers';
+  if (seen.page) return 'ownsite';
+  if (seen.refused || seen.status === 'blocked') return 'blocked';
+  if (seen.status || boards.some((b) => b.status === 'empty')) return 'nocareers';
   return 'none';
 }
 // Where to look yourself: the job system's own page Clearlist found, else the board address that
 // failed (its real careers page), else their website. `careers` says whether it is a jobs page.
-function lookAt(boards, domain) {
+function lookAt(boards, domain, careersPage = null) {
   const pick = (st) => boards.find((b) => b.board_url && b.status === st && b.ats !== 'sitemap')?.board_url;
-  const jobs = pick('unsupported') || pick('error');
+  const jobs = pick('unsupported') || pick('error') || careersPage;
   if (jobs) return { url: jobs, careers: true };
   return domain ? { url: `https://${domain}`, careers: false } : { url: null, careers: false };
 }
@@ -104,9 +118,13 @@ export function coverage(db) {
   const boards = db.prepare("SELECT employer_id, ats, board_key, status, last_error, board_url FROM employer_boards WHERE status <> 'retired'").all();
   const by = new Map();
   for (const b of boards) (by.get(b.employer_id) || by.set(b.employer_id, []).get(b.employer_id)).push(b);
+  // Only employers still in the seed list: every run refreshes updated_at, so one not refreshed for
+  // 3 days past the newest was dropped or merged into another entry.
   const employers = db.prepare(`SELECT id, slug, name, domain, city, state,
-      (SELECT detail FROM discovery_attempts a WHERE a.employer_id = employers.id ORDER BY created_at DESC LIMIT 1) AS detail
-    FROM employers ORDER BY name COLLATE NOCASE`).all();
+      (SELECT detail FROM discovery_attempts a WHERE a.employer_id = employers.id ORDER BY created_at DESC, id DESC LIMIT 1) AS detail,
+      (SELECT status FROM discovery_attempts a WHERE a.employer_id = employers.id ORDER BY created_at DESC, id DESC LIMIT 1) AS dstatus
+    FROM employers WHERE updated_at >= strftime('%Y-%m-%dT%H:%M:%fZ', (SELECT MAX(updated_at) FROM employers), '-3 days')
+    ORDER BY name COLLATE NOCASE`).all();
   // The seed list has some employers twice (a national and a local entry, or two spellings): an
   // employer whose board or name matches one that is read counts as read, and the rest once each.
   const okBoards = new Set(boards.filter((b) => b.status === 'ok').map((b) => `${b.ats}|${b.board_key}`));
@@ -122,7 +140,7 @@ export function coverage(db) {
     if (readNames.has(key) || bs.some((b) => okBoards.has(`${b.ats}|${b.board_key}`)) || seen.has(key)) continue;
     seen.add(key);
     total++;
-    notRead.push({ slug: e.slug, name: e.name, city: e.city, state: e.state, reason: notReadReason(bs, e.detail), ...lookAt(bs, e.domain) });
+    notRead.push({ slug: e.slug, name: e.name, city: e.city, state: e.state, ...((seen) => ({ reason: notReadReason(bs, seen), ...lookAt(bs, e.domain, seen.page) }))(careersSeen(e.detail, e.domain, e.dstatus)) });
   }
   return { total, read, notRead };
 }

@@ -318,13 +318,34 @@ test('coverage: a careers page with no readable job list is told apart from a si
   assert.deepEqual(Object.fromEntries(c.notRead.map((x) => [x.slug, x.reason])), { bare: 'nocareers', fresh: 'none', own: 'ownsite' });
 });
 
-test('detection: careers-page links to Paylocity, Dayforce, Breezy, Rippling and Workstream are known systems', async () => {
+test('detection: careers-page links to Paylocity, Dayforce, Breezy, Rippling, Workstream and JobAppNetwork are known systems', async () => {
   const { detectFromUrl } = await import('../../server/sourcing/ats/detect.js');
   const d = (u) => { const r = detectFromUrl(u); return r && [r.ats, r.boardKey, r.supported]; };
+  // Real link shapes from DFW careers pages (Nov 2026).
   assert.deepEqual(d('https://recruiting.paylocity.com/Recruiting/Jobs/All/1a2b3c4d-0000-1111-2222-333344445555'), ['paylocity', '1a2b3c4d-0000-1111-2222-333344445555', false]);
-  assert.deepEqual(d('https://jobs.dayforcehcm.com/en-US/moneygram/CANDIDATEPORTAL'), ['dayforce', 'en-US/moneygram', false]);
+  assert.deepEqual(d('https://jobs.dayforcehcm.com/en-US/moneygram/CANDIDATEPORTAL'), ['dayforce', 'moneygram', false]);
+  assert.deepEqual(d('https://jobs.dayforcehcm.com/moneygram/candidateportal'), ['dayforce', 'moneygram', false], 'one board, one key, with or without the locale');
+  assert.deepEqual(d('https://us58.dayforcehcm.com/CandidatePortal/en-US/acme'), ['dayforce', 'acme', false]);
   assert.deepEqual(d('https://compass-datacenters.breezy.hr/'), ['breezy', 'compass-datacenters', false]);
-  assert.deepEqual(d('https://ats.rippling.com/netwrix/jobs'), ['rippling', 'netwrix', false]);
-  assert.deepEqual(d('https://www.workstream.us/j/abc/blh'), ['workstream', 'j', false]);
-  assert.equal(d('https://www.dayforcehcm.com/'), null, 'the vendor homepage is not a board');
+  assert.deepEqual(d('https://ats.rippling.com/en-GB/netwrix-corporation/jobs'), ['rippling', 'netwrix-corporation', false]);
+  assert.deepEqual(d('https://www.workstream.us/j/abc/blh'), ['workstream', null, false]);
+  assert.deepEqual(d('https://secure.jobappnetwork.com/apply/c_x/abc'), ['jobappnetwork', 'c_x', false]);
+  // Vendor pages, assets and marketing are not boards.
+  for (const u of ['https://www.dayforcehcm.com/', 'https://assets-cdn.breezy.hr/x.png', 'https://www.workstream.us/', 'https://www.workstream.us/job-description', 'https://www.jobappnetwork.com/']) assert.equal(d(u), null, u);
+});
+
+test('coverage: sites that refuse Clearlist say so, and only careers pages on the employer\'s own site count', async () => {
+  const { coverage } = await import('../../server/sourcing/reads.js');
+  const store = openStore(':memory:');
+  const emp = (slug) => store.upsertEmployer({ slug, name: slug, domain: `${slug}.test`, provenance: { source: 'test' } });
+  const v = (url, status, extra = {}) => ({ url, finalUrl: url, status, ...extra });
+  store.recordDiscovery(emp('walled'), 'r', { status: 'blocked', visited: [v('https://walled.test/', 403)], boards: [] });
+  store.recordDiscovery(emp('refused'), 'r', { status: 'sitemap_fallback', visited: [v('https://refused.test/', 200), v('https://refused.test/careers', 403)], boards: [] });
+  store.recordDiscovery(emp('franchise'), 'r', { status: 'sitemap_fallback', visited: [v('https://franchise.test/', 200), v('https://franchise.test/franchise-opportunity/', 200)], boards: [] });
+  store.recordDiscovery(emp('offsite'), 'r', { status: 'sitemap_fallback', visited: [v('https://offsite.test/', 200), v('https://archive.org/about/jobs', 200)], boards: [] });
+  store.recordDiscovery(emp('linked'), 'r', { status: 'sitemap_fallback', visited: [v('https://linked.test/', 200), v('https://linked.test/work-with-us/', 200, { via: 'link:Careers' })], boards: [] });
+  const c = coverage(store.db);
+  const by = Object.fromEntries(c.notRead.map((x) => [x.slug, x.reason]));
+  assert.deepEqual(by, { franchise: 'nocareers', linked: 'ownsite', offsite: 'nocareers', refused: 'blocked', walled: 'blocked' });
+  assert.equal(c.notRead.find((x) => x.slug === 'linked').url, 'https://linked.test/work-with-us/', 'the careers page Clearlist found');
 });

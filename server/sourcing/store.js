@@ -28,7 +28,7 @@ const BASELINE = `
     board_url       TEXT,
     supported       INTEGER NOT NULL,
     discovered_via  TEXT NOT NULL,       -- seed-hint | discovery
-    status          TEXT NOT NULL DEFAULT 'new',  -- new | ok | error | unsupported
+    status          TEXT NOT NULL DEFAULT 'new',  -- new | ok | error | empty | unsupported | retired
     last_checked_at TEXT,
     last_error      TEXT,
     last_job_count  INTEGER,
@@ -213,10 +213,28 @@ export function openStore(file) {
       VALUES (?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(employer_id, ats, board_key) DO UPDATE SET board_url = COALESCE(excluded.board_url, board_url),
         supported = excluded.supported,
+        -- Found again (by discovery, or hinted again): a retired board is live again, under its new origin.
+        discovered_via = CASE WHEN status = 'retired' THEN excluded.discovered_via ELSE discovered_via END,
         -- An ATS that gained an adapter since the board was first seen becomes fetchable.
-        status = CASE WHEN excluded.supported = 1 AND status = 'unsupported' THEN 'new' ELSE status END
+        status = CASE WHEN status = 'retired' THEN excluded.status
+          WHEN excluded.supported = 1 AND status = 'unsupported' THEN 'new' ELSE status END
     `).run(employerId, b.ats, b.boardKey ?? '', b.url ?? null, b.supported ? 1 : 0, b.discoveredVia, b.supported ? 'new' : 'unsupported');
     return db.prepare('SELECT * FROM employer_boards WHERE employer_id = ? AND ats = ? AND board_key = ?').get(employerId, b.ats, b.boardKey ?? '');
+  }
+
+  /**
+   * Retire a board whose address is gone (a dropped seed hint that answers 404): it is not fetched
+   * again, and its open jobs close as 'retired' (no event: the employer did not close them, Clearlist
+   * just can no longer confirm them). Returns how many jobs closed.
+   */
+  function retireBoard(board, at = now()) {
+    db.exec('BEGIN');
+    try {
+      db.prepare("UPDATE employer_boards SET status = 'retired', last_error = ?, last_checked_at = ? WHERE id = ?").run(`retired: ${board.last_error || 'address gone'}`.slice(0, 500), at, board.id);
+      const r = db.prepare("UPDATE sourced_jobs SET closed_at = ?, closed_reason = 'retired' WHERE ats = ? AND board_key = ? AND employer_id = ? AND closed_at IS NULL").run(at, board.ats, board.board_key, board.employer_id);
+      db.exec('COMMIT');
+      return Number(r.changes);
+    } catch (err) { db.exec('ROLLBACK'); throw err; }
   }
 
   function boardsFor(employerId) {
@@ -494,5 +512,5 @@ export function openStore(file) {
     db.prepare('UPDATE sourcing_runs SET finished_at = ?, stats = ? WHERE run_id = ?').run(now(), JSON.stringify(stats), runId);
   }
 
-  return { db, schema, upsertEmployer, upsertBoard, boardsFor, markBoard, recordDiscovery, lastDiscoveryAt, lastDiscoveryPages, syncBoardJobs, syncBoardRejections, postingHistory, postingHistoryMany, openJobs, jobsByDedupeKeys, saveMatchRun, latestRunDate, matchResults, recordAction, latestActions, actionHistory, applications, startRun, finishRun, close: () => db.close() };
+  return { db, schema, upsertEmployer, upsertBoard, boardsFor, markBoard, recordDiscovery, lastDiscoveryAt, lastDiscoveryPages, retireBoard, syncBoardJobs, syncBoardRejections, postingHistory, postingHistoryMany, openJobs, jobsByDedupeKeys, saveMatchRun, latestRunDate, matchResults, recordAction, latestActions, actionHistory, applications, startRun, finishRun, close: () => db.close() };
 }

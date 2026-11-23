@@ -22,20 +22,27 @@ export function keyVariants(key) {
   return [...new Set([k, k.replace(/-/g, ''), k.replace(/(hq|inc|careers|jobs)$/, ''), `${k}hq`])].filter(Boolean);
 }
 
-/** Where a board lives now: { ats, boardKey, total } or null. Tries the listed ATS first. */
-export async function locate(board, http) {
-  const order = [board.ats, ...Object.keys(ADAPTERS).filter((a) => a !== board.ats)].filter((a) => ADAPTERS[a]);
-  for (const ats of order) {
+/**
+ * Where a board lives now: the candidate with the most postings across every full-feed ATS and
+ * spelling ({ ats, boardKey, total }), or null when none lists anything. An empty board is not
+ * proof of the right company (an abandoned or someone else's account often is), so it never wins.
+ * Only a 404 means "not here": any other failure (network, robots, 5xx) is { error } and the caller
+ * keeps the entry as it is.
+ */
+export async function locate(board, http, adapters = ADAPTERS) {
+  let best = null;
+  for (const ats of Object.keys(adapters)) {
     for (const key of keyVariants(board.boardKey)) {
       try {
-        const { total } = await ADAPTERS[ats].fetchJobs(key, { http, company: board.name });
-        return { ats, boardKey: key, total };
+        const { total } = await adapters[ats].fetchJobs(key, { http, company: board.name });
+        const listed = ats === board.ats && key === String(board.boardKey).toLowerCase();
+        if (total > 0 && (!best || total > best.total || (total === best.total && listed))) best = { ats, boardKey: key, total };
       } catch (err) {
-        if (err.status && err.status !== 404) return { error: `${ats}:${key} ${err.message}` };
+        if (err.status !== 404) return { error: `${ats}:${key} ${err.message}` };
       }
     }
   }
-  return null;
+  return best;
 }
 
 async function main() {
@@ -52,14 +59,14 @@ async function main() {
     if (found?.error) { report.errors.push(`${b.name}: ${found.error}`); keep.push(b); continue; }
     // Not on any full-feed ATS: keep the employer, drop the dead hint so discovery (from its domain) finds the board.
     if (!found) { report.missing.push(`${b.name} (${b.ats}:${b.boardKey})`); keep.push({ name: b.name, ...(b.domain ? { domain: b.domain } : {}) }); continue; }
-    if (found.ats === b.ats && found.boardKey === b.boardKey) { report.ok++; keep.push(b); continue; }
+    if (found.ats === b.ats && found.boardKey === String(b.boardKey).toLowerCase()) { report.ok++; keep.push(b); continue; }
     report.moved.push(`${b.name}: ${b.ats}:${b.boardKey} -> ${found.ats}:${found.boardKey} (${found.total} postings)`);
     keep.push({ ...b, ats: found.ats, boardKey: found.boardKey });
   }
   console.log(JSON.stringify(report, null, 2));
   if (values.write) {
     fs.writeFileSync(file, JSON.stringify({ ...data, boards: keep }, null, 2) + '\n');
-    console.log(`wrote ${keep.length} boards (${data.boards.length - keep.length} dropped)`);
+    console.log(`wrote ${keep.length} entries: ${report.moved.length} moved, ${report.missing.length} without a board (kept with their website)`);
   }
 }
 

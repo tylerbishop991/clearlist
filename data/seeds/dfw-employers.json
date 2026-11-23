@@ -7,7 +7,7 @@
     "National boards: kept for US-remote and DFW-office roles; boards verified by fetching on every run"
   ],
   "counts": {
-    "employers": 510,
+    "employers": 505,
     "wikipedia": 397,
     "edgar": 29,
     "national": 137,
@@ -6054,20 +6054,6 @@
       ]
     },
     {
-      "slug": "natl-alkami",
-      "name": "Alkami",
-      "domain": "alkami.com",
-      "scope": "national",
-      "boardHints": [],
-      "provenance": [
-        {
-          "source": "legacy-board-list",
-          "file": "data/seeds/national-boards.json",
-          "checkedAt": "2026-11-20T22:17:36.778Z"
-        }
-      ]
-    },
-    {
       "slug": "natl-amplitude",
       "name": "Amplitude",
       "domain": null,
@@ -6586,14 +6572,9 @@
     {
       "slug": "natl-confluent",
       "name": "Confluent",
-      "domain": null,
+      "domain": "confluent.io",
       "scope": "national",
-      "boardHints": [
-        {
-          "ats": "ashby",
-          "boardKey": "confluent"
-        }
-      ],
+      "boardHints": [],
       "provenance": [
         {
           "source": "legacy-board-list",
@@ -6922,7 +6903,7 @@
     {
       "slug": "natl-fly",
       "name": "Fly",
-      "domain": null,
+      "domain": "fly.io",
       "scope": "national",
       "boardHints": [
         {
@@ -7120,14 +7101,9 @@
     {
       "slug": "natl-kraken",
       "name": "Kraken",
-      "domain": null,
+      "domain": "kraken.com",
       "scope": "national",
-      "boardHints": [
-        {
-          "ats": "lever",
-          "boardKey": "kraken"
-        }
-      ],
+      "boardHints": [],
       "provenance": [
         {
           "source": "legacy-board-list",
@@ -7204,20 +7180,6 @@
           "boardKey": "lyft"
         }
       ],
-      "provenance": [
-        {
-          "source": "legacy-board-list",
-          "file": "data/seeds/national-boards.json",
-          "checkedAt": "2026-11-20T22:17:36.778Z"
-        }
-      ]
-    },
-    {
-      "slug": "natl-match",
-      "name": "Match",
-      "domain": "mtch.com",
-      "scope": "national",
-      "boardHints": [],
       "provenance": [
         {
           "source": "legacy-board-list",
@@ -7433,14 +7395,9 @@
     {
       "slug": "natl-opensea",
       "name": "Opensea",
-      "domain": null,
+      "domain": "opensea.io",
       "scope": "national",
-      "boardHints": [
-        {
-          "ats": "ashby",
-          "boardKey": "opensea"
-        }
-      ],
+      "boardHints": [],
       "provenance": [
         {
           "source": "legacy-board-list",
@@ -7618,11 +7575,11 @@
     {
       "slug": "natl-ramp",
       "name": "Ramp",
-      "domain": null,
+      "domain": "ramp.com",
       "scope": "national",
       "boardHints": [
         {
-          "ats": "greenhouse",
+          "ats": "ashby",
           "boardKey": "ramp"
         }
       ],
@@ -7638,20 +7595,6 @@
       "slug": "natl-rapid7",
       "name": "Rapid7",
       "domain": "rapid7.com",
-      "scope": "national",
-      "boardHints": [],
-      "provenance": [
-        {
-          "source": "legacy-board-list",
-          "file": "data/seeds/national-boards.json",
-          "checkedAt": "2026-11-20T22:17:36.778Z"
-        }
-      ]
-    },
-    {
-      "slug": "natl-realpage",
-      "name": "Realpage",
-      "domain": "realpage.com",
       "scope": "national",
       "boardHints": [],
       "provenance": [
@@ -7887,14 +7830,9 @@
     {
       "slug": "natl-shieldai",
       "name": "Shieldai",
-      "domain": null,
+      "domain": "shield.ai",
       "scope": "national",
-      "boardHints": [
-        {
-          "ats": "lever",
-          "boardKey": "shieldai"
-        }
-      ],
+      "boardHints": [],
       "provenance": [
         {
           "source": "legacy-board-list",
@@ -8037,20 +7975,6 @@
           "boardKey": "spotify"
         }
       ],
-      "provenance": [
-        {
-          "source": "legacy-board-list",
-          "file": "data/seeds/national-boards.json",
-          "checkedAt": "2026-11-20T22:17:36.778Z"
-        }
-      ]
-    },
-    {
-      "slug": "natl-square",
-      "name": "Square",
-      "domain": "block.xyz",
-      "scope": "national",
-      "boardHints": [],
       "provenance": [
         {
           "source": "legacy-board-list",
@@ -8226,20 +8150,6 @@
       ]
     },
     {
-      "slug": "natl-tylertechnologies",
-      "name": "Tylertechnologies",
-      "domain": "tylertech.com",
-      "scope": "national",
-      "boardHints": [],
-      "provenance": [
-        {
-          "source": "legacy-board-list",
-          "file": "data/seeds/national-boards.json",
-          "checkedAt": "2026-11-20T22:17:36.778Z"
-        }
-      ]
-    },
-    {
       "slug": "natl-uniswap",
       "name": "Uniswap",
       "domain": null,
@@ -8303,7 +8213,7 @@
       "scope": "national",
       "boardHints": [
         {
-          "ats": "ashby",
+          "ats": "greenhouse",
           "boardKey": "vercel"
         }
       ],
@@ -8341,7 +8251,7 @@
       "scope": "national",
       "boardHints": [
         {
-          "ats": "greenhouse",
+          "ats": "ashby",
           "boardKey": "webflow"
         }
       ],

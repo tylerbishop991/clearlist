@@ -83,12 +83,12 @@ export async function runPipeline({ employers, store, http, logger = silentLogge
       for (const h of seed.boardHints || []) {
         store.upsertBoard(employerId, { ats: h.ats, boardKey: h.boardKey, url: h.url, supported: Boolean(getAdapter(h.ats)), discoveredVia: 'seed-hint' });
       }
-      // A board that came from a seed hint the seed list no longer has (its address was wrong or it
-      // moved) is retired: never fetched again, and never reported as this employer's board.
+      // A board from a seed hint the seed list no longer has, whose address answers 404, is retired:
+      // never fetched again (discovery finding it again brings it back). A board that failed for any
+      // other reason (a 503, a timeout) is only a hiccup and stays.
       const hinted = new Set((seed.boardHints || []).map((h) => `${h.ats}|${h.boardKey}`));
       for (const b of store.boardsFor(employerId)) {
-        if (b.discovered_via === 'seed-hint' && b.status === 'error' && !hinted.has(`${b.ats}|${b.board_key}`)) store.markBoard(b.id, { status: 'retired', error: 'no longer in the seed list' });
-        else if (b.status === 'retired' && hinted.has(`${b.ats}|${b.board_key}`)) store.markBoard(b.id, { status: 'new' });
+        if (b.discovered_via === 'seed-hint' && b.status === 'error' && /HTTP 404\b/.test(b.last_error || '') && !hinted.has(`${b.ats}|${b.board_key}`)) store.retireBoard(b);
       }
 
       const hasWorking = () => store.boardsFor(employerId).some((b) => b.supported && b.board_key && b.status !== 'error' && b.status !== 'retired');
