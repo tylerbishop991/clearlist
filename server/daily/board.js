@@ -2,6 +2,7 @@
 // panel that explains, for this person, why jobs did not reach Today: experience, place, age or
 // ghost signs, role, score. Each reason is a filter on the list.
 import { esc, safeUrl, monogram, pageLayout as layout, daysAgo, places, plural, shorten, SVG, evidence, reasonText } from './render.js';
+import { localDate } from '../matching/run.js';
 
 export const WHY = [
   ['experience', 'Experience asked', 'They want more years or a more senior title than you set.', (r) => /^(Years asked|Seniority):/i.test(r)],
@@ -297,13 +298,48 @@ const dayName = (now) => new Date(now).toLocaleDateString('en-US', { weekday: 'l
  * when decided), the current job's full detail, what is up next, and Previous / Next.
  * rows: today's shown jobs (undecided first, then saved), already shaped like the board rows.
  */
-export function renderTodayFocus({ status, nav, now, nonce, rows, ctx, counts }) {
+// Follow-ups due (roadmap 3.3): open applications whose follow-up date is today or earlier, overdue
+// first. Done records that you followed up; Tomorrow and +3 days move it; Open goes to the application.
+const FU_SHOWN = 3;
+function followUps(due = [], now) {
+  if (!due.length) return '';
+  const today = localDate(now);
+  const days = (d) => Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${d}T00:00:00Z`)) / 86400000);
+  const item = (a) => {
+    const late = days(a.follow_up_on);
+    const when = late > 0 ? `overdue ${late} day${late === 1 ? '' : 's'}` : 'due today';
+    return `<li class="fui${late > 0 ? ' od' : ''}"><div class="fut"><b>${esc(a.follow_up_note || 'Follow up')}</b><span>${esc(a.company || 'Company not given')} · ${esc(a.title || 'Untitled role')} · <em>${when}</em></span></div>
+<div class="fua" role="group" aria-label="${esc(`Follow-up for ${a.title || 'this role'}`)}"><button type="button" class="ob" data-fu="done" data-id="${a.id}">Done</button><button type="button" class="ob quiet" data-fu="1" data-id="${a.id}">Tomorrow</button><button type="button" class="ob quiet" data-fu="3" data-id="${a.id}">+3 days</button><a class="ob quiet" href="/applications#upd-${a.id}">Open</a></div></li>`;
+  };
+  return `<details class="fuq" open><summary><span class="fudot" aria-hidden="true"></span>${due.length} follow-up${due.length === 1 ? '' : 's'} due</summary><ol>${due.slice(0, FU_SHOWN).map(item).join('')}</ol>
+${due.length > FU_SHOWN ? `<p class="fumore"><a href="/applications">${due.length - FU_SHOWN} more in Applications</a></p>` : ''}</details>`;
+}
+
+// Follow-up buttons, on every Today (including an empty one). Phones start with the list folded.
+const FOLLOW_UP_JS = `(() => {
+const q = document.querySelector('.fuq'); if (!q) return;
+if (matchMedia('(max-width: 960px)').matches) q.open = false;
+const ymd = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+q.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-fu]'); if (!b) return;
+  const id = Number(b.dataset.id), act = b.dataset.fu;
+  const body = act === 'done' ? { id, op: 'follow_up', date: '', done: true } : { id, op: 'follow_up', date: ymd(new Date(Date.now() + Number(act) * 86400000)) };
+  const group = [...b.parentElement.querySelectorAll('button')];
+  group.forEach((x) => { x.disabled = true; });
+  try { await post('/api/application', body); }
+  catch (err) { toast('Not saved: ' + err.message); group.forEach((x) => { x.disabled = false; }); return; }
+  store.set('clearlist.toast', { msg: act === 'done' ? 'Follow-up done' : act === '1' ? 'Moved to tomorrow' : 'Moved 3 days out' });
+  location.reload();
+});
+})();`;
+
+export function renderTodayFocus({ status, nav, now, nonce, rows, ctx, counts, due = [] }) {
   if (!rows.length) {
     const msg = !counts ? 'No results yet. The daily run fills this page each morning.'
       : `Nothing left to decide today. ${counts.hidden} jobs were filtered out; Done has what you decided.`;
     const body = `<div class="board today2"><header class="tdhead"><div><h1>Today</h1><p>${esc(dayName(now))}</p></div></header>
-<div class="tdempty"><p>${esc(msg)}</p><p><a href="/done">See Done</a> · <a href="/jobs">Browse all jobs</a></p></div></div>`;
-    return layout({ title: 'Today', active: '/', status, nav, now, body, nonce, theme: 'clean' });
+${followUps(due, now)}<div class="tdempty"><p>${esc(msg)}</p><p><a href="/done">See Done</a> · <a href="/jobs">Browse all jobs</a></p></div></div>`;
+    return layout({ title: 'Today', active: '/', status, nav, now, body, nonce, theme: 'clean', script: due.length ? FOLLOW_UP_JS : '' });
   }
   const left = rows.filter((r) => !r.action || r.action === 'saved').length;
   const start = Math.max(0, rows.findIndex((r) => !r.action));
@@ -313,12 +349,12 @@ export function renderTodayFocus({ status, nav, now, nonce, rows, ctx, counts })
   const body = `<div class="board today2" data-start="${start}">
 <header class="tdhead"><div><h1>Today</h1><p><span>${esc(dayName(now))}</span> · <b class="num" data-left>${left}</b> to decide · <a href="/done">Done</a> · <a href="/filtered">Filtered out</a></p></div>
 <div class="prog" role="group" aria-label="Today's jobs">${dash}</div><div class="prog2" aria-hidden="true">${rows.map((r, i) => `<i class="b-${bandOf(r.score).cls}${r.action ? ` ${DASH[r.action] || ''}` : ''}${i === start ? ' on' : ''}"></i>`).join('')}</div></header>
-<div class="tdwrap"><div class="tdcard">${panes}</div>
+<div class="tdwrap">${followUps(due, now)}<div class="tdcard">${panes}</div>
 <div class="tdrail">${rows.map((r, i) => pane(r, i, now, ctx, { compact: true, part: 'side' })).join('')}
 <aside class="tdnext" aria-label="Up next"><small>Up next</small><ol>${next}</ol><p class="cap tdend" hidden>That's the last one today.</p></aside></div></div>
 <nav class="tdnav" aria-label="Move between jobs"><button type="button" class="ob" data-move="-1">← Previous</button><span class="kb">j / k move · a applied · s save · n not for me · u undo</span><button type="button" class="ob" data-move="1">Next job →</button></nav>
 </div>`;
-  return layout({ title: 'Today', active: '/', status, nav, now, body, nonce, theme: 'clean', script: TODAY_FOCUS_JS });
+  return layout({ title: 'Today', active: '/', status, nav, now, body, nonce, theme: 'clean', script: TODAY_FOCUS_JS + (due.length ? `\n${FOLLOW_UP_JS}` : '') });
 }
 
 export const TODAY_FOCUS_JS = `(() => {

@@ -21,7 +21,7 @@ const MUTANTS = [
   ['press does nothing', RENDER, (s) => s.replace('.ob:active { transform:scale(.97); }', ''), /press does not move the button/],
   ['failed save moves on anyway', BOARD, (s) => s.replace("  } catch (err) { toast('Not saved: ' + err.message); }\n  finally { for (const x of group) x.disabled = false; }\n}\nroot.addEventListener", "  } catch (err) { toast('Not saved: ' + err.message); show(cur + 1, 1); }\n  finally { for (const x of group) x.disabled = false; }\n}\nroot.addEventListener"), /a failed save still moved on/],
   ['ledger does not animate in', RENDER, (s) => s.replace('.ledger section, .shred details.group, .sheet {', '.shred details.group, .sheet {'), /done: .ledger section has no entrance animation/],
-  ['toast over the decision buttons', RENDER, (s) => s.replace('  body.clean .toast { top:76px; bottom:auto; }', '  body.clean .toast { top:600px; bottom:auto; }'), /the toast covers the/, 'phone-light'],
+  ['toast over the decision buttons', RENDER, (s) => s.replace('  body.clean .toast { top:76px; bottom:auto; }', '  body.clean .toast { top:700px; bottom:auto; }'), /the toast covers the/, 'phone-light'],
   // Applications: faint step dates, date fields that push past their card, a refused change that reloads anyway.
   ['faint step dates', APPS, (s) => s.replace('.lab small { font:500 11px var(--mono); color:#5A5F6B; }', '.lab small { font:500 11px var(--mono); color:#B4BAC5; }'), /contrast/],
   ['update fields overflow', APPS, (s) => s.replace('width:100%; min-width:0; box-sizing:border-box;', 'width:100%; min-width:240px; box-sizing:border-box;'), /overlap|horizontal scroll|clipped/],
@@ -36,6 +36,9 @@ const MUTANTS = [
   ['pay chart ignores the skill', SKILLS, (s) => s.replace("r.setAttribute('height', h.toFixed(1));", ''), /pay chart did not change/],
   ['Grow filter does nothing', SKILLS, (s) => s.replace('  wrap.dataset.f = b.dataset.f;', ''), /Grow filter does not set the rest aside/],
   ['faint map labels', SKILLS, (s) => s.replace('.smap .lane { font:500 12px var(--sans); fill:#4A4F5A; }', '.smap .lane { font:500 12px var(--sans); fill:#C9CDD5; }'), /contrast/],
+  // Follow-ups on Today: Done must say done; phones must start folded so the decision stays on the first screen.
+  ['Done forgets it was done', BOARD, (s) => s.replace("{ id, op: 'follow_up', date: '', done: true }", "{ id, op: 'follow_up', date: '' }"), /Done sent/],
+  ['phone follow-ups start open', BOARD, (s) => s.replace("if (matchMedia('(max-width: 960px)').matches) q.open = false;", ''), /do not start folded|decision buttons end/, 'phone-light'],
   // Pixel-only: passes every strict check, so only the screenshot comparison can catch it (Linux).
   ['subtle colour shift', RENDER, (s) => s.replace('body.clean { --paper:#FFFFFF;', 'body.clean { --paper:#F3F4F6;'), /pixels \(ratio/, 'desktop-light', true],
   ['rounder corners', RENDER, (s) => s.replace('.tdcard { background:#FFFFFF; border:1px solid #E6E8ED; border-radius:22px;', '.tdcard { background:#FFFFFF; border:1px solid #E6E8ED; border-radius:6px;'), /pixels \(ratio/, 'desktop-light', true],

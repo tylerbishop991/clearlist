@@ -346,3 +346,31 @@ test('Insights: choosing a skill shows its detail and pay, follows the address, 
   await ctx.close();
   expect(problems, problems.join('\n')).toEqual([]);
 });
+
+test('Today follow-ups: Done and Tomorrow send the right change; a refused one is reported and kept', async ({ browser }, info) => {
+  test.skip(!['desktop-light', 'phone-light'].includes(info.project.name), 'one desktop and one phone');
+  const phone = info.project.name.startsWith('phone');
+  const ctx = await browser.newContext({ baseURL: info.project.use.baseURL, viewport: info.project.use.viewport, hasTouch: phone, timezoneId: 'America/Chicago', locale: 'en-US' });
+  const page = await ctx.newPage();
+  const problems = [];
+  page.on('pageerror', (e) => problems.push('script error: ' + e.message));
+  await page.goto('/');
+  const q = page.locator('details.fuq');
+  if (phone && (await q.evaluate((d) => d.open))) problems.push('on a phone the follow-ups do not start folded');
+  if (phone) await q.locator('summary').click();
+  const first = q.locator('.fui').first();
+  await first.locator('[data-fu="done"]').click();
+  await expect(page.locator('#toast-msg')).toContainText('Not saved');
+  if (await first.locator('[data-fu="done"]').isDisabled()) problems.push('a refused follow-up left its buttons disabled');
+  const sent = [];
+  await page.route('**/api/application', (r) => { sent.push(r.request().postDataJSON()); return r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }); });
+  await Promise.all([page.waitForEvent('load'), first.locator('[data-fu="done"]').click()]);
+  await expect(page.locator('#toast-msg')).toContainText('Follow-up done');
+  if (phone) await page.locator('details.fuq summary').click();
+  await Promise.all([page.waitForEvent('load'), page.locator('details.fuq .fui').first().locator('[data-fu="1"]').click()]);
+  const tomorrow = await page.evaluate(() => { const d = new Date(Date.now() + 86400000); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); });
+  if (!(sent[0] && sent[0].op === 'follow_up' && sent[0].done === true && sent[0].date === '')) problems.push('Done sent ' + JSON.stringify(sent[0]));
+  if (!(sent[1] && sent[1].op === 'follow_up' && sent[1].date === tomorrow && !sent[1].done)) problems.push('Tomorrow sent ' + JSON.stringify(sent[1]));
+  await ctx.close();
+  expect(problems, problems.join('\n')).toEqual([]);
+});

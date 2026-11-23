@@ -274,7 +274,8 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     // A missing field is a mistake, not "clear it": clearing is an explicit null or blank.
     if (op === 'follow_up' && !('date' in body)) return json(res, 400, { error: 'a follow-up needs a date (blank clears it)' });
     if (op === 'outcome' && !('outcome' in body)) return json(res, 400, { error: 'say the outcome (blank is waiting)' });
-    if (op === 'follow_up') apps.setFollowUp(id, optional(body.date), { text: body.text === undefined ? undefined : optional(body.text), at });
+    if (op === 'follow_up' && body.done !== undefined && typeof body.done !== 'boolean') return json(res, 400, { error: 'done is true or false' });
+    if (op === 'follow_up') apps.setFollowUp(id, optional(body.date), { text: body.text === undefined ? undefined : optional(body.text), done: body.done === true, at });
     else if (op === 'note') apps.addNote(id, body.text, { at });
     else if (op === 'outcome') apps.setOutcome(id, optional(body.outcome), { at });
     else apps.setPeople(id, { recruiter: body.recruiter, referral: body.referral, at });
@@ -375,7 +376,14 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
       try { apps = store.applications ? store.applications.list() : null; } catch { apps = null; }
       const openApps = apps ? apps.filter((a) => a.outcome == null || a.outcome === 'offer').length : null;
       const page = { status, nonce, now: t, nav: today ? { ...today.nav, applied: openApps } : null };
-      if (url.pathname === '/') { const rows = todayRows(today); return html(renderTodayFocus({ ...page, rows, ctx: paneCtx(rows), counts: today.counts })); }
+      if (url.pathname === '/') {
+        const rows = todayRows(today);
+        // Follow-ups due today or earlier on open applications, overdue first (roadmap 3.3).
+        const day = localDate(t);
+        const due = (apps || []).filter((a) => (a.outcome == null || a.outcome === 'offer') && a.follow_up_on && a.follow_up_on <= day)
+          .sort((x, y) => x.follow_up_on.localeCompare(y.follow_up_on) || x.id - y.id);
+        return html(renderTodayFocus({ ...page, rows, ctx: paneCtx(rows), counts: today.counts, due }));
+      }
       if (url.pathname === '/done') return html(renderDone({ ...page, done: today.done, saved: today.shown.filter((r) => r.action?.action === 'saved'), decidedEarlier: today.decidedEarlier }));
       if (url.pathname === '/filtered') return html(renderFiltered({ ...page, ...filteredModel() }));
       if (url.pathname === '/settings') {

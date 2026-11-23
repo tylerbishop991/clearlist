@@ -491,3 +491,26 @@ test('applications by hand and from Resume Copilot: validated, idempotent, and C
   assert.equal(gone.status, 400);
   assert.match(gone.json().error, /not found/);
 });
+
+test('Today lists follow-ups due today or earlier on open applications, overdue first, and Done records it', async () => {
+  const day = (n) => new Date(Date.parse(NOW) + n * 86400000).toISOString().slice(0, 10);
+  const mk = (key, title, fu, extra) => { const { id } = store.applications.start({ dedupeKey: key, source: 'manual', title, company: 'Initech', at: NOW }); store.applications.setFollowUp(id, fu, { text: `Note ${title}`, at: NOW }); if (extra) extra(id); return id; };
+  const late = mk('fu-late', 'Late role', day(-3));
+  const due = mk('fu-today', 'Due role', day(0));
+  mk('fu-later', 'Later role', day(5));
+  mk('fu-ended', 'Ended role', day(-1), (id) => store.applications.setOutcome(id, 'rejected', { at: NOW }));
+  let r = await call('GET', '/');
+  assert.equal(r.status, 200);
+  const strip = r.text.slice(r.text.indexOf('class="fuq"'), r.text.indexOf('</details>', r.text.indexOf('class="fuq"')));
+  assert.ok(strip.indexOf('Note Late role') > -1 && strip.indexOf('Note Late role') < strip.indexOf('Note Due role'), 'overdue first');
+  assert.doesNotMatch(strip, /Later role|Ended role/);
+  assert.match(strip, /overdue 3 days/);
+  assert.match(strip, new RegExp(`href="/applications#upd-${late}"`));
+  const ok = await post('/api/application', { id: due, op: 'follow_up', date: '', done: true });
+  assert.equal(ok.status, 200, ok.text);
+  assert.match(store.applications.get(due).events.at(-1).detail, /^done: /);
+  assert.equal((await post('/api/application', { id: late, op: 'follow_up', date: '', done: 'yes' })).status, 400);
+  r = await call('GET', '/');
+  assert.doesNotMatch(r.text, /Note Due role/);
+  for (const id of [late]) store.applications.setFollowUp(id, null, { at: NOW });
+});

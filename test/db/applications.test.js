@@ -278,3 +278,14 @@ test('review: a copy with the pre-release applications tables is refused with a 
   assert.throws(() => openStore(file), /pre-release applications tables/);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('a follow-up marked done is recorded as done with what it was; done needs a follow-up and no new date', () => {
+  const { store, apps, a } = fresh();
+  const { id } = apps.start({ dedupeKey: a.dedupe_key, source: 'manual', at: AT });
+  assert.throws(() => apps.setFollowUp(id, null, { done: true, at: AT }), /no follow-up to mark done/);
+  apps.setFollowUp(id, '2026-11-19', { text: 'Chase the recruiter', at: AT });
+  assert.throws(() => apps.setFollowUp(id, '2026-11-30', { done: true, at: AT }), /no new date/);
+  apps.setFollowUp(id, null, { done: true, at: AT });
+  assert.deepEqual([apps.get(id).follow_up_on, apps.get(id).follow_up_note], [null, null]);
+  assert.equal(events(store, id).at(-1), 'follow_up:done: 2026-11-19 · Chase the recruiter');
+});
