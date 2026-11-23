@@ -5,7 +5,9 @@
 // "supported" means we have an adapter that reads a public, robots-allowed feed.
 
 // Path segments without locale prefixes ("en-US", "en-GB", "en").
-const boardSegs = (u) => u.pathname.split('/').filter((s) => s && !/^[a-z]{2}([-_]([a-z]{2}|\d{3}))?$/i.test(s));
+// Only language-region pairs ("en-US", "es-419", "zh-Hans") count as locales: a two-letter board
+// name ("hp") stays a board name.
+const boardSegs = (u) => u.pathname.split('/').filter((s) => s && !/^[a-z]{2}[-_]([a-z]{2,4}|\d{3})$/i.test(s));
 
 const RULES = [
   {
@@ -69,7 +71,7 @@ const RULES = [
   // Only jobs.jobvite.com/<company> pages carry a usable slug; app.jobvite.com widgets do not.
   { ats: 'jobvite', test: (u) => /(^|\.)jobvite\.com$/.test(u.hostname), board: (u) => (u.hostname === 'jobs.jobvite.com' ? u.pathname.split('/').filter(Boolean)[0] ?? null : null) },
   { ats: 'neogov', test: (u) => /(^|\.)governmentjobs\.com$/.test(u.hostname), board: (u) => u.pathname.match(/\/careers\/([^/]+)/)?.[1] ?? null },
-  { ats: 'workable', test: (u) => u.hostname === 'apply.workable.com', board: (u) => { const s0 = u.pathname.split('/').filter(Boolean)[0]; return s0 && !['j', 'api'].includes(s0) ? s0 : null; } },
+  { ats: 'workable', test: (u) => u.hostname === 'apply.workable.com', board: (u) => { const s0 = u.pathname.split('/').filter(Boolean)[0]; return s0 && !['j', 'api'].includes(s0) ? s0.toLowerCase() : null; } },
   { ats: 'ultipro', test: (u) => /(^|\.)ultipro\.com$/.test(u.hostname) || /(^|\.)ukg\.net$/.test(u.hostname), board: (u) => u.hostname },
   {
     ats: 'adp',
@@ -82,8 +84,8 @@ const RULES = [
   // Seen on DFW careers pages whose board was not recognised (Nov 2026): known systems, no adapter yet.
   { ats: 'paylocity', test: (u) => u.hostname === 'recruiting.paylocity.com', board: (u) => u.pathname.match(/\/Recruiting\/Jobs\/All\/([0-9a-f-]+)/i)?.[1] ?? null },
   { ats: 'dayforce', test: (u) => /(^|\.)dayforcehcm\.com$/.test(u.hostname) && /candidateportal/i.test(u.pathname), board: (u) => boardSegs(u).find((s) => !/^candidateportal$/i.test(s)) ?? null },
-  { ats: 'breezy', test: (u) => /\.breezy\.hr$/.test(u.hostname) && !/^(assets|cdn|static|app|www|gallery)/.test(u.hostname), board: (u) => u.hostname.split('.')[0] },
-  { ats: 'rippling', test: (u) => u.hostname === 'ats.rippling.com', board: (u) => boardSegs(u)[0] ?? null },
+  { ats: 'breezy', test: (u) => /\.breezy\.hr$/.test(u.hostname) && !/^(assets|cdn|static|app|www|gallery|help|developer|marketing|attachments)(-cdn)?\./.test(u.hostname), board: (u) => u.hostname.split('.')[0] },
+  { ats: 'rippling', test: (u) => /^ats\.(us\d\.)?rippling\.com$/.test(u.hostname), board: (u) => { const s = boardSegs(u)[0]; return s && !['api', 'internal'].includes(s) ? s.toLowerCase() : null; } },
   { ats: 'workstream', test: (u) => /(^|\.)workstream\.(us|is)$/.test(u.hostname) && /^\/j\//.test(u.pathname), board: () => null },
   { ats: 'jobappnetwork', test: (u) => /(^|\.)jobappnetwork\.com$/.test(u.hostname) && /^\/apply\//.test(u.pathname), board: (u) => boardSegs(u)[1] ?? null },
 ];

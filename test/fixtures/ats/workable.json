@@ -44,6 +44,69 @@
     }
    ],
    "description": "<p>Vertrieb</p>"
+  },
+  {
+   "title": "Support Specialist",
+   "shortcode": "MULTI1",
+   "employment_type": "Full-time",
+   "telecommuting": false,
+   "department": "Support",
+   "url": "https://apply.workable.com/j/MULTI1",
+   "published_on": "2026-11-13",
+   "country": "United States",
+   "city": "Dallas",
+   "state": "Texas",
+   "locations": [
+    {
+     "country": "United States",
+     "countryCode": "US",
+     "city": "Dallas",
+     "region": "Texas"
+    }
+   ],
+   "description": "<p>Support</p>"
+  },
+  {
+   "title": "Support Specialist",
+   "shortcode": "MULTI1",
+   "employment_type": "Full-time",
+   "telecommuting": false,
+   "department": "Support",
+   "url": "https://apply.workable.com/j/MULTI1",
+   "published_on": "2026-11-13",
+   "country": "United States",
+   "city": "Los Angeles",
+   "state": "California",
+   "locations": [
+    {
+     "country": "United States",
+     "countryCode": "US",
+     "city": "Los Angeles",
+     "region": "California"
+    }
+   ],
+   "description": "<p>Support</p>"
+  },
+  {
+   "title": "Support Engineer",
+   "shortcode": "GR1",
+   "employment_type": "Full-time",
+   "telecommuting": true,
+   "department": "Support",
+   "url": "https://apply.workable.com/j/GR1",
+   "published_on": "2026-11-13",
+   "country": "Greece",
+   "city": "Athens",
+   "state": "Attica",
+   "locations": [
+    {
+     "country": "Greece",
+     "countryCode": "GR",
+     "city": "Athens",
+     "region": "Attica"
+    }
+   ],
+   "description": "<p>x</p>"
   }
  ]
 }

@@ -58,5 +58,43 @@
   },
   "department": "Marketing",
   "locations": []
+ },
+ {
+  "id": "cc33",
+  "name": "Technical Support Specialist",
+  "url": "https://acme.breezy.hr/p/cc33-technical-support-specialist",
+  "published_date": "2026-11-12T12:00:00.000Z",
+  "type": {
+   "name": "Full-Time"
+  },
+  "location": {
+   "country": {
+    "name": "Canada",
+    "id": "CA"
+   },
+   "state": {
+    "id": "ON",
+    "name": "Ontario"
+   },
+   "city": "Mississauga",
+   "is_remote": true,
+   "name": "Mississauga, ON"
+  },
+  "department": "Support",
+  "locations": [
+   {
+    "country": {
+     "name": "Canada",
+     "id": "CA"
+    },
+    "state": {
+     "id": "ON",
+     "name": "Ontario"
+    },
+    "city": "Mississauga",
+    "is_remote": true,
+    "name": "Mississauga, ON"
+   }
+  ]
  }
 ]
