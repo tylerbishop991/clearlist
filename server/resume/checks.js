@@ -1,22 +1,25 @@
 // Deterministic checks on every line the résumé agent writes. Plain code: a model can't talk its
 // way past them. Each check returns errors (the line is rejected) and flags (sent to the auditor).
-import { ALIASES, BROADER, VERBS, verbLevel, BANNED, INTENSIFIERS, HEDGES, NUMBER_WORDS, MAGNITUDE_WORDS } from './vocab.js';
+// Where a list can't be complete (verbs, names), the rule is an allowlist: a strong word or a name
+// is accepted only when a cited fact itself uses it.
+import { ALIASES, BROADER, VERBS, verbLevel, lemma, BANNED, INTENSIFIERS, HEDGES, NUMBER_WORDS, MAGNITUDE_WORDS, CASE_SENSITIVE_TOOLS, COMMON_CAPS } from './vocab.js';
 
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const words = (s) => String(s).trim().split(/\s+/).filter(Boolean);
+const bare = (w) => String(w).toLowerCase().replace(/[^a-z0-9#+-]/g, '');
+const flat = (s) => String(s).toLowerCase().replace(/[^a-z0-9#+]/g, '');
 
 // Every surface form, longest first, so "Oracle SQL" wins over "SQL" and "SQL Server" over "SQL".
 const SURFACES = Object.entries(ALIASES).flatMap(([canon, forms]) => forms.map((f) => ({ canon, f })))
   .sort((a, b) => b.f.length - a.f.length);
 
-/** Tools named in a line, as canonical names; any case, and inside slash lists ("Playwright/Selenium"). */
+/** Tools named in a line, as canonical names; any case (except tool names that are everyday words), and inside slash lists. */
 export function findTools(text) {
   const t = String(text);
   const taken = new Array(t.length).fill(false);
   const found = [];
   for (const { canon, f } of SURFACES) {
-    // Short names only in their usual case ("Git" not "git"); longer ones in any case ("JIRA", "selenium").
-    const re = new RegExp(`(?<![\\w#+.])${esc(f)}(?![\\w#+])`, f.length >= 4 ? 'gi' : 'g');
+    const re = new RegExp(`(?<![\\w#+.])${esc(f)}(?![\\w#+])`, CASE_SENSITIVE_TOOLS.has(canon) ? 'g' : 'gi');
     for (const m of t.matchAll(re)) {
       const s = m.index, e = s + m[0].length;
       if (taken.slice(s, e).some(Boolean)) continue;
@@ -34,17 +37,24 @@ const NUM_RE = /(~\s?)?(?<![A-Za-z\d.,])(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)([kKmM
 const TENS = ['twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
 const WORD_RE = new RegExp(`\\b(${TENS.join('|')})-(two|three|four|five|six|seven|eight|nine|one)\\b|\\b(${Object.keys(NUMBER_WORDS).join('|')})\\b`, 'gi');
 const AT_LEAST = /(?:over|more than|at least|upwards of|exceeding|in excess of|north of)\s*$/;
-const hedgedBefore = (lead) => HEDGES.some((h) => (h === '~' ? /~\s*$/.test(lead) : new RegExp(`\\b${esc(h)}\\.?\\s*$`).test(lead)));
+const hedgedBefore = (lead) => HEDGES.some((h) => (h === '~' ? /~\s*$/.test(lead) : new RegExp(`\\b${esc(h)}\\.?\\s*(?:a\\s+)?$`).test(lead)));
+// The words that name what a number counts stop at the first of these ("3 teams on EKS clusters" counts teams).
+const STOP_UNIT = new Set(['on', 'in', 'of', 'across', 'for', 'with', 'from', 'to', 'at', 'by', 'and', 'or', 'into', 'per', 'over', 'under', 'using', 'via', 'through', 'while', 'that', 'which']);
 
 /**
- * Numbers in a line with what surrounds them: value, percent, "at least", hedged, and the words after
- * (to compare with the fact's unit). Version numbers inside names and "24/7" are skipped.
+ * Numbers in a line with what surrounds them: value, percent, "at least", hedged, position, and the
+ * words after (what it counts). Units glued to digits ("12hrs", "200GB") are split off first.
+ * Version numbers inside names, "K8s" and "24/7" are skipped.
  */
 export function findNumbers(text) {
-  const t = String(text).replace(/\b24\s?\/\s?7\b/g, '    ');
+  const t = String(text).replace(/\b24\s?\/\s?7\b/g, '    ').replace(/(?<![A-Za-z\d.,])(\d[\d,]*(?:\.\d+)?)(?=[A-Za-z]{2,})/g, '$1 ');
   const out = [];
   const before = (i, n = 28) => t.slice(Math.max(0, i - n), i).toLowerCase();
-  const after = (i) => t.slice(i).replace(/^[\s-]+/, '').split(/[\s,.;:)]+/).slice(0, 5).map((w) => w.toLowerCase());
+  const after = (i) => {
+    const ws = t.slice(i).replace(/^[\s-]+/, '').split(/[\s,.;:()]+/).map((w) => w.toLowerCase());
+    const cut = ws.findIndex((w) => STOP_UNIT.has(w));
+    return ws.slice(0, cut < 0 ? 4 : Math.min(cut, 4));
+  };
   for (const m of t.matchAll(NUM_RE)) {
     const prev = t.slice(0, m.index);
     const word = (prev.match(/([A-Za-z#+]+)[\s-]?$/) || [])[1];
@@ -53,23 +63,24 @@ export function findNumbers(text) {
     if (word && NAME_WORDS.has(word.toLowerCase()) && !raw.includes(',') && (value0 < 100 || word.toLowerCase() === 'iso')) continue;
     if (/\d\/$/.test(prev)) continue; // the "10" in "Windows 7/10"
     const suffix = (m[3] || '').toLowerCase();
-    if (suffix === 's') { out.push({ raw: m[0].trim(), value: value0, magnitude: true, unitWords: after(m.index + m[0].length) }); continue; }
+    if (suffix === 's') { out.push({ raw: m[0].trim(), value: value0, magnitude: true, at: m.index, unitWords: after(m.index + m[0].length) }); continue; }
     const value = value0 * (suffix === 'k' ? 1e3 : suffix === 'm' ? 1e6 : 1);
     const lead = before(m.index);
-    out.push({ raw: m[0].trim(), value, percent: Boolean(m[4]), times: suffix === 'x', atLeast: Boolean(m[5]) || AT_LEAST.test(lead),
+    out.push({ raw: m[0].trim(), value, at: m.index, percent: Boolean(m[4]), times: suffix === 'x', atLeast: Boolean(m[5]) || AT_LEAST.test(lead),
       hedged: Boolean(m[1]) || hedgedBefore(lead), unitWords: after(m.index + m[0].length) });
   }
   for (const m of t.matchAll(WORD_RE)) {
     const value = m[1] ? NUMBER_WORDS[m[1].toLowerCase()] + ({ one: 1, ...NUMBER_WORDS })[m[2].toLowerCase()] : NUMBER_WORDS[m[3].toLowerCase()];
     const lead = before(m.index);
-    out.push({ raw: m[0], value, percent: false, atLeast: AT_LEAST.test(lead), hedged: hedgedBefore(lead), word: true, unitWords: after(m.index + m[0].length) });
+    const tail = t.slice(m.index + m[0].length);
+    out.push({ raw: m[0], value, at: m.index, percent: /^\s?(%|percent\b)/i.test(tail), atLeast: AT_LEAST.test(lead), hedged: hedgedBefore(lead), word: true, unitWords: after(m.index + m[0].length) });
   }
   return out;
 }
 
 const stem = (w) => String(w).toLowerCase().replace(/[^a-z]/g, '').replace(/ies$/, 'y').replace(/(?<!s)s$/, '').slice(0, 4);
 const PERCENT_UNITS = new Set(['percent', '%', 'percentage']);
-/** Does the number's following words name the fact number's unit? ("3 pre-production clusters" counts clusters.) */
+/** Does the number count what the fact's number counts? The unit must be one of the words right after it. */
 function sameUnit(num, own, line = '') {
   const unit = String(own.unit || '').toLowerCase();
   if (PERCENT_UNITS.has(unit) || num.percent) return PERCENT_UNITS.has(unit) && num.percent;
@@ -81,24 +92,46 @@ function sameUnit(num, own, line = '') {
   return num.unitWords.some((w) => stem(w) === u || stem(w.split('-').at(-1)) === u);
 }
 
-// Production is fine as a destination ("before changes reached production", "production-like");
-// it is not fine as something you ran, supported or kept up.
-const PROD_OK = /\b(?:before|prior to|reach(?:ed|ing)?|into|to|towards?|ahead of|promoted to|released to)\s+(?:the\s+)?production\b|\bproduction-like\b|\bnon-production\b|\bpre-production\b/gi;
+// A percent or a multiple must measure the same thing as in the fact: the words around it must share
+// a content word with the words around the fact's number ("repeat defects", not "test coverage").
+const DIRECTION = /^(cut|cutt|redu|rais|incr|impr|lowe|boos|decr|drop|grow|grew|roug|abou|appr|near|almo|arou|perc|time|more|than|over|with|from|that|this|whic)/;
+// The clause the number sits in (between commas, semicolons or full stops).
+const clauseAt = (text, at) => { const t = String(text); const b = Math.max(t.lastIndexOf(', ', at), t.lastIndexOf(';', at), t.lastIndexOf('. ', at)); const ends = [', ', ';', '. '].map((c) => t.indexOf(c, at)).filter((i) => i >= 0); return t.slice(b + 1, ends.length ? Math.min(...ends) : t.length); };
+const near = (text, at) => new Set(words(clauseAt(text, at)).map(stem).filter((w) => w.length >= 4 && !DIRECTION.test(w)));
+function sameMeasure(num, own, line) {
+  if (!num.percent && !num.times) return true;
+  const claim = String(own.f.claim || '');
+  const hit = findNumbers(claim).find((x) => x.value === own.value);
+  if (!hit) return true;
+  const theirs = near(claim, hit.at);
+  return [...near(line, num.at)].some((w) => theirs.has(w));
+}
+
+// Production is fine as a stage changes reach ("before changes reached production", "production-like").
+// It is not fine as something you ran, supported, released to or kept up.
+const PROD_OK = /\b(?:before|prior to|ahead of)\s+(?:\w+\s+){0,3}?(?:to\s+)?production\b|\breach(?:ed|es|ing)?\s+production\b|\bproduction-like\b|\bnon-production\b|\bpre-production\b/gi;
 const PROD_BAD = [
-  /\b(keep|keeps|keeping|kept|operat\w*|support\w*|own\w*|deploy\w*|run|runs|running|ran|maintain\w*|manag\w*|monitor\w*|resolv\w*|handl\w*|troubleshoot\w*|provid\w*|administ\w*)\b[^.;]{0,60}?\bproduction\b/i,
-  /\bproduction\s+(support|incidents?|issues?|outages?|systems?|clusters?|environments?|operations|servers?|traffic|deployments?|on-?call|workloads?|services?|database)\b/i,
-  /\bprod\b/i,
+  /\b(keep|keeps|keeping|kept|operat\w*|support\w*|own\w*|deploy\w*|releas\w*|promot\w*|push\w*|shipp?\w*|run|runs|running|ran|maintain\w*|manag\w*|monitor\w*|resolv\w*|handl\w*|troubleshoot\w*|provid\w*|administ\w*)\b[^.;]{0,60}?\bproduction\b/i,
+  /\bproduction\s+(support|incidents?|issues?|outages?|systems?|clusters?|environments?|operations|servers?|traffic|deployments?|on-?call|workloads?|services?|database|releases?|users?)\b/i,
+  /\bprod\b/i, /\bin production\b/i, /\blive\s+(?:[\w-]+\s+){0,2}?(systems?|clusters?|traffic|environments?|services?|sites?|users?|customers?)\b/i,
+  /\bcustomer-facing\b/i, /\bon-?call\b/i,
 ];
 const prodClaimIn = (text) => { const t = String(text).replace(PROD_OK, ' '); return PROD_BAD.some((re) => re.test(t)); };
-const PIPELINE = /\b(built|build|building|created|creating|designed|architected|developed|engineered|set up)\b[^.;]{0,40}?\bpipelines?\b/i;
+const PIPELINE = /\b(built|build|builds|building|created|creat\w+|designed|design\w*|architected|developed|develop\w*|engineered|set up|stood up|wrote|writ\w+|authored|implemented|implement\w*|configured|configur\w+|automated|own\w*)\b[^.;]{0,40}?\bpipelines?\b/i;
+
+// Where a verb of the line stands: the first word, after . ; : or a comma, after a joining word, or after an -ly adverb.
+const JOINERS = new Set(['and', 'then', 'or', 'who', 'that', '&', 'also', 'while', 'to', 'by', 'when', 'later', 'before', 'after', 'plus', 'which', 'as']);
+// Ownership words that verbLevel reads as nouns ("their own scripts"); in a verb slot they are verbs.
+const SLOT_ONLY = { own: 3, owns: 3, design: 3, designs: 3, direct: 3, directs: 3, head: 3, heads: 3 };
 
 /**
  * Checks one line: { text, factIds } against the confirmed facts (Map id -> fact). The first cited
  * fact is the line's main task: its numbers are the only ones a bullet may use (so a metric can't
  * be moved onto other work), and its verb ceiling caps every verb in the line. `primaryId` pins
- * the main fact from the plan, whatever order the writer listed them in.
+ * the main fact from the plan, whatever order the writer listed them in. `excludedPhrases` are
+ * the words your exclusions rule out anywhere on the page.
  */
-export function checkBullet(bullet, facts, { excluded = new Set(), maxWords = 25, summary = false, primaryId = null, gapTerms = [] } = {}) {
+export function checkBullet(bullet, facts, { excluded = new Set(), excludedPhrases = [], maxWords = 25, summary = false, primaryId = null, gapTerms = [] } = {}) {
   const errors = [], flags = [];
   const text = String(bullet?.text || '').trim();
   let ids = Array.isArray(bullet?.factIds) ? [...bullet.factIds] : [];
@@ -111,20 +144,25 @@ export function checkBullet(bullet, facts, { excluded = new Set(), maxWords = 25
   if (!cited.length) return { ok: false, errors, flags };
   const primary = cited[0];
   if (!summary && cited.length > 2) flags.push('rests on three or more facts');
+  const factText = (f) => `${f.claim} ${f.source?.quote || ''} ${(f.variants || []).join(' ')}`;
+  const factWords = (fs) => new Set(fs.flatMap((f) => words(factText(f)).map(bare)));
+  const citedWords = factWords(cited);
+  const lemmasOf = (fs) => new Set([...factWords(fs)].map(lemma));
+  const citedLemmas = lemmasOf(cited);
 
   const n = words(text).length;
   if (n > maxWords) errors.push(`${n} words; the limit is ${maxWords}`);
 
-  // Numbers: the main fact's (any cited fact's, in the summary), same unit, never rounded up or loosened.
+  // Numbers: the main fact's (any cited fact's, in the summary), same unit and measure, never rounded up or loosened.
   const owners = summary ? cited : [primary];
   for (const num of findNumbers(text)) {
     if (num.magnitude) { errors.push(`"${num.raw}" is a size the cited facts don't state as a number`); continue; }
-    const own = owners.flatMap((f) => (f.numbers || []).map((x) => ({ ...x, f }))).find((x) => x.value === num.value && sameUnit(num, x, text));
+    const own = owners.flatMap((f) => (f.numbers || []).map((x) => ({ ...x, f }))).find((x) => x.value === num.value && sameUnit(num, x, text) && sameMeasure(num, x, text));
     if (!own) {
       const other = cited.find((f) => !owners.includes(f) && (f.numbers || []).some((x) => x.value === num.value));
       const sameValue = owners.flatMap((f) => f.numbers || []).find((x) => x.value === num.value);
       errors.push(other ? `"${num.raw}" belongs to ${other.id}, not to this bullet's main task (${primary.id})`
-        : sameValue ? `"${num.raw}" counts something else here; ${primary.id}'s ${num.value} is ${sameValue.unit}` : `"${num.raw}" is not in the cited facts`);
+        : sameValue ? `"${num.raw}" counts or measures something else here; ${primary.id}'s ${num.value} is ${sameValue.unit}` : `"${num.raw}" is not in the cited facts`);
       continue;
     }
     if (num.atLeast && !own.atLeast) errors.push(`"${num.raw}" claims more than ${own.f.id} says (exactly ${own.value})`);
@@ -135,44 +173,70 @@ export function checkBullet(bullet, facts, { excluded = new Set(), maxWords = 25
     if (new RegExp(`\\b${esc(w)}\\b`).test(low) && !cited.some((f) => new RegExp(`\\b${esc(w)}\\b`, 'i').test(f.claim))) errors.push(`"${w}" states a size the cited facts don't`);
   }
 
-  // Tools: named in a cited fact, or a broader term for one; never an excluded tool.
+  // Tools: named in a cited fact, or a broader term for one; never an excluded tool, in any form.
   const allowed = new Set();
   for (const f of cited) for (const t of f.tools || []) { allowed.add(t); for (const b of BROADER[t] || []) allowed.add(b); }
+  const toolAt = new Set();
   for (const t of findTools(text)) {
+    for (let i = t.at; i < t.at + t.surface.length; i++) toolAt.add(i);
     if (excluded.has(t.canon)) errors.push(`${t.surface} is excluded: you don't claim it`);
     else if (!allowed.has(t.canon)) errors.push(`${t.surface} is not in the cited facts`);
   }
+  // "Dockerized", "My SQL", "docker-compose": an excluded tool's name inside other words still counts.
+  const flatText = flat(text);
+  for (const canon of excluded) {
+    for (const f of ALIASES[canon] || [canon]) {
+      if (flat(f).length >= 4 && flatText.includes(flat(f)) && !errors.some((e) => e.includes('excluded'))) errors.push(`"${f}" is excluded: you don't claim it`);
+    }
+  }
+  for (const p of excludedPhrases) if (p && flat(p).length >= 3 && flatText.includes(flat(p))) errors.push(`uses "${p}", which your exclusions rule out`);
   for (const g of gapTerms) if (new RegExp(`(?<![\\w#+])${esc(g)}(?![\\w#+])`, 'i').test(text)) errors.push(`"${g}" is a gap: no fact backs it`);
+  // Names: a capitalised word mid-sentence (a product, a tool, an employer) must come from a cited fact.
+  const sentenceStart = (i) => { const before = text.slice(0, i).trimEnd(); return !before || /[.;:!?]$/.test(before); };
+  for (const m of text.matchAll(/(?<![\w#+.-])[A-Z][\w#+.-]*[A-Za-z0-9#+]/g)) {
+    const w = m[0];
+    if (sentenceStart(m.index) || toolAt.has(m.index) || COMMON_CAPS.has(w)) continue;
+    if (citedWords.has(bare(w)) || cited.some((f) => factText(f).includes(w))) continue;
+    errors.push(`"${w}" is a name the cited facts don't mention`);
+  }
 
-  // Verbs: every verb in the line, in any tense, no stronger than the main fact allows.
-  const ceiling = summary ? Math.max(...cited.map((f) => f.verbCeiling || 1)) : primary.verbCeiling;
-  // A word counts as a verb of the line where a verb stands: first, after an -ly adverb, or after
-  // "and", "then", "or", "who", "that" or a comma ("Reviewed and approved", "Independently designed").
-  // "migrated" in "features migrated from C#" describes the features and is not counted.
+  // Verbs, in every slot and tense. A bullet's verbs are capped by its main fact; a summary verb above the
+  // lowest cited ceiling must be a word a cited fact with that ceiling uses. Elsewhere in the line a
+  // strong word is accepted only if a cited fact uses it ("features migrated from C#").
+  const minCeiling = Math.min(...cited.map((f) => f.verbCeiling || 1));
+  const ceiling = summary ? minCeiling : primary.verbCeiling;
   const ws = words(text);
   const levels = ws.map((w, i) => {
-    const prev = (ws[i - 1] || '').toLowerCase();
-    const verbSlot = i === 0 || /,$/.test(ws[i - 1] || '') || ['and', 'then', 'or', 'who', 'that', '&'].includes(prev) || /ly$/.test(prev.replace(/[^a-z]/g, '')) && (i === 1 || /,$/.test(ws[i - 2] || ''));
-    return { w: w.replace(/[^A-Za-z-]/g, ''), level: verbSlot ? verbLevel(w) : undefined };
+    const prevRaw = ws[i - 1] || '';
+    const prev = bare(prevRaw);
+    const slot = i === 0 || /[,.;:]$/.test(prevRaw) || JOINERS.has(prev) || (/ly$/.test(prev) && (i === 1 || /[,.;:]$/.test(ws[i - 2] || '') || JOINERS.has(bare(ws[i - 2] || ''))));
+    const word = w.replace(/[^A-Za-z-]/g, '');
+    const level = verbLevel(word) ?? (slot ? SLOT_ONLY[word.toLowerCase()] : undefined);
+    return { w: word, slot, level };
   });
-  const firstVerb = levels.find((v) => v.level != null) || levels[0];
-  if (!summary && firstVerb && firstVerb.level == null) flags.push(`starts with "${firstVerb.w}", which the verb list doesn't rate`);
+  const first = levels[0];
+  if (!summary && first && first.level == null) errors.push(`starts with "${first.w}", which is not a rated action verb`);
   const roleClaims = [];
-  if (/\bsign(?:ed|s)?\s+off\b/i.test(text)) roleClaims.push({ w: 'signed off', level: 3 });
-  const asRole = text.match(/\b(?:as|the)\s+(?:\w+\s+)?(lead|manager|owner|architect|head)\b/i);
-  if (asRole) roleClaims.push({ w: asRole[0], level: 3 });
-  // A result clause the cited fact itself uses ("cutting repeat defects by roughly 25%") is the fact's own claim.
-  const factWords = new Set(cited.flatMap((f) => words(f.claim).map((w) => w.toLowerCase().replace(/[^a-z-]/g, ''))));
-  for (const v of [...levels.filter((x) => !(/ing$/i.test(x.w) && factWords.has(x.w.toLowerCase()))), ...roleClaims]) {
-    if (v.level != null && v.level > ceiling) { errors.push(`"${v.w.toLowerCase()}" claims more ownership than ${primary.id} supports (at most "${VERBS[ceiling][0]}"-level verbs)`); break; }
+  if (/\bsign(?:ed|s|ing)?[\s-]+off\b/i.test(text)) roleClaims.push({ w: 'signed off', level: 3, slot: true });
+  const asRole = text.match(/\b(?:as|the|a|an|sole|primary)\s+(?:[\w-]+\s+){0,3}?(lead|manager|owner|architect|head|point of contact|go-to|champion|approver|gatekeeper)\b/i);
+  if (asRole) roleClaims.push({ w: asRole[0], level: 3, slot: true });
+  for (const v of [...levels, ...roleClaims]) {
+    if (v.level == null || v.level <= ceiling) continue;
+    const used = citedWords.has(bare(v.w));
+    if (!v.slot && used) continue; // a fact's own descriptive word
+    // A result clause the fact itself states (", cutting repeat defects by roughly 25%").
+    if (v.slot && v !== levels[0] && /ing$/i.test(v.w) && citedLemmas.has(lemma(v.w))) continue;
+    if (summary && v.slot && cited.some((f) => (f.verbCeiling || 1) >= v.level && lemmasOf([f]).has(lemma(v.w)))) continue;
+    errors.push(`"${v.w.toLowerCase()}" claims more ownership than ${summary ? 'the cited facts support' : `${primary.id} supports`} (at most "${VERBS[ceiling][0]}"-level verbs)`);
+    break;
   }
 
   // Phrasing: banned words, this fact's forbidden phrasings, production you didn't run, pipelines you didn't build.
   for (const b of BANNED) if (low.includes(b)) errors.push(`uses "${b}"`);
   for (const f of cited) for (const p of f.forbid || []) if (low.includes(String(p).toLowerCase())) errors.push(`uses "${p}", which ${f.id} rules out`);
-  if (prodClaimIn(text) && !cited.some((f) => prodClaimIn(f.claim))) errors.push('says you ran or supported production; the cited facts are pre-production');
+  if (prodClaimIn(text) && !cited.some((f) => prodClaimIn(f.claim))) errors.push('says you ran, released to or supported production; the cited facts don\'t');
   else if (/(?<![\w-])production\b/i.test(text.replace(PROD_OK, ' '))) flags.push('mentions production');
-  if (PIPELINE.test(text) && !cited.some((f) => PIPELINE.test(f.claim))) errors.push('claims you built a pipeline; the cited facts don\'t');
+  if (PIPELINE.test(text) && !cited.some((f) => PIPELINE.test(f.claim))) errors.push('claims you built or wrote a pipeline; the cited facts don\'t');
   for (const w of INTENSIFIERS) if (new RegExp(`\\b${esc(w)}\\b`, 'i').test(text)) flags.push(`"${w}" adds no information`);
 
   return { ok: errors.length === 0, errors, flags };

@@ -10,7 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkBullet, checkKeywords, downgradeVerb } from './checks.js';
 import { citable, compose, pageText, toMarkdown, PROJECTS } from './compose.js';
-import { excludedTools, confirmedRoles, shapeProblems, conflicts, squash } from './facts.js';
+import { excludedTools, confirmedRoles, shapeProblems, conflicts, squash, excludedPhrases } from './facts.js';
 
 const SKILL_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'skills');
 export const skill = (name) => fs.readFileSync(path.join(SKILL_DIR, `${name}.md`), 'utf8');
@@ -81,9 +81,13 @@ const failing = (checked) => checked.filter((c) => !c.result.ok);
 
 /** Does the auditor's quote really come from one of the line's facts? At least three words, or each "..." piece. */
 export function quoteFound(quote, facts) {
-  const pieces = String(quote || '').split(/\.\.\.|…/).map(squash).filter(Boolean);
-  if (!pieces.length || pieces.join(' ').split(' ').length < 3) return false;
-  const texts = facts.map((f) => squash(`${f.claim} ${f.source?.quote || ''}`));
+  const norm = (s) => ` ${squash(s).replace(/[^a-z0-9#+%]+/g, ' ').trim()} `;
+  const pieces = String(quote || '').split(/\.\.\.|…/).map(norm).filter((p) => p.trim());
+  const count = (p) => p.trim().split(' ').length;
+  if (!pieces.length || pieces.reduce((n, p) => n + count(p), 0) < 3) return false;
+  // Whole words only, and with "..." every piece needs two words: "a ... e ... t" is not a quote.
+  if (pieces.length > 1 && pieces.some((p) => count(p) < 2)) return false;
+  const texts = facts.map((f) => norm(`${f.claim} ${f.source?.quote || ''}`));
   return pieces.every((p) => texts.some((t) => t.includes(p)));
 }
 
@@ -97,6 +101,9 @@ export async function tailor({ job, bank, llm, now = new Date(), onStep = () => 
   const facts = citable(bank, now);
   if (facts.size <= 1) throw Object.assign(new Error('no confirmed facts yet: confirm your facts before tailoring'), { status: 400 });
   const excluded = excludedTools(bank);
+  const banned = excludedPhrases(bank);
+  // A wording the auditor rejected once stays rejected for that line, whatever a later ask says.
+  const rejected = new Map();
   const context = bankContext(bank, facts);
   const usage = [];
   const ask = async (step, sk, user, schema, bankText = context) => { onStep(step); const r = await llm.call(step, { skill: skill(sk), bank: bankText, user, schema, effort: 'high' }); usage.push({ step, ...r.usage }); return r.value; };
@@ -121,7 +128,7 @@ export async function tailor({ job, bank, llm, now = new Date(), onStep = () => 
     return { id: s.id, roleId: s.roleId, primaryId: s.factIds[0], text: String(w?.text || ''), factIds: keep, history: [] };
   });
   const isSummary = (l) => l.id === 'S1';
-  const check = (l) => checkBullet(l, facts, { excluded, summary: isSummary(l), maxWords: isSummary(l) ? 60 : 25, primaryId: l.primaryId, gapTerms });
+  const check = (l) => checkBullet(l, facts, { excluded, excludedPhrases: banned, summary: isSummary(l), maxWords: isSummary(l) ? 60 : 25, primaryId: l.primaryId, gapTerms });
   // A too-strong opening verb is lowered by code when a clean swap exists (after every rewrite).
   const lower = (ls) => { for (const l of ls) {
     if (isSummary(l) || !l.text) continue;
@@ -142,7 +149,7 @@ export async function tailor({ job, bank, llm, now = new Date(), onStep = () => 
   };
   const fallBack = (l, why) => {
     const primary = facts.get(l.primaryId);
-    const approved = (primary?.variants || []).find((v) => check({ ...l, text: v }).ok);
+    const approved = (primary?.variants || []).find((v) => check({ ...l, text: v }).ok && !rejected.get(l.id)?.has(squash(v)));
     l.history.push({ step: approved ? 'fell back to approved wording' : 'removed', from: l.text, why });
     l.text = approved || '';
     return Boolean(approved);
@@ -157,13 +164,23 @@ export async function tailor({ job, bank, llm, now = new Date(), onStep = () => 
   const auditUser = (ls) => `RÉSUMÉ LINES WITH THEIR CITED FACTS\n${JSON.stringify(ls.map((l) => ({ id: l.id, text: l.text, notes: check(l).flags,
     facts: l.factIds.map((x) => ({ id: x, claim: facts.get(x).claim, quote: facts.get(x).source?.quote || '' })) })))}`;
   const audit = new Map();
-  const verdicts = async (ls) => { if (!ls.length) return; for (const c of (await ask('audit', 'auditor', auditUser(ls), AUDIT_SCHEMA, AUDIT_CONTEXT)).claims || []) audit.set(c.id, c); };
-  const supported = (l) => { const v = audit.get(l.id); return v?.verdict === 'supported' && quoteFound(v.quote, l.factIds.map((x) => facts.get(x))); };
+  const wasRejected = (l) => rejected.get(l.id)?.has(squash(l.text));
+  const supported = (l) => { const v = audit.get(l.id); return v?.verdict === 'supported' && quoteFound(v.quote, l.factIds.map((x) => facts.get(x))) && !wasRejected(l); };
+  const verdicts = async (ls) => {
+    if (!ls.length) return;
+    const said = new Map(((await ask('audit', 'auditor', auditUser(ls), AUDIT_SCHEMA, AUDIT_CONTEXT)).claims || []).map((c) => [c.id, c]));
+    for (const l of ls) {
+      // A line the auditor skipped has no verdict: it must not keep an earlier one.
+      audit.set(l.id, said.get(l.id) || { id: l.id, verdict: 'unsupported', quote: '', reason: 'the auditor gave no verdict' });
+      if (!supported(l)) { if (!rejected.has(l.id)) rejected.set(l.id, new Set()); rejected.get(l.id).add(squash(l.text)); }
+    }
+  };
   await verdicts(lines);
   const flagged = lines.filter((l) => !supported(l));
   if (flagged.length) {
     await repair(flagged, 'repair-audit', (l) => [audit.get(l.id)?.reason || 'the auditor gave no supported verdict with a quote from the facts'].concat(check(l).errors));
-    await verdicts(flagged.filter((l) => check(l).ok));
+    // Only a changed wording that passes the code checks is worth asking about again.
+    await verdicts(flagged.filter((l) => check(l).ok && !wasRejected(l)));
     const fellBack = [];
     for (const l of flagged) if (!check(l).ok || !supported(l)) { if (fallBack(l, [audit.get(l.id)?.reason || 'still not supported'])) fellBack.push(l); }
     // An approved wording is audited too; what still isn't supported is removed.

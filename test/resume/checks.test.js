@@ -42,7 +42,7 @@ test('verbs: no stronger than the fact allows; code lowers them', () => {
 });
 
 test('phrasing: production you did not run, banned words and a fact\'s own forbidden phrasings fail', () => {
-  assert.match(errs('Kept production operations running across 3 clusters on AWS EKS.', ['F3']), /ran or supported production/);
+  assert.match(errs('Kept production operations running across 3 clusters on AWS EKS.', ['F3']), /supported production/);
   assert.equal(check('Supported 3 pre-production clusters on AWS EKS before changes reached production users.', ['F3']).ok, true, 'production as a destination is fine');
   assert.match(errs('Leveraged Python to chain four existing Jenkins batch jobs, cutting a run from 8+ hours to about 3.', ['F2']), /"leverage"/);
   assert.match(errs('Built the pipeline that chained four Jenkins batch jobs with Python.', ['F2']), /built the pipeline/);

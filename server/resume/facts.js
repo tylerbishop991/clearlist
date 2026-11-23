@@ -13,7 +13,8 @@
 // }
 import fs from 'node:fs';
 import path from 'node:path';
-import { ALIASES } from './vocab.js';
+import { ALIASES, verbLevel } from './vocab.js';
+import { findNumbers } from './checks.js';
 
 export const KINDS = ['work', 'project', 'education', 'certification', 'skill', 'exclusion'];
 export const STATUSES = ['proposed', 'confirmed', 'rejected'];
@@ -30,19 +31,35 @@ export function emptyBank() {
 export function bankPath(dataDir) { return path.join(dataDir, 'resume', 'bank.json'); }
 
 export function loadBank(dataDir) {
-  try { return { ...emptyBank(), ...JSON.parse(fs.readFileSync(bankPath(dataDir), 'utf8')) }; } catch (err) {
+  let raw;
+  try { raw = JSON.parse(fs.readFileSync(bankPath(dataDir), 'utf8')); } catch (err) {
     if (err.code === 'ENOENT') return emptyBank();
     throw new Error(`the fact bank could not be read: ${err.message}`);
   }
+  // Anything that isn't a bank is refused, so a later save can't replace it with an empty one.
+  const isObj = raw && typeof raw === 'object' && !Array.isArray(raw);
+  if (!isObj || ['roles', 'facts', 'frames', 'translations'].some((k) => k in raw && !Array.isArray(raw[k])) || ('identity' in raw && (typeof raw.identity !== 'object' || raw.identity === null))) {
+    throw new Error(`${bankPath(dataDir)} is not a fact bank; move it aside or restore a backup (bank.json.bak-*) before going on`);
+  }
+  return { ...emptyBank(), ...raw, identity: { ...emptyBank().identity, ...(raw.identity || {}) } };
 }
 
-/** Writes the bank atomically (temp file, then rename) after validating it; keeps the previous file as bank.json.bak. */
+export const BACKUPS_KEPT = 10;
+/** Writes the bank atomically (temp file, then rename) after validating it; keeps the last ten versions as bank.json.bak-<time>. */
 export function saveBank(dataDir, bank) {
   const problems = shapeProblems(bank);
   if (problems.length) throw Object.assign(new Error(`fact bank not saved: ${problems[0]}`), { status: 400, problems });
   const file = bankPath(dataDir);
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  if (fs.existsSync(file)) fs.copyFileSync(file, `${file}.bak`);
+  if (fs.existsSync(file)) {
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    let bak = `${file}.bak-${stamp}`;
+    for (let i = 2; fs.existsSync(bak); i++) bak = `${file}.bak-${stamp}-${i}`;
+    fs.copyFileSync(file, bak);
+    const dir = path.dirname(file), base = `${path.basename(file)}.bak-`;
+    const all = fs.readdirSync(dir).filter((n) => n.startsWith(base)).sort();
+    for (const old of all.slice(0, Math.max(0, all.length - BACKUPS_KEPT))) fs.rmSync(path.join(dir, old));
+  }
   const tmp = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, `${JSON.stringify(bank, null, 2)}\n`);
   fs.renameSync(tmp, file);
@@ -84,6 +101,24 @@ export function shapeProblems(bank) {
   return out;
 }
 
+const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/**
+ * Does the fact say only what its quote says? Every number and tool must be in the quote, and the
+ * strongest verb allowed is the strongest rated verb the quote uses. Returns problems and the
+ * verb ceiling the quote supports.
+ */
+export function metadataProblems(f) {
+  const q = String(f.source?.quote || '');
+  const problems = [];
+  const values = new Set(findNumbers(q).map((x) => x.value));
+  for (const n of f.numbers || []) if (!values.has(n.value)) problems.push(`fact ${f.id}: the number ${n.value} is not in its quote`);
+  for (const t of f.tools || []) {
+    if (!(ALIASES[t] || [t]).some((s) => new RegExp(`(?<![\\w#+.])${escRe(s)}(?![\\w#+])`, 'i').test(q))) problems.push(`fact ${f.id}: ${t} is not named in its quote`);
+  }
+  const strongest = Math.max(1, ...q.split(/\s+/).map((w) => verbLevel(w) || 0));
+  return { problems, ceiling: f.kind === 'exclusion' ? f.verbCeiling : Math.min(f.verbCeiling || 1, strongest) };
+}
+
 const NEGATED = /\b(not|never|don't|do not|doesn't|does not|avoid|no hands-on|superseded|wrong|incorrect)\b/i;
 /**
  * Checks each fact's quote against the source texts ({ file: text }): a quote of at least four
@@ -101,8 +136,11 @@ export function quoteProblems(bank, sources) {
     const at = text.indexOf(q);
     if (at < 0) { out.push({ id: f.id, problem: 'the quote is not in the source word for word' }); continue; }
     if (f.kind !== 'exclusion') {
+      // The whole sentence the quote sits in, before and after it ("Docker: never used it").
       const sentenceStart = Math.max(text.lastIndexOf('. ', at), text.lastIndexOf('\n', at), 0);
-      if (NEGATED.test(text.slice(sentenceStart, at + q.length))) out.push({ id: f.id, problem: 'the quote comes from a sentence that says not to claim it' });
+      const ends = ['. ', '\n'].map((c) => text.indexOf(c, at + q.length)).filter((i) => i >= 0);
+      const sentenceEnd = /[.!?]$/.test(q) ? at + q.length : ends.length ? Math.min(...ends) : text.length;
+      if (NEGATED.test(text.slice(sentenceStart, sentenceEnd))) out.push({ id: f.id, problem: 'the quote comes from a sentence that says not to claim it' });
     }
   }
   return out;
@@ -136,8 +174,10 @@ export function setStatus(bank, id, status, sources) {
   if (!f) throw Object.assign(new Error(`no fact ${id}`), { status: 400 });
   if (status === 'confirmed') {
     if (!sources) throw Object.assign(new Error(`${id} can't be confirmed without the source files to check its quote`), { status: 400 });
-    const p = quoteProblems({ facts: [f] }, sources)[0];
-    if (p) throw Object.assign(new Error(`${id} can't be confirmed: ${p.problem}`), { status: 400 });
+    const p = quoteProblems({ facts: [f] }, sources)[0]?.problem || metadataProblems(f).problems[0];
+    if (p) throw Object.assign(new Error(`${id} can't be confirmed: ${p}`), { status: 400 });
+    const { ceiling } = metadataProblems(f);
+    if (ceiling < f.verbCeiling) throw Object.assign(new Error(`${id} can't be confirmed: its quote supports verbs up to level ${ceiling}, not ${f.verbCeiling}`), { status: 400 });
   }
   f.status = status;
   return bank;
@@ -155,6 +195,11 @@ export function usable(bank) {
 /** Tools that a confirmed exclusion forbids anywhere on the page. */
 export function excludedTools(bank) {
   return new Set((bank.facts || []).filter((f) => f.status === 'confirmed' && f.kind === 'exclusion').flatMap((f) => f.tools || []));
+}
+
+/** Phrases a confirmed exclusion rules out anywhere on the page (its forbid list). */
+export function excludedPhrases(bank) {
+  return (bank.facts || []).filter((f) => f.status === 'confirmed' && f.kind === 'exclusion').flatMap((f) => f.forbid || []).filter(Boolean);
 }
 
 /** Months since year 0 for a 'YYYY-MM' or 'YYYY' date; a bare year counts from January (start) or to December (end). */

@@ -28,9 +28,11 @@ test('proposed facts: only word-for-word quotes survive, all start as proposed, 
   assert.match(calls[0].skill, /Skill: building a fact bank/);
   assert.match(calls[0].user, /=== FILE: notes.md ===/);
   assert.deepEqual(out.dropped.map((d) => d.quote), ['role X', 'Approved 200+ deployment requests.'], 'a role with unreadable dates and a quote not in the notes are dropped');
-  assert.deepEqual(out.bank.roles.map((r) => r.id), ['qa', 'edu', 'new'], 'roles you have are kept; a new one joins; one with unreadable dates is not added');
+  assert.deepEqual(out.bank.roles.map((r) => r.id), ['qa', 'edu', 'qa-2', 'new'], 'roles you have are kept; new ones join (a reused id gets its own); one with unreadable dates is not added');
+  assert.equal(out.bank.roles[2].employer, 'Renamed Co');
+  assert.match(out.dropped.find((d) => d.quote.startsWith('Approved')).problem, /two jobs/, 'a fact under an id the model gave two jobs is dropped');
   assert.equal(out.bank.roles[0].employer, 'Acme Telecom', 'a re-run never changes a role you have');
-  assert.equal(out.bank.roles[2].status, 'proposed', 'a new role waits for you');
+  assert.equal(out.bank.roles[3].status, 'proposed', 'a new role waits for you');
   assert.equal(out.bank.facts.filter((f) => f.source.quote.includes('Playwright')).length, 1, 'the same quote with different spacing is not added again');
   assert.equal(previous.facts.length, 8, 'the bank you passed in is not changed');
   const kept = out.bank.facts.find((f) => f.source.quote.startsWith('Verified'));

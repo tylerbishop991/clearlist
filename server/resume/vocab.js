@@ -93,18 +93,29 @@ export const VERBS = {
     'investigated', 'documented', 'troubleshot', 'reviewed', 'analyzed', 'analysed', 'tracked', 'resolved', 'performed', 'operated',
     'collected', 'compared', 'checked', 'logged', 'reported', 'escalated', 'coordinated', 'handled', 'provided', 'participated', 'worked',
     'administered', 'configured', 'diagnosed', 'traced', 'covered', 'learned', 'completed', 'earned', 'studied', 'restarted', 'read',
-    'partnered', 'collaborated', 'identified', 'confirmed', 'updated', 'prepared', 'trained', 'answered', 'helped'],
+    'partnered', 'collaborated', 'identified', 'confirmed', 'updated', 'prepared', 'trained', 'answered', 'helped', 'kept'],
   2: ['wrote', 'automated', 'scripted', 'built', 'developed', 'implemented', 'created', 'improved', 'reduced', 'cut', 'streamlined',
     'standardized', 'standardised', 'optimized', 'optimised', 'migrated', 'deployed', 'integrated', 'engineered', 'authored', 'produced',
     'introduced', 'delivered', 'refactored', 'chained', 'converted'],
   3: ['designed', 'owned', 'led', 'architected', 'approved', 'managed', 'spearheaded', 'drove', 'established', 'directed', 'founded',
-    'launched', 'headed', 'pioneered', 'oversaw', 'championed', 'orchestrated', 'supervised', 'mentored', 'governed', 'signed off'],
+    'launched', 'headed', 'pioneered', 'oversaw', 'championed', 'orchestrated', 'supervised', 'mentored', 'governed', 'signed off',
+    'redesigned', 'overhauled', 'revamped', 'transformed', 'reengineered', 'rearchitected', 'modernized', 'modernised', 'instituted', 'initiated',
+    'guided', 'steered', 'chaired', 'commanded', 'masterminded', 'invented', 'conceived', 'authorized', 'authorised'],
 };
 // Other forms of the same verbs (present tense, -ing, irregulars), mapped to the listed form.
 const IRREGULAR = { lead: 'led', leads: 'led', leading: 'led', run: 'ran', runs: 'ran', running: 'ran', write: 'wrote', writes: 'wrote', writing: 'wrote',
   build: 'built', builds: 'built', building: 'built', drive: 'drove', drives: 'drove', driving: 'drove', oversee: 'oversaw', oversees: 'oversaw', overseeing: 'oversaw',
-  cut: 'cut', cuts: 'cut', cutting: 'cut', read: 'read', reads: 'read', reading: 'read', troubleshoot: 'troubleshot', troubleshooting: 'troubleshot' };
+  cut: 'cut', cuts: 'cut', cutting: 'cut', keep: 'kept', keeps: 'kept', keeping: 'kept', read: 'read', reads: 'read', reading: 'read', troubleshoot: 'troubleshot', troubleshooting: 'troubleshot' };
 export const VERB_LEVEL = Object.fromEntries(Object.entries(VERBS).flatMap(([lvl, vs]) => vs.map((v) => [v, Number(lvl)])));
+
+const IRREGULAR_FORMS = new Set(Object.values(IRREGULAR));
+/** A verb's dictionary-ish form, so "cutting", "cuts" and "cut" compare equal ("leading" and "led" too). */
+export function lemma(word) {
+  const w = String(word).toLowerCase().replace(/[^a-z]/g, '');
+  if (IRREGULAR[w]) return IRREGULAR[w];
+  if (IRREGULAR_FORMS.has(w)) return w;
+  return w.replace(/(ing|ed|es|s)$/, '').replace(/([^aeiou])\1$/, '$1').replace(/e$/, '');
+}
 
 /** The level of a word used as a verb (any tense), or undefined. "re-architected" counts as "architected". */
 export function verbLevel(word) {
@@ -138,8 +149,14 @@ export const HEDGES = ['~', 'roughly', 'about', 'approximately', 'approx', 'arou
 export const NUMBER_WORDS = {
   two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12,
   thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50,
-  sixty: 60, seventy: 70, eighty: 80, ninety: 90, hundred: 100,
+  sixty: 60, seventy: 70, eighty: 80, ninety: 90, hundred: 100, dozen: 12, thousand: 1000, million: 1000000, billion: 1000000000,
 };
 
 /** Size words that state a quantity without a number: allowed only when a cited fact says the same word. */
-export const MAGNITUDE_WORDS = ['half', 'doubled', 'double', 'tripled', 'triple', 'tenfold', 'dozens', 'hundreds', 'thousands', 'millions', 'billions', 'zero', 'every single'];
+export const MAGNITUDE_WORDS = ['half', 'doubled', 'double', 'tripled', 'triple', 'tenfold', 'dozens', 'hundreds', 'thousands', 'millions', 'billions', 'zero', 'every single', 'numerous', 'countless', 'scores of', 'a great many', 'tons of', 'hundredfold'];
+
+/** Tool names that are also everyday words: matched only in their usual capitalisation. */
+export const CASE_SENSITIVE_TOOLS = new Set(['Helm', 'Bash', 'Windows', 'Cypress', 'Prometheus', 'Confluence', 'Oracle', 'Postman']);
+
+/** Capitalised words a line may use without a fact naming them (they are not tools or employers). */
+export const COMMON_CAPS = new Set(['QA', 'API', 'APIs', 'UI', 'UX', 'CI', 'CD', 'IT', 'US', 'U.S.', 'I', 'SLA', 'SLAs', 'KPI', 'KPIs', 'E2E', 'REST', 'JSON', 'CSV', 'HTML', 'CSS', 'HTTP', 'HTTPS', 'URL', 'UAT', 'SIT', 'SDLC', 'Agile', 'Scrum', 'Kanban', 'B.S.', 'M.S.', 'English', 'Spanish']);

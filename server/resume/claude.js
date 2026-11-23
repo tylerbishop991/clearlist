@@ -27,31 +27,28 @@ export function createClaude({ apiKey, client, model = MODEL, capUsd = 2.5 } = {
   return {
     get spent() { return spent; },
     async call(step, { skill, bank, user, schema, effort = 'high', maxTokens = 16000 }) {
-      // The most a call can cost is roughly its full output allowance plus its input.
-      const reserve = (maxTokens * PRICE.output + 30000 * PRICE.input) / 1e6;
+      // The most a call can cost: its full output allowance, plus its input as if all of it were
+      // written to the cache (about 3 characters a token, rounded up).
+      const inputTokens = Math.ceil((String(bank).length + String(skill).length + String(user).length) / 3) + 500;
+      const reserve = (maxTokens * PRICE.output + inputTokens * PRICE.cacheWrite) / 1e6;
       if (spent + reserve > capUsd) throw new BudgetError(`stopped before "${step}": this run has used $${spent.toFixed(2)} of its $${capUsd.toFixed(2)} cap and the next step could cost up to $${reserve.toFixed(2)}`);
-      // Long answers (the fact extraction) stream, so the request can't time out.
-      const send = (body) => (maxTokens > 16000 ? api.beta.messages.stream(body).finalMessage() : api.beta.messages.create(body));
-      const res = await send({
+      // Every call streams, so a long answer can't time out and be billed without being recorded.
+      // No server-side fallback: a fallback attempt is billed on top of the first, past the cap.
+      const res = await api.messages.stream({
         model,
         max_tokens: maxTokens,
-        betas: ['server-side-fallback-2026-07-01'],
-        fallbacks: 'default',
         system: [
           { type: 'text', text: bank, cache_control: { type: 'ephemeral' } },
           { type: 'text', text: skill },
         ],
         messages: [{ role: 'user', content: user }],
         output_config: { effort, format: { type: 'json_schema', schema } },
-      });
+      }).finalMessage();
       const usage = { ...res.usage, costUsd: costOf(res.usage) };
       spent += usage.costUsd;
       if (res.stop_reason === 'refusal') throw new Error(`Claude declined the "${step}" step${res.stop_details?.category ? ` (${res.stop_details.category})` : ''}`);
       if (res.stop_reason === 'max_tokens') throw new Error(`the "${step}" answer was cut off at ${maxTokens} tokens`);
-      // After a mid-answer fallback, only the text after the last fallback block is the answer.
-      const blocks = res.content || [];
-      const from = blocks.map((b) => b.type).lastIndexOf('fallback') + 1;
-      const text = blocks.slice(from).filter((b) => b.type === 'text').map((b) => b.text).join('');
+      const text = (res.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('');
       let value;
       try { value = JSON.parse(text); } catch { throw new Error(`the "${step}" answer was not valid JSON`); }
       return { value, usage };
