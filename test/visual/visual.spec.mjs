@@ -20,7 +20,7 @@ const SCENES = [
   { name: 'today-toast', path: '/', init: () => sessionStorage.setItem('clearlist.toast', JSON.stringify({ msg: 'Passed. It moves to Done. Press u to undo.' })), act: async (page) => { await expect(page.locator('#toast')).toBeVisible(); await page.locator('#toast').hover(); }, check: async (page) => page.evaluate(() => {
     // The toast must never sit over the decision buttons (you decide again right after).
     const t = document.getElementById('toast').getBoundingClientRect();
-    return [...document.querySelectorAll('.pane:not([hidden]) .vb > *')].filter((b) => { const r = b.getBoundingClientRect(); return r.height && r.left < t.right && r.right > t.left && r.top < t.bottom && r.bottom > t.top; }).map((b) => 'the toast covers the "' + b.textContent.trim() + '" button');
+    return [...document.querySelectorAll('.pane:not([hidden]) .vb > *, .tdnav button')].filter((b) => { const r = b.getBoundingClientRect(); return r.height && r.left < t.right && r.right > t.left && r.top < t.bottom && r.bottom > t.top; }).map((b) => 'the toast covers the "' + b.textContent.trim() + '" button');
   }) },
   // The daily run has a problem: the banner.
   { name: 'today-banner', url: `${NO_RUN}/`, act: async (page) => { await expect(page.locator('.banner')).toBeVisible(); } },
@@ -288,5 +288,19 @@ test('Applications: a refused change is reported and kept; an accepted one reloa
   if (!(await page.locator(`#${id}`).evaluate((d) => d.open))) problems.push('after saving, the panel is not open again');
   await expect(page.locator('#toast-msg')).toContainText('Step added');
   await ctx.close();
+  expect(problems, problems.join('\n')).toEqual([]);
+});
+
+// Today fits one screen: every job, with its decision buttons and Previous / Next, without scrolling (owner, Nov 23).
+test('Today: every job fits on one screen', async ({ page }, info) => {
+  const problems = [];
+  await page.goto('/');
+  const n = await page.locator('.pane').count();
+  for (let i = 0; i < n; i += 1) {
+    const r = await page.evaluate(() => ({ id: document.querySelector('.pane:not([hidden])').id, over: document.documentElement.scrollHeight - innerHeight, nav: document.querySelector('.tdnav').getBoundingClientRect().bottom }));
+    if (r.over > 0) problems.push(`${r.id}: the page runs ${r.over}px past the screen`);
+    if (r.nav > info.project.use.viewport.height) problems.push(`${r.id}: Previous / Next sit below the screen`);
+    if (i < n - 1) await page.locator('[data-move="1"]').click();
+  }
   expect(problems, problems.join('\n')).toEqual([]);
 });

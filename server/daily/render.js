@@ -509,6 +509,61 @@ body.clean main { max-width:1440px; } body.clean .top .in { max-width:1392px; } 
   .prog2 i.b-hi { background:#1FA873; } .prog2 i.b-mid { background:#5B97F2; } .prog2 i.b-lo { background:#F0A35E; } .prog2 i.on { opacity:1; transform:scaleY(1.4); } .prog2 i.d-ap, .prog2 i.d-sv { opacity:1; background:#101114; } .prog2 i.d-no { opacity:1; background:#B4BAC5; }
   body.clean .toast { top:76px; bottom:auto; }
 }
+/* Today on one screen: the job, the decision and the evidence fit without scrolling (owner, Nov 23). */
+body.clean main:has(.today2) { padding-top:0; padding-bottom:0; }
+.board.today2 { padding-top:14px; padding-bottom:12px; }
+.phm { display:flex; align-items:center; gap:8px; } .phm b { font:700 40px/1 var(--sans); letter-spacing:-.04em; } .phm span { font-size:12.5px; line-height:1.3; color:#393D47; }
+.today2 .verdict { grid-column:span 3; } .today2 .gapt { grid-column:span 1; }
+.today2 .verdict ul li, .today2 .warnt li { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.today2 .gapt .cap { display:-webkit-box; -webkit-line-clamp:4; -webkit-box-orient:vertical; overflow:hidden; }
+.today2 .rqmore { margin:6px 0 0; } .today2 .rqmore a { color:#101114; display:inline-block; padding:4px 0; }
+.today2 .tdhead { align-items:center; margin:0 0 12px; }
+.today2 .tdhead > div:first-child { display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 14px; }
+.today2 .tdhead h1 { font-size:24px; }
+.today2 .tdhead p { margin:0; font-size:14px; }
+.today2 .tdhead a { padding:12px 2px; }
+.today2 .tdcard .pane { padding:16px 20px 14px; }
+.today2 .ph { grid-template-columns:44px minmax(0,1fr) auto; align-items:center; gap:12px; } .today2 .lg.big { width:44px; height:44px; font-size:15px; }
+.today2 .pt h2 { font-size:21px; }
+.today2 .pt h2 a { color:#101114; text-decoration:none; } .today2 .pt h2 a:hover { text-decoration:underline; } .today2 .pt h2 a:focus-visible { outline:2px solid #101114; outline-offset:2px; } .today2 .pco .pay { color:#0B6A47; font-weight:600; }
+.today2 .bento { margin-top:12px; gap:10px; }
+.today2 .tile { padding:12px 14px; border-radius:14px; }
+.today2 .tile small { margin-bottom:6px; }
+.today2 .verdict .vt { font-size:19px; margin:0 0 6px; }
+.today2 .verdict ul { font-size:13px; gap:2px; }
+.today2 .vb { margin-top:10px; }
+.today2 .tile .t2 { font-size:16px; } .today2 .tile .cap { font-size:12.5px; margin-top:4px; }
+.today2 .bento .sm b { font-size:40px; }
+.today2 .bar { margin:8px 0 4px; }
+.today2 .rq li { grid-template-columns:96px minmax(0,1fr); padding:6px 0; }
+.today2 .rq b { display:block; font-size:13px; font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.today2 .warnt ul { font-size:13px; gap:2px; }
+.today2 .tdnav { margin-top:10px; }
+.today2 .tdnext { top:72px; }
+@media (max-width:1180px) { .today2 .verdict, .today2 .gapt { grid-column:1 / -1; } }
+@media (max-width:960px) {
+  /* The Next button and the progress strip move you on; the list of what is next would push the page past one screen. */
+  .today2 .tdnext { display:none; }
+}
+@media (max-width:720px) {
+  .board.today2 { padding:8px 12px 0; }
+  .today2 .tdhead { margin-bottom:8px; row-gap:4px; }
+  .today2 .tdhead a { padding:10px 2px; }
+  .today2 .tdnav { margin-top:8px; padding:0 0 8px; }
+  .today2 .evid .eh { row-gap:6px; } .today2 .bento { gap:8px; }
+  .today2 .verdict ul, .today2 .gapt .cap, .today2 .rq, .today2 .warnt { display:none; }
+  .today2 .verdict, .today2 .gapt, .today2 .evid { grid-column:1 / -1; }
+  .today2 .gapt .t2 { font-size:15px; }
+  .phm b { font-size:30px; } .phm span { display:none; }
+  .today2 .rqmore { display:none; }
+  /* The tab already says Today: keep the heading for screen readers, give its line to the job. */
+  .today2 .tdhead h1 { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+  body.clean:has(.today2) .fresh { font-size:10.5px; letter-spacing:.02em; gap:6px; }
+  .today2 .ph { grid-template-columns:minmax(0,1fr) auto; } .today2 .ph .lg.big { display:none; }
+  .today2 .pt h2 { font-size:19px; } .today2 .verdict .vt { font-size:17px; }
+  /* Very long titles and places: two lines each on Today (the whole text is on the full posting). */
+  .today2 .pt h2 a, .today2 .pco { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+}
 .gapstamp { font:500 10.5px var(--mono); letter-spacing:.1em; text-transform:uppercase; color:var(--desk-amber); border:2px solid currentColor; border-radius:4px; padding:1px 5px; transform:rotate(-4deg); display:inline-block; }
 .paper .gapstamp { color:var(--amber); }
 .gapcol .muted, .gapcol .num.muted { color:var(--desk-muted); }

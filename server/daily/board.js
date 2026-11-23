@@ -140,7 +140,10 @@ function item(r, i, now, mine) {
 }
 
 /** The detail: verdict and actions, the gap, the score, the evidence table, how to apply, and plain facts. */
-function pane(r, i, now, ctx) {
+const RQ_COMPACT = 6; // requirements shown on Today; the rest are a click away
+// compact (Today): one screen, no scrolling. Posted and pay join the company line, requirements take one
+// line each, and the tiles the job page already has (prepare, posted, pay, company) stay there.
+function pane(r, i, now, ctx, { compact = false } = {}) {
   const s = r.summary || { skills: [], mustHave: [], flags: [] };
   const mg = monogram(r.company);
   const n = Math.round(Number(r.score) || 0);
@@ -168,11 +171,12 @@ function pane(r, i, now, ctx) {
     ? `<div class="tile gapt"><small>Gap to address</small><p class="t2">${esc(shorten(gap.text, 70))}</p><p class="cap">${esc(gap.note)}.${gap.st === 'part' && /degree/i.test(gap.text) && ctx.years ? ` Your profile shows ${ctx.years} years of hands-on work; say so plainly.` : ''}</p></div>`
     : `<div class="tile gapt none"><small>Gaps</small><p class="t2">None found</p><p class="cap">Everything this posting asks for that we could read is backed by your profile.</p></div>`;
   const rank = ctx.rank.get(r.dedupe_key);
-  const match = `<div class="tile matcht"><small>Match</small><div class="sm"><b class="f-${b.cls}">${n}</b>${rank ? `<span>#${rank} of ${ctx.shownN} today</span>` : ''}</div><p class="cap">How much of what this posting asks for your profile backs up, plus place and recency.</p></div>`;
+  const match = `<div class="tile matcht"><small>Match</small><div class="sm"><b class="f-${b.cls}">${n}</b>${rank ? `<span>#${rank} of ${ctx.shownN} today</span>` : ''}</div>${compact ? '' : '<p class="cap">How much of what this posting asks for your profile backs up, plus place and recency.</p>'}</div>`;
   const evid = reqs.length ? `<div class="tile s4 evid"><div class="eh"><small>What they ask, and your evidence</small><div class="tally"><span class="t sup">${count('sup')} supported</span>${count('part') ? `<span class="t part">${count('part')} partial</span>` : ''}${count('none') ? `<span class="t none">${count('none')} not evidenced</span>` : ''}</div></div>
 <div class="bar" aria-hidden="true">${reqs.map((q) => `<i class="${q.st}"></i>`).join('')}</div>
-<ol class="rq">${reqs.map((q) => `<li class="${q.st}"><span class="st">${{ sup: 'Supported', part: 'Partial', none: 'Not evidenced' }[q.st]}</span><div><b>${esc(shorten(q.text, 150))}</b><p>${q.quote ? `“${esc(shorten(q.note, 120))}”` : esc(q.note)}</p></div></li>`).join('')}</ol>
-<p class="cap">“Not evidenced” means your profile doesn't show it yet, not that you can't do it.</p></div>` : '';
+<ol class="rq">${reqs.map((q) => `<li class="${q.st}"><span class="st">${{ sup: 'Supported', part: 'Partial', none: 'Not evidenced' }[q.st]}</span><div><b${compact ? ` title="${esc(q.text)}"` : ''}>${esc(shorten(q.text, 150))}</b>${compact ? '' : `<p>${q.quote ? `“${esc(shorten(q.note, 120))}”` : esc(q.note)}</p>`}</div></li>`).slice(0, compact ? RQ_COMPACT : Infinity).join('')}</ol>
+${compact && reqs.length > RQ_COMPACT ? `<p class="cap rqmore"><a href="/job/${key}">${reqs.length - RQ_COMPACT} more on the full posting</a></p>` : ''}
+${compact ? '' : '<p class="cap">“Not evidenced” means your profile doesn\'t show it yet, not that you can\'t do it.</p>'}</div>` : '';
   const prep = shown && (sup[0] || gap) ? `<div class="tile s2 prep"><small>For your application</small><div class="pp">${sup[0] ? `<div><b>Lead with</b><p>“${esc(shorten(sup[0].note, 110))}”, the evidence that covers the most of what they ask.</p></div>` : ''}${gap ? `<div><b>Address</b><p>${esc(shorten(gap.text, 80))}: ${esc(gap.note.charAt(0).toLowerCase() + gap.note.slice(1))}.</p></div>` : ''}</div></div>` : '';
   const postedT = `<div class="tile factt"><small>Posted</small><p class="t2 dot ok">${posted != null ? (posted === 0 ? 'Today' : `${posted} days ago`) : 'Unknown'}</p><p class="cap">${r.deadline ? 'The posting mentions a closing date.' : 'The posting gives no closing date.'}</p></div>`;
   const payT = `<div class="tile factt"><small>Pay</small><p class="t2 dot${s.pay ? ' ok' : ''}">${s.pay ? esc(s.pay) : 'Not listed'}</p><p class="cap">${s.pay ? 'As listed in the posting.' : ctx.market ? `For reference: DFW postings that list pay (${ctx.market.n}, all roles) have a median of $${Math.round(ctx.market.median / 1000)}k.` : ''}</p></div>`;
@@ -180,10 +184,10 @@ function pane(r, i, now, ctx) {
   const co = `<div class="tile s4 co"><small>Company</small><span><b>${esc(r.company)}</b>${open ? ` · ${open} open role${open === 1 ? '' : 's'} here` : ''}</span>${r.employer_slug ? `<a href="/company/${esc(encodeURIComponent(r.employer_slug))}">Company page →</a>` : ''}</div>`;
   const warnT = warn.length ? `<div class="tile s4 warnt"><small>Heads up</small><ul>${warn.slice(0, 3).map((w) => `<li>${esc(shorten(w, 160))}</li>`).join('')}</ul></div>` : '';
   return `<article class="pane" id="pane-${i}" aria-labelledby="pt-${i}"${i === 0 ? '' : ' hidden'}>
-<header class="ph"><span class="lg big" aria-hidden="true">${esc(mg.letters)}</span><div class="pt"><h2 id="pt-${i}">${esc(r.title)}</h2>
-<p class="pco">${esc(r.company)} · ${esc(places(r.location))}${s.setup ? ` · ${esc(s.setup)}` : ''}</p></div></header>
-<div class="bento">${verdict}${gapTile}${match}${evid}${warnT}${prep}${postedT}${payT}${co}</div>
-<p class="full"><a href="/job/${key}">Full posting and history →</a></p>
+<header class="ph"><span class="lg big" aria-hidden="true">${esc(mg.letters)}</span><div class="pt"><h2 id="pt-${i}">${compact ? `<a href="/job/${key}" title="Full posting and history">${esc(r.title)}</a>` : esc(r.title)}</h2>
+<p class="pco">${esc(r.company)} · ${esc(places(r.location))}${s.setup ? ` · ${esc(s.setup)}` : ''}${compact ? ` · Posted ${posted == null ? 'date unknown' : posted === 0 ? 'today' : `${posted} days ago`} · ${s.pay ? `<span class="pay">${esc(s.pay)}</span>` : 'Pay not listed'}` : ''}</p></div>${compact ? `<div class="phm" aria-label="Match ${n} of 100${rank ? `, number ${rank} of ${ctx.shownN} today` : ''}"><b class="f-${b.cls}" aria-hidden="true">${n}</b><span aria-hidden="true">match${rank ? `<br>#${rank} of ${ctx.shownN}` : ''}</span></div>` : ''}</header>
+<div class="bento">${verdict}${gapTile}${compact ? '' : match}${evid}${warnT}${compact ? '' : `${prep}${postedT}${payT}${co}`}</div>
+${compact ? '' : `<p class="full"><a href="/job/${key}">Full posting and history →</a></p>`}
 </article>`;
 }
 
@@ -302,7 +306,7 @@ export function renderTodayFocus({ status, nav, now, nonce, rows, ctx, counts })
   const start = Math.max(0, rows.findIndex((r) => !r.action));
   const dash = rows.map((r, i) => `<button type="button" class="dash b-${bandOf(r.score).cls}${r.action ? ` ${DASH[r.action] || ''}` : ''}" data-i="${i}" aria-label="${esc(`${r.title} at ${r.company}, match ${Math.round(r.score)}${r.action ? `, ${DECIDED[r.action]}` : ''}`)}"${i === start ? ' aria-current="true"' : ''}></button>`).join('');
   const next = rows.map((r, i) => `<li data-i="${i}" hidden><button type="button" class="nx" data-i="${i}"><b class="f-${bandOf(r.score).cls}">${Math.round(r.score)}</b><span><strong>${esc(r.title)}</strong>${esc(r.company)}</span></button></li>`).join('');
-  const panes = rows.map((r, i) => pane(r, i, now, ctx)).join('');
+  const panes = rows.map((r, i) => pane(r, i, now, ctx, { compact: true })).join('');
   const body = `<div class="board today2" data-start="${start}">
 <header class="tdhead"><div><h1>Today</h1><p><span>${esc(dayName(now))}</span> · <b class="num" data-left>${left}</b> to decide · <a href="/done">Done</a> · <a href="/filtered">Filtered out</a></p></div>
 <div class="prog" role="group" aria-label="Today's jobs">${dash}</div><div class="prog2" aria-hidden="true">${rows.map((r, i) => `<i class="b-${bandOf(r.score).cls}${r.action ? ` ${DASH[r.action] || ''}` : ''}${i === start ? ' on' : ''}"></i>`).join('')}</div></header>
