@@ -323,6 +323,23 @@ body.clean { --desk:#FFFFFF; --desk-2:#F4F4F1; --desk-ink:#141413; --desk-muted:
 .tab span { font-weight:500; font-variant-numeric:tabular-nums; }
 .tab:hover { color:var(--desk-ink); } .tab.on { color:var(--desk-ink); border-bottom-color:#141413; }
 .whyrow { display:flex; flex-wrap:wrap; gap:8px; margin:14px 0 0; }
+/* Companies: Watching / Not read, and the searchable list of employers Clearlist can't read. */
+.covtabs, .covsearch, .covlist, .page-h + .covtabs + .covsearch + .whyrow, .covtabs ~ .note { max-width:820px; margin-left:auto; margin-right:auto; }
+.covtabs { display:flex; gap:8px; margin-bottom:16px; }
+.covtabs a { display:inline-flex; align-items:center; gap:6px; min-height:44px; padding:0 14px; border-radius:10px; border:1px solid #D9D9D4; color:var(--desk-ink); text-decoration:none; font:600 14px var(--sans); }
+.covtabs a span { color:var(--desk-muted); font-weight:500; font-variant-numeric:tabular-nums; }
+.covtabs a[aria-current="page"] { background:#141413; border-color:#141413; color:#fff; } .covtabs a[aria-current="page"] span { color:#D9D9D4; }
+.covsearch { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.covsearch label { font:500 13px var(--sans); color:var(--desk-muted); width:100%; }
+.covsearch input { flex:1 1 220px; min-width:0; min-height:44px; padding:0 12px; border-radius:10px; border:1px solid #BDBDB6; background:transparent; color:var(--desk-ink); font:400 15px var(--sans); box-sizing:border-box; }
+.covsearch button { min-height:44px; padding:0 16px; border-radius:10px; border:0; background:#141413; color:#fff; font:600 14px var(--sans); cursor:pointer; }
+.covsearch input:focus-visible, .covsearch button:focus-visible, .covtabs a:focus-visible, .covlist a:focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
+.covlist { list-style:none; padding:0; margin-top:16px; margin-bottom:0; }
+.covlist li { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 0; border-top:1px solid #E2E2DD; }
+.covlist li > div { min-width:0; } .covlist li > div > a { color:var(--desk-ink); font:600 15px var(--sans); overflow-wrap:anywhere; }
+.covlist small { display:block; color:var(--desk-muted); font-size:13px; margin-top:2px; }
+.covlist .covgo { flex:none; display:inline-flex; align-items:center; min-height:44px; color:var(--desk-ink); font:500 13.5px var(--sans); }
+@media (max-width:600px) { .covlist li { flex-direction:column; align-items:flex-start; gap:2px; } }
 .wc { display:inline-flex; align-items:center; gap:6px; min-height:36px; padding:0 12px; border-radius:999px; border:1px solid #D9D9D4; color:var(--desk-ink); text-decoration:none; font:500 13px var(--sans); transition:background-color .16s var(--ease); }
 .wc span { color:var(--desk-muted); font-variant-numeric:tabular-nums; } .wc:hover { background:#F6F6F3; } .wc.on { background:#141413; border-color:#141413; color:#fff; } .wc.on span { color:#D9D9D4; }
 .md { display:grid; grid-template-columns:minmax(320px, 420px) minmax(0,1fr); gap:28px; align-items:start; margin-top:16px; }
@@ -420,6 +437,7 @@ body.clean main { max-width:1440px; } body.clean .top .in { max-width:1392px; } 
 .verdict.v-off { background:#F3F4F6; border-color:#E6E8ED; color:#101114; }
 .verdict small { color:#0B6A47; } .verdict.v-mid small { color:#1D4FB0; } .verdict.v-lo small { color:#8A4306; } .verdict.v-off small { color:#5A5F6B; }
 .verdict .vt { font:600 26px/1.2 var(--sans); letter-spacing:-.02em; margin:0 0 12px; }
+.verdict .lchk { margin:0 0 12px; padding:10px 12px; border-radius:12px; background:#FFF4E5; border:1px solid #F5D0AC; color:#4A2A0A; font-size:14px; line-height:1.45; } .verdict .lchk b { color:#7A3A06; }
 .verdict ul { list-style:none; margin:0; padding:0; display:grid; gap:6px; font-size:14px; line-height:1.45; color:#1E3A30; }
 .verdict.v-mid ul { color:#1C2E55; } .verdict.v-lo ul { color:#4A2A10; } .verdict.v-off ul { color:#393D47; }
 .vb { display:flex; flex-wrap:wrap; gap:8px; margin-top:16px; }
@@ -580,7 +598,7 @@ body.clean main:has(.today2) { padding-top:12px; padding-bottom:40px; }
   /* Very long titles and places stop at three lines on a phone (all of it is on the full posting). */
   .today2 .pt h2 a, .today2 .pco { display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
   /* On a phone the decision comes straight after the verdict line, so it is on the first screen. */
-  .today2 .verdict { display:flex; flex-direction:column; } .today2 .verdict .vb { order:1; margin:4px 0 12px; } .today2 .verdict ul { order:2; }
+  .today2 .verdict { display:flex; flex-direction:column; } .today2 .verdict .vb { order:1; margin:4px 0 12px; } .today2 .verdict ul, .today2 .verdict .lchk { order:2; }
 }
 .gapstamp { font:500 10.5px var(--mono); letter-spacing:.1em; text-transform:uppercase; color:var(--desk-amber); border:2px solid currentColor; border-radius:4px; padding:1px 5px; transform:rotate(-4deg); display:inline-block; }
 .paper .gapstamp { color:var(--amber); }

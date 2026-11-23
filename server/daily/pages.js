@@ -3,6 +3,7 @@
 // models built in app.js; every store value goes through esc() or safeUrl(). Wave 1 is read-only:
 // the pipeline, profile editing and résumé tailoring arrive as separate reviewed steps.
 import { esc, safeUrl, when, evidence, reasonText, pageLayout as layout, band, places, plural, daysAgo, shorten, scoreOf, ruler, LOC_SHORT, SVG } from './render.js';
+import { NOT_READ } from '../sourcing/reads.js';
 
 const LOC_NAME = { dfw: 'DFW', remote_us: 'Remote (US)', texas: 'Texas', us_other: 'Elsewhere in the US', remote_other: 'Remote (non-US)', non_us: 'Outside the US', unknown: 'Unclear' };
 const scoreCell = (v) => { const n = v == null || v === '' ? NaN : Number(v); return Number.isFinite(n) ? `<span class="sc ${band(n)[0]}">${Math.round(n)}</span>` : '<span class="muted">—</span>'; };
@@ -83,9 +84,35 @@ ${rows.map((r) => `<tr><td>${scoreCell(r.score)}</td><td><a href="/job/${esc(enc
 }
 
 // ---------- Companies ----------
-export function renderCompanies({ status, nav, now, nonce, model }) {
+// The Companies views: everyone watched, or the employers Clearlist cannot read (searchable, with
+// a link to look at their openings yourself).
+const COVERAGE_LABEL = new Map(NOT_READ);
+export function coverageQuery(params) {
+  const view = params.get('view') === 'unread' ? 'unread' : '';
+  const why = COVERAGE_LABEL.has(params.get('why')) ? params.get('why') : '';
+  return { view, why, q: String(params.get('q') || '').trim().slice(0, 80) };
+}
+function coverageView(cov, query) {
+  const counts = new Map(NOT_READ.map(([id]) => [id, 0]));
+  for (const c of cov.notRead) counts.set(c.reason, counts.get(c.reason) + 1);
+  const needle = query.q.toLowerCase();
+  const list = cov.notRead.filter((c) => (!query.why || c.reason === query.why) && (!needle || c.name.toLowerCase().includes(needle)));
+  const href = (over) => { const p = new URLSearchParams({ view: 'unread', q: query.q, why: query.why, ...over }); for (const k of [...p.keys()]) if (!p.get(k)) p.delete(k); return `/companies?${p}`; };
+  const chips = NOT_READ.filter(([id]) => counts.get(id)).map(([id, label]) => `<a class="wc${query.why === id ? ' on' : ''}" href="${esc(href({ why: query.why === id ? '' : id }))}"${query.why === id ? ' aria-current="true"' : ''}>${esc(label)} <span>${counts.get(id)}</span></a>`).join('');
+  return `<form class="covsearch" method="get" action="/companies" role="search"><input type="hidden" name="view" value="unread">${query.why ? `<input type="hidden" name="why" value="${esc(query.why)}">` : ''}<label for="covq">Find an employer</label><input id="covq" name="q" type="search" value="${esc(query.q)}" autocomplete="off"><button type="submit">Search</button></form>
+<div class="whyrow">${chips}</div>
+${list.length ? `<ul class="covlist">${list.slice(0, 200).map((c) => `<li><div><a href="/company/${esc(encodeURIComponent(c.slug))}">${esc(c.name)}</a><small>${esc(COVERAGE_LABEL.get(c.reason))}${c.city ? ` · ${esc([c.city, c.state].filter(Boolean).join(', '))}` : ''}</small></div>${c.url ? `<a class="covgo" href="${esc(safeUrl(c.url))}" target="_blank" rel="noopener noreferrer">Their careers page ↗</a>` : '<span class="muted">No website on file</span>'}</li>`).join('')}</ul>${list.length > 200 ? `<p class="note">Showing 200 of ${list.length}. Search to narrow it down.</p>` : ''}` : '<p class="note">No employer matches that.</p>'}`;
+}
+
+export function renderCompanies({ status, nav, now, nonce, model, coverage: cov = null, query = { view: '' } }) {
   const hiring = model.filter((c) => c.open_jobs > 0);
-  const body = `<div class="page-h"><p class="lede">${plural(model.length, 'employer')} watched across DFW.</p><p><span class="num">${hiring.length}</span> have open roles right now; boards checked cleanly for <span class="num">${model.filter((c) => c.boards_ok).length}</span>.</p></div>
+  const unread = cov ? cov.notRead.length : 0;
+  const tabs = cov ? `<nav class="covtabs" aria-label="Companies"><a href="/companies"${query.view ? '' : ' aria-current="page"'}>Watching <span>${cov.total}</span></a><a href="/companies?view=unread"${query.view === 'unread' ? ' aria-current="page"' : ''}>Not read <span>${unread}</span></a></nav>` : '';
+  if (cov && query.view === 'unread') {
+    const body = `<div class="page-h"><p class="lede">Clearlist can't read ${plural(unread, 'employer')} of ${cov.total}.</p><p>Their openings never reach Today. For the ones you care about, check their own careers page.</p></div>${tabs}${coverageView(cov, query)}`;
+    return layout({ title: 'Companies', active: '/companies', status, nav, now, body, nonce, theme: 'clean' });
+  }
+  const body = `<div class="page-h"><p class="lede">${plural(model.length, 'employer')} watched across DFW.</p><p><span class="num">${hiring.length}</span> have open roles right now; Clearlist reads the job boards of <span class="num">${cov ? cov.read : model.filter((c) => c.boards_ok).length}</span>.</p></div>${tabs}
 <div class="regwrap"><table class="register"><thead><tr><th scope="col">Company</th><th scope="col">Open</th><th scope="col">Ever posted</th><th scope="col">Where</th><th scope="col">Boards</th></tr></thead><tbody>
 ${model.slice(0, 300).map((c) => `<tr><td><a href="/company/${esc(encodeURIComponent(c.slug))}">${esc(c.name)}</a></td><td class="num">${c.open_jobs ? `<b>${c.open_jobs}</b>` : '<span class="muted">0</span>'}</td><td class="num">${c.all_jobs}</td><td>${esc([c.city, c.state].filter(Boolean).join(', '))}</td><td class="num">${c.boards_ok}/${c.boards} ok</td></tr>`).join('')}
 </tbody></table></div>${model.length > 300 ? `<p class="note">Showing 300 of ${model.length}, most open roles first.</p>` : ''}`;

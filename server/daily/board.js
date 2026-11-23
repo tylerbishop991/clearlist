@@ -13,8 +13,11 @@ export const WHY = [
   ['other', 'Other rules', 'Agencies, deal-breakers and your other switches.', () => true],
 ];
 const WHY_IDS = new Set(WHY.map((w) => w[0]));
-const GHOST_DAYS = 60;
 const PAGE = 40;
+// Listing check thresholds. A weak sign alone is only a fact; one strong sign or two weak ones
+// make "Check before applying". Clearlist's own missed reads never count: only a board that is
+// failing, and has been for a few days, says the job could not be confirmed.
+export const LISTING = { weakDays: 30, strongDays: 45, unconfirmedDays: 3 };
 
 /** The reasons a hidden job was held back, as WHY ids (a job can have several). */
 export function whyOf(row) {
@@ -28,14 +31,27 @@ export function whyOf(row) {
   return [...out];
 }
 
-/** Why a job may be a ghost listing (open long ago, reposted under new ids, or reopened), or []. */
-export function ghostSigns(row, now) {
-  const out = [];
+/**
+ * Is this listing likely still taking applications? From the employer's posted date, reposts and
+ * long reopenings, and whether its board has been failing (see listingSignals). Returns
+ * { check: [...signs] } when the job should be checked before applying (else check is []), and
+ * `note`: a lone weak sign, shown as a plain fact.
+ */
+export function listingCheck(row, now) {
+  const strong = [];
+  const weak = [];
   const age = daysAgo(row.posted_at, now);
-  if (age != null && age >= GHOST_DAYS) out.push(`posted ${age} days ago`);
-  if (row.copies > 1) out.push(`reposted ${row.copies - 1}×`);
-  if (row.reopened) out.push('closed, then reopened');
-  return out;
+  if (age != null && age >= LISTING.strongDays) strong.push(`posted ${age} days ago`);
+  else if (age != null && age >= LISTING.weakDays) weak.push(`posted ${age} days ago`);
+  const reposts = Number(row.reposts) || 0;
+  if (reposts) (reposts >= 2 ? strong : weak).push(`reposted ${reposts === 1 ? 'once' : `${reposts} times`} in 90 days`);
+  if (Number(row.long_reopens) > 0) strong.push('taken down for a week or more, then put back up');
+  const unconfirmed = daysAgo(row.last_seen_at, now);
+  if (row.board_status === 'error' && unconfirmed != null && unconfirmed >= LISTING.unconfirmedDays) {
+    strong.push(`not confirmed since ${new Date(row.last_seen_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}: Clearlist could not read the employer's job board`);
+  }
+  const check = strong.length || weak.length >= 2 ? [...strong, ...weak] : [];
+  return { check, note: check.length ? null : (weak[0] || null) };
 }
 
 export function boardQuery(params) {
@@ -50,7 +66,7 @@ export function boardQuery(params) {
 
 /** Everything the page shows, from the board rows. Pure: easy to test. */
 export function boardModel(rows, query, now) {
-  const all = rows.map((r) => ({ ...r, why: whyOf(r), ghost: ghostSigns(r, now) }));
+  const all = rows.map((r) => { const c = listingCheck(r, now); return { ...r, why: whyOf(r), ghost: c.check, listingNote: c.note }; });
   const hidden = all.filter((r) => r.status !== 'shown');
   // Per reason: every job it held back, and the jobs it alone held back (loosen it and they come back).
   const reasons = WHY.map(([id, label, hint]) => {
@@ -136,7 +152,7 @@ function item(r, i, now, mine) {
 <span class="lg" aria-hidden="true">${esc(mg.letters)}</span>
 <span class="jm"><span class="jt">${esc(r.title)}</span><span class="jc">${esc(r.company)}<i aria-hidden="true">·</i>${esc(PLACE[r.loc_class] || places(r.location))}${pay ? `<i aria-hidden="true">·</i><em>${esc(pay)}</em>` : ''}</span>
 <span class="dots">${sk.length ? `<span class="dd" aria-hidden="true">${sk.map((s) => `<i${s.have ? ' class="h"' : ''}></i>`).join('')}</span><small>${sk.filter((s) => s.have).length}/${sk.length} skills${posted != null ? ` · ${esc(ago(posted))}` : ''}</small>` : `<small>${posted != null ? esc(`Posted ${ago(posted)}`) : ''}</small>`}</span>
-<span class="tgs"><span class="tg you" data-tag="${i}"${r.action ? '' : ' hidden'}>${r.action ? DECIDED[r.action] || '' : ''}</span>${r.ghost.length ? '<span class="tg ghost">Possible ghost</span>' : ''}${r.status !== 'shown' ? `<span class="tg">${esc(WHY_LABEL[r.why[0]] || 'Filtered')}</span>` : ''}</span></span>
+<span class="tgs"><span class="tg you" data-tag="${i}"${r.action ? '' : ' hidden'}>${r.action ? DECIDED[r.action] || '' : ''}</span>${r.ghost.length ? '<span class="tg ghost">Check before applying</span>' : ''}${r.status !== 'shown' ? `<span class="tg">${esc(WHY_LABEL[r.why[0]] || 'Filtered')}</span>` : ''}</span></span>
 <span class="rg">${ring(n, 44, 5)}<b class="f-${b.cls}">${n}</b><span class="sr">match ${n} of 100</span></span></a></li>`;
 }
 
@@ -158,14 +174,14 @@ function pane(r, i, now, ctx, { compact = false, part = 'main' } = {}) {
   const sup = reqs.filter((q) => q.st === 'sup' && q.quote);
   const gap = reqs.find((q) => q.st === 'part') || reqs.find((q) => q.st === 'none');
   const shown = r.status === 'shown';
-  const warn = [...(r.watch_out || []).filter((w) => !/^partial:/i.test(w)), ...(s.flags || []), ...(r.ghost.length ? [`Possible ghost listing: ${r.ghost.join(', ')}`] : [])];
+  const warn = [...(r.watch_out || []).filter((w) => !/^partial:/i.test(w)), ...(s.flags || [])];
   const reasons = [];
   if (sup[0]) reasons.push(`They ask for ${sup[0].text.charAt(0).toLowerCase()}${sup[0].text.slice(1)}. You have ${sup[0].note}.`);
   if (sk.length) reasons.push(sk.every((x) => x.have) ? `All ${sk.length} skills named in the posting are on your profile` : `${sk.filter((x) => x.have).length} of the ${sk.length} skills named in the posting are on your profile`);
   else if (sup[1]) reasons.push(`They ask for ${sup[1].text.charAt(0).toLowerCase()}${sup[1].text.slice(1)}. You have ${sup[1].note}.`);
   const headline = !shown ? 'Filtered out of your Today.' : n >= 80 ? 'Strong fit. Worth a tailored application.' : n >= 65 ? 'Good fit. Worth applying.' : 'Possible fit. Check the gaps first.';
   const verdict = shown
-    ? `<div class="tile s2 verdict v-${b.cls}"><small>Fit</small><p class="vt">${headline}</p>${reasons.length ? `<ul>${reasons.slice(0, 2).map((x) => `<li>✓ ${esc(shorten(x, 170))}</li>`).join('')}</ul>` : ''}
+    ? `<div class="tile s2 verdict v-${b.cls}"><small>Fit</small><p class="vt">${headline}</p>${r.ghost?.length ? `<p class="lchk"><b>Check before applying:</b> ${esc(r.ghost.join('; '))}. Open the posting and make sure it is still taking applications before you tailor anything.</p>` : ''}${reasons.length ? `<ul>${reasons.slice(0, 2).map((x) => `<li>✓ ${esc(shorten(x, 170))}</li>`).join('')}</ul>` : ''}
 <div class="vb" role="group" aria-label="Decide">${url ? `<a class="go" href="${url}" target="_blank" rel="noopener noreferrer">Apply on their site ↗</a>` : ''}<button type="button" class="ob" data-act="applied" data-key="${key}" data-i="${i}" aria-pressed="${r.action === 'applied'}">I applied</button><button type="button" class="ob save" data-act="${r.action === 'saved' ? 'cleared' : 'saved'}" data-key="${key}" data-i="${i}" aria-pressed="${r.action === 'saved'}">${r.action === 'saved' ? 'Saved' : 'Save'}</button><button type="button" class="ob quiet" data-act="not_for_me" data-key="${key}" data-i="${i}" aria-pressed="${r.action === 'not_for_me'}">Not for me</button></div></div>`
     : `<div class="tile s2 verdict v-off"><small>Fit</small><p class="vt">${headline}</p><ul>${(r.reasons || []).slice(0, 3).map((x) => `<li>${esc(reasonText(x))}</li>`).join('')}</ul>${url ? `<div class="vb"><a class="go" href="${url}" target="_blank" rel="noopener noreferrer">View posting ↗</a></div>` : ''}</div>`;
   const gapTile = gap
@@ -189,7 +205,7 @@ ${compact ? '' : '<p class="cap">“Not evidenced” means your profile doesn\'t
   const inl = (html) => (compact ? html.replace('class="tile ', 'class="tile inl ') : html);
   return `<article class="pane" id="pane-${i}" aria-labelledby="pt-${i}"${i === 0 ? '' : ' hidden'}>
 <header class="ph"><span class="lg big" aria-hidden="true">${esc(mg.letters)}</span><div class="pt"><h2 id="pt-${i}">${compact ? `<a href="/job/${key}" title="Full posting and history">${esc(r.title)}</a>` : esc(r.title)}</h2>
-<p class="pco">${esc(r.company)} · ${esc(places(r.location))}${s.setup ? ` · ${esc(s.setup)}` : ''}${compact ? ` · Posted ${posted == null ? 'date unknown' : posted === 0 ? 'today' : `${posted} days ago`} · ${s.pay ? `<span class="pay">${esc(s.pay)}</span>` : 'Pay not listed'}` : ''}</p></div>${compact ? `<div class="phm" aria-label="Match ${n} of 100${rank ? `, number ${rank} of ${ctx.shownN} today` : ''}"><b class="f-${b.cls}" aria-hidden="true">${n}</b><span aria-hidden="true">match${rank ? `<br>#${rank} of ${ctx.shownN}` : ''}</span></div>` : ''}</header>
+<p class="pco">${esc(r.company)} · ${esc(places(r.location))}${s.setup ? ` · ${esc(s.setup)}` : ''}${compact ? ` · Posted ${posted == null ? 'date unknown' : posted === 0 ? 'today' : `${posted} days ago`} · ${s.pay ? `<span class="pay">${esc(s.pay)}</span>` : 'Pay not listed'}${/^reposted/.test(r.listingNote || '') ? ` · ${esc(r.listingNote.charAt(0).toUpperCase() + r.listingNote.slice(1))}` : ''}` : ''}</p></div>${compact ? `<div class="phm" aria-label="Match ${n} of 100${rank ? `, number ${rank} of ${ctx.shownN} today` : ''}"><b class="f-${b.cls}" aria-hidden="true">${n}</b><span aria-hidden="true">match${rank ? `<br>#${rank} of ${ctx.shownN}` : ''}</span></div>` : ''}</header>
 <div class="bento">${verdict}${inl(gapTile)}${compact ? '' : match}${evid}${inl(warnT)}${compact ? '' : `${prep}${postedT}${payT}${co}`}</div>
 ${compact ? '' : `<p class="full"><a href="/job/${key}">Full posting and history →</a></p>`}
 </article>`;
@@ -199,7 +215,7 @@ export function renderJobsBoard({ status, nav, now, nonce, model, query }) {
   const m = model;
   const top = m.reasons.slice(0, 2).map((r) => `${esc(r.label.toLowerCase())} (${r.n})`).join(' and ');
   const tab = (id, label, n) => `<a class="tab${query.tab === id ? ' on' : ''}" href="${link(query, { tab: id, why: '', shown: 0 })}"${query.tab === id ? ' aria-current="page"' : ''}>${label} <span>${n}</span></a>`;
-  const whyChips = query.tab !== 'for-you' ? `<div class="whyrow">${m.reasons.map((r) => `<a class="wc${query.why === r.id ? ' on' : ''}" href="${link(query, { why: query.why === r.id ? '' : r.id, shown: 0 })}"${query.why === r.id ? ' aria-current="true"' : ''}>${esc(r.label)} <span>${r.n}</span></a>`).join('')}<a class="wc${query.why === 'ghost' ? ' on' : ''}" href="${link(query, { why: query.why === 'ghost' ? '' : 'ghost', shown: 0 })}"${query.why === 'ghost' ? ' aria-current="true"' : ''}>Possible ghost <span>${m.ghosts}</span></a></div>` : '';
+  const whyChips = query.tab !== 'for-you' ? `<div class="whyrow">${m.reasons.map((r) => `<a class="wc${query.why === r.id ? ' on' : ''}" href="${link(query, { why: query.why === r.id ? '' : r.id, shown: 0 })}"${query.why === r.id ? ' aria-current="true"' : ''}>${esc(r.label)} <span>${r.n}</span></a>`).join('')}<a class="wc${query.why === 'ghost' ? ' on' : ''}" href="${link(query, { why: query.why === 'ghost' ? '' : 'ghost', shown: 0 })}"${query.why === 'ghost' ? ' aria-current="true"' : ''}>Check before applying <span>${m.ghosts}</span></a></div>` : '';
   const intro = query.tab === 'for-you'
     ? `<p class="sub">${m.shownN ? `${plural(m.shownN, 'job')} matched your profile today.` : 'Nothing matched today.'} <a href="${link(query, { tab: 'filtered', shown: 0 })}">${m.hiddenN} more were filtered out</a>${top ? `, mostly ${top}` : ''}.</p>`
     : '<p class="sub">Every open job, and for the ones that did not make your list, the reason.</p>';

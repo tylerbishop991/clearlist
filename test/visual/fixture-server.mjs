@@ -61,8 +61,14 @@ function seed(store, withData) {
   const lake = JOBS.find(([c]) => c === 'Lakeshore Bank');
   const lakeJob = (id) => makeJob({ ats: 'greenhouse', boardKey: 'lakeshore-bank', externalId: id, company: lake[0], title: lake[1], location: lake[2], url: 'https://jobs.example/lakeshore-bank/2', postedAt: days(lake[3]), description: lake[4] });
   const lakeEmp = store.upsertEmployer({ slug: 'lakeshore-bank', name: lake[0] });
-  store.syncBoardJobs(lakeEmp, 'greenhouse', 'lakeshore-bank', [lakeJob('2')], days(40));
+  // Lakeshore's role was posted, taken down and posted again under new IDs twice in 90 days, so
+  // Today shows its listing check (a job closes on the second read that misses it).
+  store.syncBoardJobs(lakeEmp, 'greenhouse', 'lakeshore-bank', [lakeJob('91')], days(60));
+  store.syncBoardJobs(lakeEmp, 'greenhouse', 'lakeshore-bank', [], days(50));
+  store.syncBoardJobs(lakeEmp, 'greenhouse', 'lakeshore-bank', [], days(49));
+  store.syncBoardJobs(lakeEmp, 'greenhouse', 'lakeshore-bank', [lakeJob('90')], days(40));
   store.syncBoardJobs(lakeEmp, 'greenhouse', 'lakeshore-bank', [], days(30));
+  store.syncBoardJobs(lakeEmp, 'greenhouse', 'lakeshore-bank', [], days(29));
   for (const [i, [company, title, location, age, description]] of JOBS.entries()) {
     const slug = company.toLowerCase().replace(/[^a-z]+/g, '-');
     const emp = store.upsertEmployer({ slug, name: company });

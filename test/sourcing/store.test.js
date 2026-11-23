@@ -201,3 +201,51 @@ test('migration 4 marks earlier closures of still-listed jobs as filtered and ke
   assert.deepEqual(reasons, ['gone:null', 'kept:filtered']);
   assert.equal(db.prepare('SELECT good_total FROM employer_boards').get().good_total, 40);
 });
+
+test('listing signals: reposts in 90 days, reopenings only after a week away, and the board state', async () => {
+  const { listingSignals } = await import('../../server/sourcing/reads.js');
+  const { store, employerId } = setup();
+  const b = store.upsertBoard(employerId, { ats: 'greenhouse', boardKey: 'acme', supported: true, discoveredVia: 'seed-hint' });
+  // Job 1: missing on the 2nd, closed on the 3rd, back on the 12th (9 days away): a long reopening.
+  store.syncBoardJobs(employerId, 'greenhouse', 'acme', [job('1'), job('5', { title: 'SRE' })], at(1));
+  store.syncBoardJobs(employerId, 'greenhouse', 'acme', [job('5', { title: 'SRE' })], at(2));
+  store.syncBoardJobs(employerId, 'greenhouse', 'acme', [job('5', { title: 'SRE' })], at(3));
+  store.syncBoardJobs(employerId, 'greenhouse', 'acme', [job('1'), job('5', { title: 'SRE' })], at(12));
+  // Job 5: closed on the 14th, back on the 16th (2 days away): not counted. Then reposted under a new ID.
+  store.syncBoardJobs(employerId, 'greenhouse', 'acme', [job('1')], at(13));
+  store.syncBoardJobs(employerId, 'greenhouse', 'acme', [job('1')], at(14));
+  store.syncBoardJobs(employerId, 'greenhouse', 'acme', [job('1'), job('5', { title: 'SRE' })], at(16));
+  store.syncBoardJobs(employerId, 'greenhouse', 'acme', [job('1')], at(17));
+  store.syncBoardJobs(employerId, 'greenhouse', 'acme', [job('1')], at(18));
+  store.syncBoardJobs(employerId, 'greenhouse', 'acme', [job('1'), job('6', { title: 'SRE' })], at(19));
+  store.markBoard(b.id, { status: 'error', error: 'HTTP 404' });
+  const k1 = job('1').dedupeKey, k5 = job('5', { title: 'SRE' }).dedupeKey;
+  const s = listingSignals(store.db, [k1, k5, 'nope'], at(20));
+  assert.deepEqual([s.get(k1).long_reopens, s.get(k1).reposts], [1, 0]);
+  assert.deepEqual([s.get(k5).long_reopens, s.get(k5).reposts], [0, 1]);
+  assert.equal(s.get(k5).last_seen_at, at(19), 'the open copy (the repost)');
+  assert.equal(s.get(k1).board_status, 'error');
+  assert.equal(s.get('nope').last_seen_at, null);
+  assert.equal(listingSignals(store.db, [k5], '2027-03-01T00:00:00.000Z').get(k5).reposts, 0, 'older than 90 days');
+});
+
+test('coverage: each employer counted once; the unread ones get one plain reason and a place to look', async () => {
+  const { coverage } = await import('../../server/sourcing/reads.js');
+  const store = openStore(':memory:');
+  const emp = (slug, domain = `${slug}.test`) => store.upsertEmployer({ slug, name: slug.toUpperCase(), domain, provenance: { source: 'test' } });
+  const board = (e, ats, key, status, error = null, url = null) => {
+    const b = store.upsertBoard(e, { ats, boardKey: key, supported: true, discoveredVia: 'seed-hint', url });
+    store.markBoard(b.id, { status, error });
+  };
+  const read = emp('read'); board(read, 'greenhouse', 'read', 'ok'); board(read, 'lever', 'read', 'error', 'HttpError: HTTP 404 for x');
+  board(emp('blocked'), 'workday', 'b', 'error', 'HttpError: HTTP 401 for x');
+  board(emp('busy'), 'workday', 'c', 'error', 'HttpError: HTTP 429 for x');
+  board(emp('moved'), 'greenhouse', 'd', 'error', 'HttpError: HTTP 404 for x');
+  board(emp('sitemap'), 'sitemap', 'https://sitemap.test', 'empty', 'no sitemap URLs found');
+  emp('nothing', null);
+  const c = coverage(store.db);
+  assert.deepEqual([c.total, c.read], [6, 1], 'an employer with one working board is read, whatever its other boards say');
+  assert.deepEqual(Object.fromEntries(c.notRead.map((x) => [x.slug, x.reason])), { blocked: 'blocked', busy: 'refused', moved: 'address', nothing: 'none', sitemap: 'nolist' });
+  assert.equal(c.notRead.find((x) => x.slug === 'moved').url, 'https://moved.test');
+  assert.equal(c.notRead.find((x) => x.slug === 'nothing').url, null);
+});

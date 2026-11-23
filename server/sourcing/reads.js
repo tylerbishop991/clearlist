@@ -61,6 +61,46 @@ export function companies(db) {
     FROM employers e ORDER BY open_jobs DESC, e.name`).all();
 }
 
+// Why Clearlist is not reading an employer, in plain words. The first that fits wins: a board that
+// blocks reading outranks a wrong address, and so on down to no board at all.
+export const NOT_READ = [
+  ['blocked', 'Their job board blocks automated reading'],
+  ['refused', 'Their job board refused or timed out'],
+  ['address', 'Clearlist has the wrong job board address'],
+  ['nolist', 'Clearlist could not find a job list on their site'],
+  ['unsupported', 'Uses a job system Clearlist can\'t read yet'],
+  ['none', 'No job board found yet'],
+];
+function notReadReason(boards) {
+  const errs = boards.filter((b) => b.status === 'error').map((b) => String(b.last_error || ''));
+  if (errs.some((e) => /HTTP 40[13]\b/.test(e))) return 'blocked';
+  if (errs.some((e) => /HTTP (4(08|22|29)|5\d\d)\b|timeout|ETIMEDOUT|ECONNRESET/i.test(e))) return 'refused';
+  if (errs.length) return 'address';
+  if (boards.some((b) => b.status === 'empty')) return 'nolist';
+  if (boards.some((b) => b.status === 'unsupported')) return 'unsupported';
+  return 'none';
+}
+
+/**
+ * Every employer, counted once: read (at least one board read cleanly) or not, and for those not
+ * read, why and where to look yourself (a careers page Clearlist found, else their website).
+ */
+export function coverage(db) {
+  const boards = db.prepare('SELECT employer_id, status, last_error, board_url FROM employer_boards').all();
+  const by = new Map();
+  for (const b of boards) (by.get(b.employer_id) || by.set(b.employer_id, []).get(b.employer_id)).push(b);
+  const employers = db.prepare('SELECT id, slug, name, domain, city, state FROM employers ORDER BY name COLLATE NOCASE').all();
+  const notRead = [];
+  let read = 0;
+  for (const e of employers) {
+    const bs = by.get(e.id) || [];
+    if (bs.some((b) => b.status === 'ok')) { read++; continue; }
+    const url = bs.find((b) => b.board_url && b.status !== 'error')?.board_url || (e.domain ? `https://${e.domain}` : null);
+    notRead.push({ slug: e.slug, name: e.name, city: e.city, state: e.state, reason: notReadReason(bs), url });
+  }
+  return { total: employers.length, read, notRead };
+}
+
 /** One employer: its boards, every job it has posted, the events on them, and your decisions. */
 export function companyBySlug(db, slug) {
   const employer = db.prepare('SELECT * FROM employers WHERE slug = ?').get(slug);
@@ -113,6 +153,29 @@ export function jobBoard(db, runDate = null) {
     WHERE m.run_date = ? AND j.closed_at IS NULL
     ORDER BY m.score DESC, m.dedupe_key`).all(run);
   return { runDate: run, rows: rows.map((r) => ({ ...r, reasons: parse(r.reasons, []), shown_because: parse(r.shown_because, []), watch_out: parse(r.watch_out, []), action: r.action === 'cleared' ? null : r.action })) };
+}
+
+/**
+ * What can tell a live listing from a stale one, per dedupe key: reposts (a new ID after an earlier
+ * copy was closed) in the last 90 days, reopenings after a closure of a week or more (a shorter gap
+ * is usually a bad read), when the open copy was last seen, and whether its employer's board is
+ * failing. Copies open at the same time are not a sign: they are usually several openings.
+ */
+export function listingSignals(db, keys, asOf = new Date().toISOString()) {
+  const out = new Map();
+  if (!keys.length) return out;
+  const since = new Date(Date.parse(asOf) - 90 * 86400000).toISOString();
+  const rows = db.prepare(`
+    SELECT k.value AS dedupe_key,
+      (SELECT COUNT(*) FROM job_events ev JOIN sourced_jobs c ON c.id = ev.job_id WHERE c.dedupe_key = k.value AND ev.event = 'reposted' AND ev.at >= ?) AS reposts,
+      (SELECT COUNT(*) FROM job_events ev JOIN sourced_jobs c ON c.id = ev.job_id WHERE c.dedupe_key = k.value AND ev.event = 'reopened' AND ev.at >= ?
+        AND julianday(ev.at) - julianday((SELECT MAX(p.at) FROM job_events p WHERE p.job_id = ev.job_id AND p.event = 'closed' AND p.at < ev.at)) >= 7) AS long_reopens,
+      j.last_seen_at, b.status AS board_status
+    FROM json_each(?) k
+    LEFT JOIN sourced_jobs j ON j.id = (SELECT c.id FROM sourced_jobs c WHERE c.dedupe_key = k.value ORDER BY (c.closed_at IS NULL) DESC, c.last_seen_at DESC LIMIT 1)
+    LEFT JOIN employer_boards b ON b.ats = j.ats AND b.board_key = j.board_key AND b.employer_id = j.employer_id`).all(since, since, JSON.stringify(keys));
+  for (const r of rows) out.set(r.dedupe_key, r);
+  return out;
 }
 
 /** Descriptions for a few jobs by id (for pay and setup on the visible page only). */
