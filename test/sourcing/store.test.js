@@ -75,13 +75,44 @@ test('a job still listed but set aside by the title rules is filtered, never clo
   assert.equal(nine, 'opened');
 });
 
-test('a partial read only closes after a week of missing', () => {
+test('a partial read only closes after 5 missed reads over a week', () => {
   const { store, employerId } = setup();
   store.syncBoardJobs(employerId, 'greenhouse', 'acme', [job('1'), job('2', { title: 'SRE' })], at(1));
   const partial = { complete: false };
-  store.syncBoardJobs(employerId, 'greenhouse', 'acme', [job('1')], at(2), partial);
-  assert.equal(store.syncBoardJobs(employerId, 'greenhouse', 'acme', [job('1')], at(8), partial).closed, 0, '6 days');
-  assert.equal(store.syncBoardJobs(employerId, 'greenhouse', 'acme', [job('1')], at(9), partial).closed, 1, '7 days');
+  const read = (d) => store.syncBoardJobs(employerId, 'greenhouse', 'acme', [job('1')], at(d), partial).closed;
+  assert.deepEqual([2, 3, 4, 5].map(read), [0, 0, 0, 0]);
+  assert.equal(read(8), 0, '5 missed reads, but only 6 days');
+  assert.equal(read(9), 1, '6 missed reads over 7 days');
+});
+
+test('two partial reads a week apart close nothing: a gap in Clearlist\'s reading is not a closure', () => {
+  const { store, employerId } = setup();
+  const all = ['QA Analyst', 'SRE', 'Support Engineer'].map((t, i) => job(String(i), { title: t }));
+  store.syncBoardJobs(employerId, 'greenhouse', 'acme', all, at(1));
+  store.syncBoardJobs(employerId, 'greenhouse', 'acme', [], at(2), { complete: false });
+  assert.equal(store.syncBoardJobs(employerId, 'greenhouse', 'acme', [], at(10), { complete: false }).closed, 0);
+});
+
+test('a role taken down and posted again under a new ID before the old copy closed is a repost', () => {
+  const { store, employerId } = setup();
+  store.syncBoardJobs(employerId, 'greenhouse', 'acme', [job('1')], at(1));
+  store.syncBoardJobs(employerId, 'greenhouse', 'acme', [], at(2));
+  store.syncBoardJobs(employerId, 'greenhouse', 'acme', [job('2')], at(3));
+  const events = store.db.prepare('SELECT s.external_id, j.event FROM job_events j JOIN sourced_jobs s ON s.id = j.job_id ORDER BY j.rowid').all().map((e) => `${e.external_id}:${e.event}`);
+  assert.deepEqual(events, ['1:opened', '2:reposted', '1:closed']);
+});
+
+test('a job read under another of its IDs (aliases) updates the stored row, and a filtered alias is not a closure', () => {
+  const { store, employerId } = setup();
+  const wd = (id, over = {}) => job(id, { ats: 'workday', boardKey: 'acme|wd1|Ext', ...over });
+  store.syncBoardJobs(employerId, 'workday', 'acme|wd1|Ext', [wd('REQ_25_27687')], at(1));
+  // Next day the sitemap names it 27687 and lists the detail id as an alias.
+  const r = store.syncBoardJobs(employerId, 'workday', 'acme|wd1|Ext', [{ ...wd('27687'), aliases: ['REQ_25_27687', '27687'] }], at(2));
+  assert.deepEqual([r.inserted, r.updated, r.missing], [0, 1, 0]);
+  // Then its title is set aside: the rejection carries the alias in seen.
+  const f = store.syncBoardJobs(employerId, 'workday', 'acme|wd1|Ext', [], at(3), { seen: ['27687', 'REQ_25_27687'] });
+  assert.deepEqual([f.filtered, f.closed], [1, 0]);
+  assert.equal(store.db.prepare('SELECT COUNT(*) n FROM sourced_jobs').get().n, 1);
 });
 
 test('a read that would close half a board (5 or more) closes nothing that day', () => {
@@ -98,7 +129,8 @@ test('a read that would close half a board (5 or more) closes nothing that day',
   s2.syncBoardJobs(e2, 'greenhouse', 'acme', all, at(1));
   s2.syncBoardJobs(e2, 'greenhouse', 'acme', all.slice(0, 6), at(2));
   assert.deepEqual([s2.syncBoardJobs(e2, 'greenhouse', 'acme', all.slice(0, 6), at(3)).closed], [4]);
-  // After a week the held jobs close anyway: that is no longer one bad read.
+  // Held again each day; after 5 missed reads over a week they close: no longer one bad read.
+  for (const d of [4, 5, 6]) assert.equal(store.syncBoardJobs(employerId, 'greenhouse', 'acme', all.slice(0, 4), at(d)).held, true);
   assert.equal(store.syncBoardJobs(employerId, 'greenhouse', 'acme', all.slice(0, 4), at(9)).closed, 6);
 });
 
@@ -182,6 +214,10 @@ test('a read is complete only from a full feed (or an adapter that says so) and 
   assert.equal(readIsComplete('greenhouse', { total: 120 }, 304), false, 'Citi: 304 to 120 in one read');
   assert.equal(readIsComplete('greenhouse', { total: 10 }, 19), true, 'small boards swing; no short-read rule under 20');
   assert.equal(readIsComplete('greenhouse', { total: 50 }, null), true);
+  // A board that really shrank: the smaller size repeats, so it is complete (and the new baseline).
+  assert.equal(readIsComplete('greenhouse', { total: 60 }, 100, 100), false, 'first short read');
+  assert.equal(readIsComplete('greenhouse', { total: 62 }, 100, 60), true, 'the same size again');
+  assert.equal(readIsComplete('greenhouse', { total: 30 }, 100, 60), false, 'a different short size');
 });
 
 test('migration 4 marks earlier closures of still-listed jobs as filtered and keeps the last good board size', async () => {
@@ -248,4 +284,24 @@ test('coverage: each employer counted once; the unread ones get one plain reason
   assert.deepEqual(Object.fromEntries(c.notRead.map((x) => [x.slug, x.reason])), { blocked: 'blocked', busy: 'refused', moved: 'address', nothing: 'none', sitemap: 'nolist' });
   assert.equal(c.notRead.find((x) => x.slug === 'moved').url, 'https://moved.test');
   assert.equal(c.notRead.find((x) => x.slug === 'nothing').url, null);
+});
+
+test('coverage: a known job system outranks the site-wide fallback, links prefer a jobs page, duplicates count once', async () => {
+  const { coverage } = await import('../../server/sourcing/reads.js');
+  const store = openStore(':memory:');
+  const emp = (slug, name) => store.upsertEmployer({ slug, name, domain: `${slug}.test`, provenance: { source: 'test' } });
+  const board = (e, ats, key, status, url = null, supported = true) => { const b = store.upsertBoard(e, { ats, boardKey: key, supported, discoveredVia: 'discovery', url }); store.markBoard(b.id, { status }); };
+  const brick = emp('brick', 'Acme Brick Company');
+  board(brick, 'sitemap', 'https://brick.test', 'empty', 'https://brick.test');
+  board(brick, 'taleo', 'brick', 'unsupported', 'https://brick.taleo.test/careers', false);
+  const s1 = emp('schwab', 'Charles Schwab'); board(s1, 'workday', 'schwab|wd5|S', 'error');
+  emp('natl-schwab', 'The Charles Schwab Corporation');
+  const sw = emp('southwest', 'Southwest Airlines'); board(sw, 'greenhouse', 'sw', 'ok');
+  const sw2 = emp('natl-southwest', 'Southwest Airlines Co.'); board(sw2, 'workday', 'sw|wd5|X', 'error');
+  const c = coverage(store.db);
+  const brickRow = c.notRead.find((x) => x.slug === 'brick');
+  assert.deepEqual([brickRow.reason, brickRow.url, brickRow.careers], ['unsupported', 'https://brick.taleo.test/careers', true]);
+  assert.deepEqual(c.notRead.map((x) => x.slug).sort(), ['brick', 'schwab'], 'Schwab once; Southwest is read through its other entry');
+  assert.deepEqual([c.total, c.read], [3, 1]);
+  assert.equal(c.notRead.find((x) => x.slug === 'schwab').careers, false, 'a bare website is not called a careers page');
 });

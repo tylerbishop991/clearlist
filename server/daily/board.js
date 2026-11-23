@@ -48,7 +48,7 @@ export function listingCheck(row, now) {
   if (Number(row.long_reopens) > 0) strong.push('taken down for a week or more, then put back up');
   const unconfirmed = daysAgo(row.last_seen_at, now);
   if (row.board_status === 'error' && unconfirmed != null && unconfirmed >= LISTING.unconfirmedDays) {
-    strong.push(`not confirmed since ${new Date(row.last_seen_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}: Clearlist could not read the employer's job board`);
+    strong.push(`not confirmed since ${new Date(row.last_seen_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}: Clearlist could not read the employer's job board`);
   }
   const check = strong.length || weak.length >= 2 ? [...strong, ...weak] : [];
   return { check, note: check.length ? null : (weak[0] || null) };

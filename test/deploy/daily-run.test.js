@@ -65,3 +65,19 @@ test('isMain is true through a junction (how the daily runner starts scripts), f
   assert.equal(isMain(url, undefined), false);
   fs.rmSync(root, { recursive: true, force: true });
 });
+
+test('daily-run.cmd: a collection that succeeds is not run again', { skip: process.platform !== 'win32' }, () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'clearlist daily once '));
+  const put = (rel, body) => { fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true }); fs.writeFileSync(path.join(root, rel), body); };
+  fs.mkdirSync(path.join(root, 'scripts', 'deploy'), { recursive: true });
+  fs.copyFileSync(path.join(repoRoot, 'scripts', 'deploy', 'daily-run.cmd'), path.join(root, 'scripts', 'deploy', 'daily-run.cmd'));
+  const calls = path.join(root, 'calls.txt');
+  for (const [rel, name] of [['server/sourcing/cli.js', 'sourcing'], ['scripts/backup.mjs', 'backup'], ['scripts/match-run.mjs', 'match'], ['scripts/daily-summary.mjs', 'summary']]) {
+    put(rel, `process.getBuiltinModule('fs').appendFileSync(${JSON.stringify(calls)}, ${JSON.stringify(name)} + String.fromCharCode(10)); process.exit(0);`);
+  }
+  const r = spawnSync('cmd.exe', ['/d', '/c', 'call', path.join(root, 'scripts', 'deploy', 'daily-run.cmd'), process.execPath], { env: { ...process.env, RC_UPDATE: '0' }, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(fs.readFileSync(calls, 'utf8').trim().split(/\r?\n/), ['summary', 'sourcing', 'backup', 'match', 'summary']);
+  assert.doesNotMatch(r.stdout, /trying once more/);
+  fs.rmSync(root, { recursive: true, force: true });
+});

@@ -159,6 +159,7 @@ export async function fetchJobs(boardKey, { http, company, logger, maxPages = 40
     err.code = 'NO_SITEMAP';
     throw err;
   }
-  // Complete only when every picked page was read: a job missing then really left the site.
-  return { jobs, total: urls.length, complete: picked.length <= maxPages && failed === 0 };
+  // Complete only when every picked page was read as a job: a job missing then really left the
+  // site. A page without job markup may be a bot wall served with 200, so it makes the read partial.
+  return { jobs, total: urls.length, complete: picked.length <= maxPages && failed === 0 && noMarkup === 0 };
 }

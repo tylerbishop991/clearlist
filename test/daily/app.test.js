@@ -161,8 +161,7 @@ test('status: freshness needs both a sourcing run and a matching run within 26 h
   assert.match(late.problems[0], /27 hours ago/);
   // Matching again (as a Settings re-check would through the store) does not count; only logs do.
   log('match-run-2026-11-22.json', at + 26 * 3600000);
-  assert.match(runStatus({ dir: sdir, now: plus(28) }).problems[0], /job collection stopped before it finished, so the jobs here were collected Saturday, Nov 21/);
-  assert.match(runStatus({ dir: sdir, now: plus(60) }).problems[0], /last collected 60 hours ago/, 'days later, the plain staleness message');
+  assert.match(runStatus({ dir: sdir, now: plus(28) }).problems[0], /last collected 28 hours ago/, 'no collection started that day: not "stopped early"');
   fs.writeFileSync(path.join(logs, 'daily-run-2026-11-21.json'), JSON.stringify({ at: plus(0), steps: [{ name: 'update', exit: 2, ok: true, note: 'deferred' }, { name: 'backup', exit: 1, ok: false, note: 'exited with 1' }] }));
   const named = runStatus({ dir: sdir, now: plus(1) }).problems.join(' ');
   assert.match(named, /the backup step did not finish: exited with 1/);
@@ -188,11 +187,18 @@ test('status: a collection that stopped early is named in plain words, and the h
   const html = renderLayoutFor(s, '2026-11-23T17:00:00Z');
   assert.match(html, /<span><span class="fwide">Jobs from <\/span>Sun, Nov 22<\/span>/);
   assert.match(html, /job collection stopped before it finished/);
+  // Five minutes after a crash, matching has run: the header must not say it is still collecting.
+  const crashed = runStatus({ dir: sdir, now: '2026-11-23T14:05:00Z' });
+  assert.deepEqual([crashed.behind, crashed.collecting], [true, false]);
   // While the next collection is writing its log, the header says so.
   log('sourcing-2026-11-24.jsonl', '2026-11-24T14:05:00Z');
   const now = runStatus({ dir: sdir, now: '2026-11-24T14:06:00Z' });
   assert.equal(now.collecting, true);
   assert.match(renderLayoutFor(now, '2026-11-24T14:06:00Z'), /<span>Collecting<span class="fwide"> jobs now<\/span><\/span>/);
+  // A healthy run marks its steps "running" when it starts: no alert while it collects.
+  fs.writeFileSync(path.join(logs, 'daily-run-2026-11-24.json'), JSON.stringify({ at: '2026-11-24T14:00:01Z', steps: ['sourcing', 'backup', 'match'].map((name) => ({ name, exit: 'running', ok: false, note: 'still running, or stopped before it finished' })) }));
+  assert.doesNotMatch(runStatus({ dir: sdir, now: '2026-11-24T14:06:00Z' }).problems.join(' '), /did not finish/);
+  assert.match(runStatus({ dir: sdir, now: '2026-11-24T16:30:00Z' }).problems.join(' '), /sourcing step did not finish: still running/, 'hours later it is a problem');
   // A normal day: collected and matched today.
   log('sourcing-run-tue.json', '2026-11-24T14:40:00Z');
   log('match-run-2026-11-24.json', '2026-11-24T14:41:00Z');

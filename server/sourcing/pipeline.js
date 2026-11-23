@@ -14,11 +14,13 @@ const FULL_FEED_ATS = new Set(['greenhouse', 'lever', 'ashby']);
 /**
  * Whether a read lists the whole board, so a job missing from it has really gone. A read much
  * smaller than the board's last complete read (20+ postings) counts as partial too: boards rarely
- * lose 30% overnight, but a throttled or broken read often does.
+ * lose 30% overnight, but a throttled or broken read often does. When the smaller size repeats on
+ * the next read (within 10%), the board really did shrink and it becomes the new baseline.
  */
-export function readIsComplete(ats, { complete, total = 0 }, goodTotal) {
+export function readIsComplete(ats, { complete, total = 0 }, goodTotal, lastTotal = null) {
   if (!(complete ?? FULL_FEED_ATS.has(ats))) return false;
-  return !(goodTotal >= 20 && total < SHORT_READ * goodTotal);
+  if (!(goodTotal >= 20 && total < SHORT_READ * goodTotal)) return true;
+  return lastTotal != null && lastTotal < SHORT_READ * goodTotal && Math.abs(total - lastTotal) <= 0.1 * Math.max(total, lastTotal);
 }
 
 async function pool(items, limit, fn) {
@@ -150,8 +152,8 @@ export async function runPipeline({ employers, store, http, logger = silentLogge
           const eligible = relevant.filter((j) => ELIGIBLE_LOCATIONS.has(j.locClass));
           // Full-feed adapters return every posting; the others report their title rejects separately.
           const rejects = [...jobs.filter((j) => !j.roleFamily).map(toRejection), ...rejected];
-          const complete = readIsComplete(board.ats, fetched, board.good_total);
-          const seen = [...jobs.map((j) => j.externalId), ...rejected.map((r) => r.externalId)];
+          const complete = readIsComplete(board.ats, fetched, board.good_total, board.last_job_count);
+          const seen = [...jobs, ...rejected].flatMap((j) => [j.externalId, ...(j.aliases || [])]);
           const sync = store.syncBoardJobs(employerId, board.ats, board.board_key, relevant, now(), { seen, complete });
           store.syncBoardRejections(employerId, board.ats, board.board_key, rejects, now());
           totals.rejected = (totals.rejected || 0) + rejects.length;

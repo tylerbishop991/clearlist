@@ -62,9 +62,10 @@ test('workday: fetchJobs searches, filters titles, fetches detail only for relev
     [`${detailBase}/job/Remote/Production-Support-Engineer_JR100003`]: jsonFixture('ats/workday-detail.json'),
     [`${detailBase}/job/Dallas-TX---Headquarters/IT-Service-Desk-Analyst_JR100001`]: new Error('boom'),
   });
-  const { jobs, total } = await workday.fetchJobs(key, { http, company: 'Example Corp', queries: ['support', 'qa'], now: new Date('2026-11-20T12:00:00Z') });
+  const { jobs, total, complete } = await workday.fetchJobs(key, { http, company: 'Example Corp', queries: ['support', 'qa'], now: new Date('2026-11-20T12:00:00Z') });
 
   assert.equal(total, 3, 'stubs de-duplicated across queries');
+  assert.equal(complete, false, 'searches return only their top results: a partial read');
   const detailCalls = http.calls.filter((c) => c.method === 'GET' && c.url.includes('/wday/cxs/'));
   assert.equal(detailCalls.length, 2, 'no detail fetch for the accounting manager');
   assert.equal(jobs.length, 2);
@@ -103,9 +104,21 @@ test('workday: sitemap stubs are used and searches only top up', async () => {
   });
   const stubs = workday.parseSitemapStubs(xml, key);
   assert.deepEqual(stubs[0], { title: 'Application Support Analyst', externalPath: '/job/Irving-TX/Application-Support-Analyst_JR200001', locationsText: 'Irving TX', postedOn: '', reqId: 'JR200001' });
-  const { jobs, total } = await workday.fetchJobs(key, { http, company: 'Example' });
+  const { jobs, total, complete } = await workday.fetchJobs(key, { http, company: 'Example' });
   assert.equal(total, 2);
+  assert.equal(complete, true, 'the sitemap lists the whole board');
+  assert.deepEqual(jobs[0].aliases, ['JR200001']);
   assert.equal(jobs.length, 1);
   assert.equal(jobs[0].locClass, 'dfw');
   assert.equal(http.calls.filter((c) => c.method === 'POST').length, 1, 'one top-up search when the sitemap worked');
+});
+
+test('workday: a posting keeps one identity across sources; a location in the bullet fields is not an id', () => {
+  assert.deepEqual(workday.idAliases('/job/Dallas-TX/QA-Analyst_REQ_25_27687', 'REQ_25_27687'), ['REQ_25_27687', '25_27687', '27687']);
+  assert.deepEqual(workday.idAliases('/job/X/Engineer_R-2026-50530-1', 'R-2026-50530'), ['R-2026-50530', 'R-2026-50530-1']);
+  assert.deepEqual(workday.idAliases('/job/X/Engineer', 'Krakow, Poland (ZPL12)'), []);
+  const [stub] = workday.parseList({ jobPostings: [{ title: 'QA', externalPath: '/job/Krakow/QA_JR9', bulletFields: ['Krakow, Poland (ZPL12)', 'JR9'] }] });
+  assert.equal(stub.reqId, 'JR9');
+  const [noId] = workday.parseList({ jobPostings: [{ title: 'QA', externalPath: '/job/Krakow/QA_JR7', bulletFields: ['Krakow, Poland (ZPL12)'] }] });
+  assert.equal(noId.reqId, 'JR7', 'falls back to the URL slug');
 });

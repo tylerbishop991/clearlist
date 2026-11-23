@@ -61,44 +61,63 @@ export function companies(db) {
     FROM employers e ORDER BY open_jobs DESC, e.name`).all();
 }
 
-// Why Clearlist is not reading an employer, in plain words. The first that fits wins: a board that
-// blocks reading outranks a wrong address, and so on down to no board at all.
+// Why Clearlist is not reading an employer, in plain words. The first that fits wins: a known job
+// system Clearlist cannot read outranks the site-wide fallback that found nothing, and so on.
 export const NOT_READ = [
   ['blocked', 'Their job board blocks automated reading'],
   ['refused', 'Their job board refused or timed out'],
   ['address', 'Clearlist has the wrong job board address'],
-  ['nolist', 'Clearlist could not find a job list on their site'],
   ['unsupported', 'Uses a job system Clearlist can\'t read yet'],
-  ['none', 'No job board found yet'],
+  ['nolist', 'Clearlist could not find a job list on their site'],
+  ['none', 'Not checked yet, or no job board found'],
 ];
 function notReadReason(boards) {
   const errs = boards.filter((b) => b.status === 'error').map((b) => String(b.last_error || ''));
   if (errs.some((e) => /HTTP 40[13]\b/.test(e))) return 'blocked';
-  if (errs.some((e) => /HTTP (4(08|22|29)|5\d\d)\b|timeout|ETIMEDOUT|ECONNRESET/i.test(e))) return 'refused';
+  if (errs.some((e) => /HTTP (408|429|5\d\d)\b|timeout|ETIMEDOUT|ECONNRESET/i.test(e))) return 'refused';
   if (errs.length) return 'address';
-  if (boards.some((b) => b.status === 'empty')) return 'nolist';
   if (boards.some((b) => b.status === 'unsupported')) return 'unsupported';
+  if (boards.some((b) => b.status === 'empty')) return 'nolist';
   return 'none';
 }
+// Where to look yourself: the job system's own page Clearlist found, else the board address that
+// failed (its real careers page), else their website. `careers` says whether it is a jobs page.
+function lookAt(boards, domain) {
+  const pick = (st) => boards.find((b) => b.board_url && b.status === st && b.ats !== 'sitemap')?.board_url;
+  const jobs = pick('unsupported') || pick('error');
+  if (jobs) return { url: jobs, careers: true };
+  return domain ? { url: `https://${domain}`, careers: false } : { url: null, careers: false };
+}
+const SUFFIX = /\b(inc|incorporated|llc|ltd|corp|corporation|co|company|the|na|n\.a|plc)\b\.?/g;
+const nameKey = (n) => String(n || '').toLowerCase().replace(/&/g, ' and ').replace(SUFFIX, ' ').replace(/[^a-z0-9]+/g, ' ').trim();
 
 /**
  * Every employer, counted once: read (at least one board read cleanly) or not, and for those not
  * read, why and where to look yourself (a careers page Clearlist found, else their website).
  */
 export function coverage(db) {
-  const boards = db.prepare('SELECT employer_id, status, last_error, board_url FROM employer_boards').all();
+  const boards = db.prepare('SELECT employer_id, ats, board_key, status, last_error, board_url FROM employer_boards').all();
   const by = new Map();
   for (const b of boards) (by.get(b.employer_id) || by.set(b.employer_id, []).get(b.employer_id)).push(b);
   const employers = db.prepare('SELECT id, slug, name, domain, city, state FROM employers ORDER BY name COLLATE NOCASE').all();
+  // The seed list has some employers twice (a national and a local entry, or two spellings): an
+  // employer whose board or name matches one that is read counts as read, and the rest once each.
+  const okBoards = new Set(boards.filter((b) => b.status === 'ok').map((b) => `${b.ats}|${b.board_key}`));
+  const readNames = new Set(employers.filter((e) => (by.get(e.id) || []).some((b) => b.status === 'ok')).map((e) => nameKey(e.name)));
+  const seen = new Set();
   const notRead = [];
   let read = 0;
+  let total = 0;
   for (const e of employers) {
     const bs = by.get(e.id) || [];
-    if (bs.some((b) => b.status === 'ok')) { read++; continue; }
-    const url = bs.find((b) => b.board_url && b.status !== 'error')?.board_url || (e.domain ? `https://${e.domain}` : null);
-    notRead.push({ slug: e.slug, name: e.name, city: e.city, state: e.state, reason: notReadReason(bs), url });
+    const key = nameKey(e.name);
+    if (bs.some((b) => b.status === 'ok')) { if (!seen.has(key)) { seen.add(key); read++; total++; } continue; }
+    if (readNames.has(key) || bs.some((b) => okBoards.has(`${b.ats}|${b.board_key}`)) || seen.has(key)) continue;
+    seen.add(key);
+    total++;
+    notRead.push({ slug: e.slug, name: e.name, city: e.city, state: e.state, reason: notReadReason(bs), ...lookAt(bs, e.domain) });
   }
-  return { total: employers.length, read, notRead };
+  return { total, read, notRead };
 }
 
 /** One employer: its boards, every job it has posted, the events on them, and your decisions. */
@@ -172,7 +191,7 @@ export function listingSignals(db, keys, asOf = new Date().toISOString()) {
         AND julianday(ev.at) - julianday((SELECT MAX(p.at) FROM job_events p WHERE p.job_id = ev.job_id AND p.event = 'closed' AND p.at < ev.at)) >= 7) AS long_reopens,
       j.last_seen_at, b.status AS board_status
     FROM json_each(?) k
-    LEFT JOIN sourced_jobs j ON j.id = (SELECT c.id FROM sourced_jobs c WHERE c.dedupe_key = k.value ORDER BY (c.closed_at IS NULL) DESC, c.last_seen_at DESC LIMIT 1)
+    LEFT JOIN sourced_jobs j ON j.id = (SELECT c.id FROM sourced_jobs c WHERE c.dedupe_key = k.value ORDER BY (c.closed_at IS NULL) DESC, c.id LIMIT 1)
     LEFT JOIN employer_boards b ON b.ats = j.ats AND b.board_key = j.board_key AND b.employer_id = j.employer_id`).all(since, since, JSON.stringify(keys));
   for (const r of rows) out.set(r.dedupe_key, r);
   return out;

@@ -97,8 +97,9 @@ test('sitemap: index walk, slug filtering, age cut-off, JobPosting pages', async
     [`${origin}/job-sitemap.xml`]: fixture('html/job-sitemap.xml'),
     [`${origin}/job/Irving-Production-Support-Analyst-TX-75039/1404949800/`]: fixture('html/jobposting.html'),
   });
-  const { jobs, total } = await sitemap.fetchJobs(origin, { http, company: 'Example' });
+  const { jobs, total, complete } = await sitemap.fetchJobs(origin, { http, company: 'Example' });
   assert.equal(total, 4, 'only job-page URLs count; /about-us/ is not one');
+  assert.equal(complete, true, 'every picked page was read as a job');
   assert.equal(jobs.length, 1);
   assert.equal(jobs[0].externalId, 'REQ-77');
   assert.equal(jobs[0].locClass, 'dfw');

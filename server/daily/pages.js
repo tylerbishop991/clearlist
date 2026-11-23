@@ -5,6 +5,9 @@
 import { esc, safeUrl, when, evidence, reasonText, pageLayout as layout, band, places, plural, daysAgo, shorten, scoreOf, ruler, LOC_SHORT, SVG } from './render.js';
 import { NOT_READ } from '../sourcing/reads.js';
 
+// Job events in plain words; 'filtered' is your title rules setting a still-listed job aside.
+const EVENT_LABEL = { opened: 'opened', closed: 'closed', reopened: 'reopened', reposted: 'reposted', filtered: 'set aside by your title rules' };
+
 const LOC_NAME = { dfw: 'DFW', remote_us: 'Remote (US)', texas: 'Texas', us_other: 'Elsewhere in the US', remote_other: 'Remote (non-US)', non_us: 'Outside the US', unknown: 'Unclear' };
 const scoreCell = (v) => { const n = v == null || v === '' ? NaN : Number(v); return Number.isFinite(n) ? `<span class="sc ${band(n)[0]}">${Math.round(n)}</span>` : '<span class="muted">—</span>'; };
 const stateTag = (a) => (a ? `<span class="status ${a === 'applied' ? 'ap' : a === 'not_for_me' ? 'no' : 'sv'}">${a === 'applied' ? 'Applied' : a === 'not_for_me' ? 'Passed' : a === 'saved' ? 'Saved' : 'Cleared'}</span>` : '');
@@ -40,7 +43,7 @@ export function renderJob({ status, nav, now, nonce, model }) {
   const age = daysAgo(job.posted_at || job.first_seen_at, now);
   const facts = [summary.pay ? `<span class="pay">${esc(summary.pay)}</span>` : '<span>Pay not listed</span>', `<span>${esc(summary.setup || LOC_NAME[job.loc_class] || 'Setup not listed')}</span>`,
     summary.years ? `<span><b>${esc(summary.years)}+</b> yrs</span>` : '', summary.degree ? `<span>Degree ${esc(summary.degree)}</span>` : '', age != null ? `<span>Posted ${age === 0 ? 'today' : `${plural(age, 'day')} ago`}</span>` : ''].filter(Boolean).join('');
-  const history = [...events.map((e) => ({ at: e.at, what: e.event })), ...actions.map((a) => ({ at: a.at, what: a.action === 'not_for_me' ? `passed${a.reason ? ` (${a.reason})` : ''}` : a.action }))].sort((a, b) => (a.at < b.at ? -1 : 1));
+  const history = [...events.map((e) => ({ at: e.at, what: EVENT_LABEL[e.event] || e.event })), ...actions.map((a) => ({ at: a.at, what: a.action === 'not_for_me' ? `passed${a.reason ? ` (${a.reason})` : ''}` : a.action }))].sort((a, b) => (a.at < b.at ? -1 : 1));
   const body = `<p class="crumbs"><a href="/">Today</a> / <a href="/jobs">Jobs</a> / <span>${esc(job.title)}</span></p>
 <article class="sheet paper wide">
 <div class="sheethead"><div><div class="kicker">${job.employer_slug ? `<a href="/company/${esc(encodeURIComponent(job.employer_slug))}">${esc(job.company)}</a>` : esc(job.company)} · ${esc(places(job.location))}</div>
@@ -101,7 +104,7 @@ function coverageView(cov, query) {
   const chips = NOT_READ.filter(([id]) => counts.get(id)).map(([id, label]) => `<a class="wc${query.why === id ? ' on' : ''}" href="${esc(href({ why: query.why === id ? '' : id }))}"${query.why === id ? ' aria-current="true"' : ''}>${esc(label)} <span>${counts.get(id)}</span></a>`).join('');
   return `<form class="covsearch" method="get" action="/companies" role="search"><input type="hidden" name="view" value="unread">${query.why ? `<input type="hidden" name="why" value="${esc(query.why)}">` : ''}<label for="covq">Find an employer</label><input id="covq" name="q" type="search" value="${esc(query.q)}" autocomplete="off"><button type="submit">Search</button></form>
 <div class="whyrow">${chips}</div>
-${list.length ? `<ul class="covlist">${list.slice(0, 200).map((c) => `<li><div><a href="/company/${esc(encodeURIComponent(c.slug))}">${esc(c.name)}</a><small>${esc(COVERAGE_LABEL.get(c.reason))}${c.city ? ` · ${esc([c.city, c.state].filter(Boolean).join(', '))}` : ''}</small></div>${c.url ? `<a class="covgo" href="${esc(safeUrl(c.url))}" target="_blank" rel="noopener noreferrer">Their careers page ↗</a>` : '<span class="muted">No website on file</span>'}</li>`).join('')}</ul>${list.length > 200 ? `<p class="note">Showing 200 of ${list.length}. Search to narrow it down.</p>` : ''}` : '<p class="note">No employer matches that.</p>'}`;
+${list.length ? `<ul class="covlist">${list.slice(0, 200).map((c) => `<li><div><a href="/company/${esc(encodeURIComponent(c.slug))}">${esc(c.name)}</a><small>${esc(COVERAGE_LABEL.get(c.reason))}${c.city ? ` · ${esc([c.city, c.state].filter(Boolean).join(', '))}` : ''}</small></div>${c.url ? `<a class="covgo" href="${esc(safeUrl(c.url))}" target="_blank" rel="noopener noreferrer">${c.careers ? 'Their jobs page' : 'Their website'} ↗</a>` : '<span class="muted">No website on file</span>'}</li>`).join('')}</ul>${list.length > 200 ? `<p class="note">Showing 200 of ${list.length}. Search to narrow it down.</p>` : ''}` : '<p class="note">No employer matches that.</p>'}`;
 }
 
 export function renderCompanies({ status, nav, now, nonce, model, coverage: cov = null, query = { view: '' } }) {
@@ -131,7 +134,7 @@ export function renderCompany({ status, nav, now, nonce, model }) {
 <section class="sec"><div class="label">Open roles</div>${open.length ? `<ul class="plain">${list(open)}</ul>` : '<p class="muted">Nothing open right now.</p>'}</section>
 ${closed.length ? `<section class="sec"><div class="label">Closed</div><ul class="plain struck">${list(closed.slice(0, 40))}</ul></section>` : ''}
 </div><aside class="side">
-<section class="sec"><div class="label">Timeline</div>${events.length ? `<ol class="timeline">${events.map((e) => `<li><span class="when num">${esc(when(e.at, now))}</span><span>${esc(e.event)} · ${esc(e.title)}</span></li>`).join('')}</ol>` : '<p class="muted">No openings or closings recorded yet.</p>'}</section>
+<section class="sec"><div class="label">Timeline</div>${events.length ? `<ol class="timeline">${events.map((e) => `<li><span class="when num">${esc(when(e.at, now))}</span><span>${esc(EVENT_LABEL[e.event] || e.event)} · ${esc(e.title)}</span></li>`).join('')}</ol>` : '<p class="muted">No openings or closings recorded yet.</p>'}</section>
 <section class="sec"><div class="label">Job boards</div><ul class="plain">${boards.map((b) => `<li><span class="mono">${esc(b.ats)}</span> ${b.board_url ? `<a class="quiet" href="${esc(safeUrl(b.board_url))}" target="_blank" rel="noopener noreferrer">${esc(b.board_key || 'board')}</a>` : esc(b.board_key)} · <span class="${b.status === 'ok' ? 'ok' : 'muted'}">${esc(b.status)}</span></li>`).join('') || '<li class="muted">None found.</li>'}</ul></section>
 </aside></div></article>`;
   return layout({ title: employer.name, active: '/companies', status, nav, now, body, nonce, theme: 'clean' });
