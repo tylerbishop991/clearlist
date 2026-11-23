@@ -12,11 +12,12 @@ import { summarize } from '../matching/summary.js';
 import { ACTIONS } from '../sourcing/store.js';
 import { runStatus } from './status.js';
 import { renderToday, renderDone, renderFiltered, renderSettings, NOT_FOR_ME_REASONS } from './render.js';
-import { renderJob, renderJobs, renderCompanies, renderCompany, renderProfile, renderInsights, renderApplications, renderResumes, renderWelcome } from './pages.js';
-import { jobBoard, jobTexts, jobByKey, searchJobs, companies, companyBySlug, insightsInputs, appliedJobs } from '../sourcing/reads.js';
+import { renderJob, renderJobs, renderCompanies, renderCompany, renderProfile, renderInsights, renderResumes, renderWelcome } from './pages.js';
+import { jobBoard, jobTexts, jobByKey, searchJobs, companies, companyBySlug, insightsInputs } from '../sourcing/reads.js';
 import { SKILL_NAMES } from '../matching/summary.js';
 import { DatabaseSync } from 'node:sqlite';
 import { annualPay } from './pay.js';
+import { renderApplications } from './applications-page.js';
 import { boardQuery, boardModel, renderJobsBoard, renderTodayFocus, ghostSigns } from './board.js';
 
 const ALL_LOCATIONS = ['dfw', 'remote_us', 'texas', 'us_other', 'remote_other', 'non_us', 'unknown'];
@@ -245,7 +246,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
   async function postApplication(req, res) {
     const body = await readBody(req);
     const { id, op } = body;
-    if (!APP_OPS.includes(op)) return json(res, 400, { error: `unknown change "${String(op).slice(0, 40)}"` });
+    if (!APP_OPS.includes(op)) return json(res, 400, { error: typeof op === 'string' ? `unknown change "${op.slice(0, 40)}"` : 'say what to change (op)' });
     if (!Number.isSafeInteger(id) || id < 1) return json(res, 400, { error: 'which application? (id)' });
     const apps = store.applications;
     const at = now();
@@ -253,7 +254,10 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
       const step = apps.addStep(id, { name: body.name, date: optional(body.date), time: optional(body.time), parentId: optional(body.parentId), at });
       return json(res, 200, { ok: true, step: step.id });
     }
-    if (op === 'follow_up') apps.setFollowUp(id, optional(body.date), { text: optional(body.text), at });
+    // A missing field is a mistake, not "clear it": clearing is an explicit null or blank.
+    if (op === 'follow_up' && !('date' in body)) return json(res, 400, { error: 'a follow-up needs a date (blank clears it)' });
+    if (op === 'outcome' && !('outcome' in body)) return json(res, 400, { error: 'say the outcome (blank is waiting)' });
+    if (op === 'follow_up') apps.setFollowUp(id, optional(body.date), { text: body.text === undefined ? undefined : optional(body.text), at });
     else if (op === 'note') apps.addNote(id, body.text, { at });
     else if (op === 'outcome') apps.setOutcome(id, optional(body.outcome), { at });
     else apps.setPeople(id, { recruiter: body.recruiter, referral: body.referral, at });
@@ -315,9 +319,11 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
       let today = null;
       if (needsToday) today = todayModel();
       else if (url.pathname !== '/api/status') { try { today = todayModel(); } catch { today = null; } }
-      let applied = null;
-      try { applied = store.db ? appliedJobs(store.db) : null; } catch { applied = null; }
-      const page = { status, nonce, now: t, nav: today ? { ...today.nav, applied: applied ? applied.length : null } : null };
+      // Applications: the open ones count in the nav; the page lists them all.
+      let apps = null;
+      try { apps = store.applications ? store.applications.list() : null; } catch { apps = null; }
+      const openApps = apps ? apps.filter((a) => a.outcome == null || a.outcome === 'offer').length : null;
+      const page = { status, nonce, now: t, nav: today ? { ...today.nav, applied: openApps } : null };
       if (url.pathname === '/') { const rows = todayRows(today); return html(renderTodayFocus({ ...page, rows, ctx: paneCtx(rows), counts: today.counts })); }
       if (url.pathname === '/done') return html(renderDone({ ...page, done: today.done, saved: today.shown.filter((r) => r.action?.action === 'saved'), decidedEarlier: today.decidedEarlier }));
       if (url.pathname === '/filtered') return html(renderFiltered({ ...page, ...filteredModel() }));
@@ -368,7 +374,10 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
       }
       if (url.pathname === '/profile') return html(renderProfile({ ...page, model: profileModel() }));
       if (url.pathname === '/insights') return html(renderInsights({ ...page, model: insightsModel() }));
-      if (url.pathname === '/applications') return html(renderApplications({ ...page, model: { applied: applied || [] } }));
+      if (url.pathname === '/applications') {
+        if (!apps) apps = store.applications.list(); // a store problem shows as an error here, not as "no applications"
+        return html(renderApplications({ ...page, model: { apps } }));
+      }
       if (url.pathname === '/resumes') return html(renderResumes({ ...page, model: resumesModel() }));
       if (url.pathname === '/welcome') return html(renderWelcome({ ...page, model: welcomeModel() }));
       if (url.pathname === '/api/status') return json(res, 200, status);

@@ -7,7 +7,8 @@ import { fileURLToPath } from 'node:url';
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const RENDER = path.join(root, 'server', 'daily', 'render.js');
 const BOARD = path.join(root, 'server', 'daily', 'board.js');
-const originals = new Map([RENDER, BOARD].map((f) => [f, fs.readFileSync(f, 'utf8')]));
+const APPS = path.join(root, 'server', 'daily', 'applications-page.js');
+const originals = new Map([RENDER, BOARD, APPS].map((f) => [f, fs.readFileSync(f, 'utf8')]));
 // [name, file, mutate, expected failure, project, pixel-only]
 const MUTANTS = [
   ['faint muted text', RENDER, (s) => s.replace('--ink:#101114; --muted:#5A5F6B;', '--ink:#101114; --muted:#B4BAC5;'), /contrast/],
@@ -20,6 +21,10 @@ const MUTANTS = [
   ['failed save moves on anyway', BOARD, (s) => s.replace("  } catch (err) { toast('Not saved: ' + err.message); }\n  finally { for (const x of group) x.disabled = false; }\n}\nroot.addEventListener", "  } catch (err) { toast('Not saved: ' + err.message); show(cur + 1, 1); }\n  finally { for (const x of group) x.disabled = false; }\n}\nroot.addEventListener"), /a failed save still moved on/],
   ['ledger does not animate in', RENDER, (s) => s.replace('.ledger section, .shred details.group, .sheet {', '.shred details.group, .sheet {'), /done: .ledger section has no entrance animation/],
   ['toast over the decision buttons', RENDER, (s) => s.replace('  body.clean .toast { top:76px; bottom:auto; }', '  body.clean .toast { top:auto; bottom:96px; }'), /the toast covers the/, 'phone-light'],
+  // Applications: faint step dates, date fields that push past their card, a refused change that reloads anyway.
+  ['faint step dates', APPS, (s) => s.replace('.lab small { font:500 11px var(--mono); color:#5A5F6B; }', '.lab small { font:500 11px var(--mono); color:#B4BAC5; }'), /contrast/],
+  ['update fields overflow', APPS, (s) => s.replace('width:100%; min-width:0; box-sizing:border-box;', 'width:100%; min-width:240px; box-sizing:border-box;'), /overlap|horizontal scroll|clipped/],
+  ['refused change reloads anyway', APPS, (s) => s.replace("catch (err) { toast('Not saved: ' + err.message);", "catch (err) { location.reload(); toast('Not saved: ' + err.message);"), /refused change is reported/],
   // Pixel-only: passes every strict check, so only the screenshot comparison can catch it (Linux).
   ['subtle colour shift', RENDER, (s) => s.replace('body.clean { --paper:#FFFFFF;', 'body.clean { --paper:#F3F4F6;'), /pixels \(ratio/, 'desktop-light', true],
   ['rounder corners', RENDER, (s) => s.replace('.tdcard { background:#FFFFFF; border:1px solid #E6E8ED; border-radius:22px;', '.tdcard { background:#FFFFFF; border:1px solid #E6E8ED; border-radius:6px;'), /pixels \(ratio/, 'desktop-light', true],

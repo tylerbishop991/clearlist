@@ -401,7 +401,7 @@ test('application changes: validated like decisions, recorded as events, mistake
   assert.equal(store.applications.get(id).outcome, null, 'a blank outcome is waiting again');
 
   await no({ id, op: 'delete' }, /unknown change/);
-  await no({ id, op: { x: 1 } }, /unknown change/);
+  await no({ id, op: { x: 1 } }, /say what to change/);
   for (const bad of [undefined, 0, -1, 1.5, '1', null, 999999]) await no({ id: bad, op: 'note', text: 'x' }, /application/);
   await no({ id, op: 'step', name: '' }, /needs a name/);
   await no({ id, op: 'step', name: ['x'] }, /must be text/);
@@ -424,4 +424,21 @@ test('application changes: validated like decisions, recorded as events, mistake
   assert.equal((await post('/api/application', JSON.stringify({ id, op: 'note', text: 'x'.repeat(30 * 1024) }))).status, 413);
   assert.equal((await post('/api/application', '[1]')).status, 400);
   assert.equal(store.applications.get(id).events.length, before, 'refused changes write nothing');
+});
+
+test('review: application changes refuse NUL-only text, missing fields and odd ops, and keep what was left out', async () => {
+  const { id } = store.applications.start({ dedupeKey: 'route-review', source: 'manual', at: NOW });
+  const send = (body) => post('/api/application', { id, ...body });
+  const before = () => store.applications.get(id).events.length;
+  const n0 = before();
+  for (const body of [{ op: 'step', name: '\u0000' }, { op: 'note', text: '\u0000 ' }, { op: 'outcome' }, { op: 'outcome', outcom: 'rejected' }, { op: 'follow_up', text: 'x' }, { op: { toString: 1 } }]) {
+    const r = await send(body);
+    assert.equal(r.status, 400, `${JSON.stringify(body)} -> ${r.text}`);
+  }
+  assert.equal(before(), n0, 'nothing written');
+  assert.equal((await send({ op: 'follow_up', date: '2026-12-02', text: 'Ask about the panel' })).status, 200);
+  assert.equal((await send({ op: 'follow_up', date: '2026-12-03' })).status, 200);
+  assert.equal(store.applications.get(id).follow_up_note, 'Ask about the panel', 'a new date keeps the note');
+  assert.equal((await send({ op: 'people', recruiter: '\u0000' })).status, 200);
+  assert.equal(store.applications.get(id).recruiter, null);
 });

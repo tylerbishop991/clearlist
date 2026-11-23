@@ -109,7 +109,10 @@ const refOf = (v) => {
   throw bad('an external id is a non-empty string or a whole number');
 };
 // Trimmed, NUL-free text cut to max characters (never half an emoji), or null when empty.
-const textOf = (v, max) => (typeof v === 'string' && v.trim() ? Array.from(v.replace(/\0/g, '').trim()).slice(0, max).join('') : null);
+const textOf = (v, max) => {
+  const t = typeof v === 'string' ? v.replace(/\0/g, '').trim() : '';
+  return t ? Array.from(t).slice(0, max).join('') : null;
+};
 // Like textOf, but a value that is not text is refused rather than dropped.
 const strictText = (v, max, what) => {
   if (typeof v !== 'string') throw bad(`${what} must be text`);
@@ -128,6 +131,8 @@ export function applicationsApi(db, now = () => new Date().toISOString()) {
   const mustGet = (id) => {
     const r = row(idOf(id));
     if (!r) throw bad(`no application ${id}`);
+    // Taken back with Undo on Today: kept for the record, but no longer yours to work on.
+    if (r.outcome === 'undone') throw bad('that application was taken back with Undo; apply again to start a new one');
     return r;
   };
   const stepsOf = (id) => db.prepare('SELECT * FROM application_steps WHERE application_id = ? ORDER BY id').all(id);
@@ -235,13 +240,16 @@ export function applicationsApi(db, now = () => new Date().toISOString()) {
     });
   }
 
-  /** Set or clear (null) the follow-up date, a real calendar date YYYY-MM-DD, with what it is for. */
-  function setFollowUp(id, date, { text = null, at = now() } = {}) {
+  /**
+   * Set or clear (null) the follow-up date, a real calendar date YYYY-MM-DD, with what it is for.
+   * Leave text out to keep the current note; null or blank clears it. Clearing the date clears both.
+   */
+  function setFollowUp(id, date, { text, at = now() } = {}) {
     if (date !== null && !isDate(date)) throw bad('a follow-up date is YYYY-MM-DD');
     const note = text == null ? null : strictText(text, FOLLOW_UP_TEXT_MAX, 'a follow-up note');
-    const keep = date === null ? null : note;
     return inTransaction(db, () => {
       const cur = mustGet(id);
+      const keep = date === null ? null : text === undefined ? (cur.follow_up_note ?? null) : note;
       if ((cur.follow_up_on ?? null) === date && (cur.follow_up_note ?? null) === keep) return row(cur.id);
       db.prepare('UPDATE applications SET follow_up_on = ?, follow_up_note = ?, updated_at = ? WHERE id = ?').run(date, keep, at, cur.id);
       event(cur.id, 'follow_up', { detail: date === null ? 'cleared' : [date, keep].filter(Boolean).join(' · '), at });
@@ -295,7 +303,8 @@ export function applicationsApi(db, now = () => new Date().toISOString()) {
    */
   function list({ includeClosed = true } = {}) {
     const rows = db.prepare(`SELECT a.*, COALESCE(j.title, a.title) AS title, COALESCE(j.company, a.company) AS company, COALESCE(j.url, a.url) AS url,
-        j.location, j.closed_at, e.slug AS employer_slug,
+        j.id AS sourced_id, j.location, j.closed_at, e.slug AS employer_slug,
+        (SELECT o.at FROM application_events o WHERE o.application_id = a.id AND o.kind = 'outcome' ORDER BY o.id DESC LIMIT 1) AS outcome_at,
         (SELECT m.score FROM match_results m WHERE m.dedupe_key = a.dedupe_key ORDER BY m.run_date DESC LIMIT 1) AS score
       FROM applications a
       LEFT JOIN sourced_jobs j ON j.id = COALESCE(

@@ -253,3 +253,28 @@ test('review: a failure keeps its real error, and inside a caller\'s transaction
   store.db.exec('COMMIT');
   assert.equal(store.db.prepare('SELECT COUNT(*) AS n FROM user_actions').get().n, 0, 'no decision without its application');
 });
+
+test('review: an undone application cannot be worked on or revived by id', () => {
+  const { store, apps, a } = fresh();
+  store.recordAction({ dedupeKey: a.dedupe_key, jobId: a.id, action: 'applied', at: AT });
+  const id = apps.openFor(a.dedupe_key).id;
+  store.recordAction({ dedupeKey: a.dedupe_key, jobId: a.id, action: 'cleared', at: AT });
+  for (const work of [() => apps.setOutcome(id, 'rejected'), () => apps.setOutcome(id, null), () => apps.addStep(id, { name: 'x' }), () => apps.addNote(id, 'x'), () => apps.setFollowUp(id, '2026-12-01'), () => apps.setPeople(id, { recruiter: 'x' })]) {
+    assert.throws(work, /taken back/);
+  }
+  assert.equal(apps.list().length, 0);
+});
+
+test('review: a copy with the pre-release applications tables is refused with a plain reason', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const fs = await import('node:fs'); const os = await import('node:os'); const path = await import('node:path');
+  const { MIGRATIONS } = await import('../../server/sourcing/store.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clearlist-old3-'));
+  const file = path.join(dir, 'old.db');
+  const db = new DatabaseSync(file);
+  db.exec(MIGRATIONS[0].sql); db.exec(MIGRATIONS[1].sql);
+  db.exec("CREATE TABLE applications (id INTEGER PRIMARY KEY, dedupe_key TEXT NOT NULL, stage TEXT NOT NULL); PRAGMA user_version = 3;");
+  db.close();
+  assert.throws(() => openStore(file), /pre-release applications tables/);
+  fs.rmSync(dir, { recursive: true, force: true });
+});

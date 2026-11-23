@@ -36,6 +36,9 @@ const SCENES = [
   { name: 'profile', path: '/profile' },
   { name: 'insights', path: '/insights' },
   { name: 'applications', path: '/applications' },
+  // The first role's Update panel open: add a step (with Branches from), follow-up, outcome, people, note.
+  { name: 'applications-update', path: '/applications', act: async (page) => { await page.locator('details.upd > summary').first().click(); await expect(page.locator('details.upd[open] form[data-op="step"]')).toBeVisible(); } },
+  { name: 'applications-empty', url: `${EMPTY}/applications` },
   { name: 'resumes', path: '/resumes' },
   { name: 'welcome', path: '/welcome' },
 ];
@@ -245,6 +248,35 @@ test('Jobs on a phone: tapping a job opens its detail as a sheet, and Back close
   await page.locator('.sheetbar .back').click();
   await expect(page.locator('.dcol')).toBeHidden();
   await expect(page.locator('a.jl').nth(1)).toBeFocused();
+  await ctx.close();
+  expect(problems, problems.join('\n')).toEqual([]);
+});
+
+test('Applications: a refused change is reported and kept; an accepted one reloads with the panel open', async ({ browser }, info) => {
+  test.skip(info.project.name !== 'desktop-light', 'one project is enough');
+  const ctx = await browser.newContext({ baseURL: info.project.use.baseURL, viewport: { width: 1440, height: 900 }, timezoneId: 'America/Chicago', locale: 'en-US' });
+  const page = await ctx.newPage();
+  const problems = [];
+  page.on('pageerror', (e) => problems.push(`script error: ${e.message}`));
+  await page.goto('/applications');
+  const panel = page.locator('details.upd').first();
+  await panel.locator('summary').click();
+  const form = panel.locator('form[data-op="step"]');
+  await form.locator('input[name="name"]').fill('Round 2 · panel');
+  await form.locator('input[name="date"]').fill('2026-12-01');
+  // The fixture refuses writes: the reason is shown and what you typed stays.
+  await form.locator('button[type="submit"]').click();
+  await expect(page.locator('#toast-msg')).toContainText('Not saved');
+  if ((await form.locator('input[name="name"]').inputValue()) !== 'Round 2 · panel') problems.push('a refused step lost what was typed');
+  if (await form.locator('button[type="submit"]').isDisabled()) problems.push('a refused step left the button disabled');
+  let sent = null;
+  await page.route('**/api/application', (r) => { sent = r.request().postDataJSON(); return r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }); });
+  const id = await panel.getAttribute('id');
+  await form.locator('select[name="parentId"]').selectOption({ index: 1 });
+  await Promise.all([page.waitForEvent('load'), form.locator('button[type="submit"]').click()]);
+  if (!sent || sent.op !== 'step' || sent.name !== 'Round 2 · panel' || sent.date !== '2026-12-01' || typeof sent.parentId !== 'number' || sent.id !== Number(id.slice(4))) problems.push(`the step was sent as ${JSON.stringify(sent)}`);
+  if (!(await page.locator(`#${id}`).evaluate((d) => d.open))) problems.push('after saving, the panel is not open again');
+  await expect(page.locator('#toast-msg')).toContainText('Step added');
   await ctx.close();
   expect(problems, problems.join('\n')).toEqual([]);
 });

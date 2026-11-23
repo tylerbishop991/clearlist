@@ -161,6 +161,12 @@ export function openStore(file) {
   // busy_timeout: a second process opening the store during a migration waits instead of failing.
   db.exec('PRAGMA busy_timeout = 10000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
   const schema = migrate(db, MIGRATIONS);
+  // Migration 3 changed shape before its first release. A copy made with an unreleased build has the
+  // old tables at the same version; refuse it plainly rather than fail on the first Applied.
+  if (db.prepare("SELECT 1 FROM pragma_table_info('applications') WHERE name = 'stage'").get()) {
+    db.close();
+    throw new Error('this store has the pre-release applications tables (an old preview copy); make a fresh copy of the real store');
+  }
   const now = () => new Date().toISOString();
   const applications = applicationsApi(db, now);
 

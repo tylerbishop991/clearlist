@@ -158,18 +158,6 @@ ${target ? `<circle cx="${x(target)}" cy="8" r="6" class="pin"/><line x1="${x(ta
   return layout({ title: 'Insights', active: '/insights', status, nav, now, body, nonce, theme: 'clean' });
 }
 
-// ---------- Applications (wave 1: from Applied decisions) ----------
-const STAGES = ['Applied', 'Screen', 'Interview', 'Offer', 'Closed'];
-export function renderApplications({ status, nav, now, nonce, model }) {
-  const { applied } = model;
-  const slip = (stage) => `<ol class="routing" aria-label="Stage: ${stage}">${STAGES.map((s, i) => `<li class="${i <= STAGES.indexOf(stage) ? 'on' : ''}">${s}</li>`).join('')}</ol>`;
-  const body = `<div class="page-h"><h1>Applications</h1><p>Every job you stamped Applied. Moving one to Screen, Interview or Offer, follow-up dates and notes arrive with the applications step; this is the pipeline as it stands.</p></div>
-${applied.length ? `<div class="folders">${applied.map((a) => `<article class="folder paper"><div class="tab mono">${esc(when(a.at, now))}</div>
-<div class="fhead"><div><div class="kicker">${a.employer_slug ? `<a href="/company/${esc(encodeURIComponent(a.employer_slug))}">${esc(a.company)}</a>` : esc(a.company)}</div><h2 class="ftitle"><a href="/job/${esc(encodeURIComponent(a.dedupe_key))}">${esc(a.title)}</a></h2></div>${a.score != null ? `<span class="sc ${band(a.score)[0]}">${a.score}</span>` : ''}</div>
-${slip('Applied')}<p class="fnote muted">No follow-up set.</p></article>`).join('')}</div>` : '<div class="caught"><h2>No applications yet.</h2><p>Stamp a job Applied on Today and it lands here.</p><a href="/">Go to today\'s desk</a></div>'}`;
-  return layout({ title: 'Applications', active: '/applications', status, nav, now, body, nonce, theme: 'clean' });
-}
-
 // ---------- Résumés (read-only view of Resume Copilot) ----------
 export function renderResumes({ status, nav, now, nonce, model }) {
   const { rows, problem, counts } = model;
