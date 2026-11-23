@@ -514,3 +514,48 @@ test('Today lists follow-ups due today or earlier on open applications, overdue 
   assert.doesNotMatch(r.text, /Note Due role/);
   for (const id of [late]) store.applications.setFollowUp(id, null, { at: NOW });
 });
+
+test('profile editing: preview changes nothing, save keeps a version and rescores, mistakes are 400s', async () => {
+  const pdir = fs.mkdtempSync(path.join(os.tmpdir(), 'clearlist-pedit-'));
+  const src = path.join(pdir, 'elsewhere.json');
+  fs.writeFileSync(src, JSON.stringify({ ...PROFILE, targetFamilies: ['app_support', 'qa_test', 'tech_support'] }));
+  fs.writeFileSync(path.join(pdir, 'settings.json'), JSON.stringify({ profilePath: src }));
+  const prev = app;
+  app = createApp({ store, dir: pdir, port, now: () => NOW });
+  try {
+    const draft = { skills: { ...PROFILE.skills, networking: { level: 'basic', years: 1, evidence: 'lab' } }, totalYears: 4, hasDegree: true, hasClearance: false, targetFamilies: ['app_support', 'qa_test', 'tech_support'], eligibleLocations: ['dfw', 'remote_us'] };
+    let r = await post('/api/profile/preview', { draft });
+    assert.equal(r.status, 400, 'not owned yet');
+    assert.match(r.json().error, /Clearlist's own/);
+    r = await post('/api/profile/adopt', {});
+    assert.equal(r.status, 200, r.text);
+    assert.equal(r.json().owned, true);
+    assert.equal(fs.readFileSync(src, 'utf8').includes('"networking"'), false);
+    const before = fs.readFileSync(path.join(pdir, 'profile.json'), 'utf8');
+    r = await post('/api/profile/preview', { draft });
+    assert.equal(r.status, 200, r.text);
+    const e = r.json().effect;
+    assert.ok(Number.isInteger(e.shownBefore) && Number.isInteger(e.shownAfter) && Number.isInteger(e.up));
+    assert.equal(fs.readFileSync(path.join(pdir, 'profile.json'), 'utf8'), before, 'a preview writes nothing');
+    for (const [body, msg] of [[{ draft: { ...draft, skills: { cobol: { level: 'basic' } } } }, /unknown skill/], [{ draft: null }, /must be an object/], [{ draft, note: 5 }, /note must be text/]]) {
+      const bad = await post('/api/profile/save', body);
+      assert.equal(bad.status, 400, bad.text);
+      assert.match(bad.json().error, msg);
+    }
+    r = await post('/api/profile/save', { draft, note: 'Added networking' });
+    assert.equal(r.status, 200, r.text);
+    assert.equal(r.json().version, 2);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(pdir, 'profile.json'), 'utf8')).skills.networking.level, 'basic');
+    // (the Profile page's edit mode and its Versions list come with the page step)
+    r = await post('/api/profile/restore', { version: 1 });
+    assert.equal(r.json().version, 3);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(pdir, 'profile.json'), 'utf8')).skills.networking, undefined);
+    assert.equal((await post('/api/profile/restore', { version: 'one' })).status, 400);
+    assert.equal((await post('/api/profile/save', { draft }, { origin: 'http://evil.example' })).status, 403);
+    assert.equal((await call('POST', '/api/profile/delete', { body: {}, headers: { origin: base, 'content-type': 'application/json' } })).status, 404);
+  } finally {
+    app = prev;
+    rematch({ store, settings: loadSettings({ dir, env: {} }), profile: PROFILE, now: NOW });
+    fs.rmSync(pdir, { recursive: true, force: true });
+  }
+});

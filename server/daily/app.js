@@ -20,6 +20,7 @@ import { annualPay } from './pay.js';
 import { renderApplications } from './applications-page.js';
 import { renderInsights, renderProfile } from './skills-pages.js';
 import { skillsModel } from './skills-model.js';
+import { profileStore } from '../profile-store.js';
 import { copilotApplied, copilotPending, importCopilot } from '../sourcing/copilot-import.js';
 import { isDate } from '../sourcing/applications.js';
 import { boardQuery, boardModel, renderJobsBoard, renderTodayFocus, ghostSigns } from './board.js';
@@ -314,6 +315,47 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     return json(res, 200, { ok: true, id: out.id, created: out.created });
   }
 
+  // ---------- Your profile, owned and edited in Clearlist (roadmap 4.1 / 4.2) ----------
+  const profiles = profileStore({ dir });
+  // What a profile would do to your jobs: score every open job with it, as the daily run would.
+  function scoreWith(profile, settings, jobs) {
+    return runMatching(jobs, profile, { now: now(), rejectRules: settings.rejectRules, showAt: settings.matching.showAt });
+  }
+  function effectOf(draft) {
+    const settings = loadSettings({ dir });
+    const jobs = store.openJobs({ locClasses: ALL_LOCATIONS, maxAgeDays: 90 });
+    const before = scoreWith(profiles.current(), settings, jobs);
+    const after = scoreWith(profiles.apply(draft), settings, jobs);
+    const was = new Map(before.rows.map((r) => [r.dedupeKey, r]));
+    const info = new Map(jobs.map((j) => [j.dedupe_key, j]));
+    const row = (r) => ({ title: info.get(r.dedupeKey)?.title || '', company: info.get(r.dedupeKey)?.company || '', from: was.get(r.dedupeKey)?.score ?? null, to: r.score });
+    const joined = after.rows.filter((r) => r.status === 'shown' && was.get(r.dedupeKey)?.status !== 'shown').map(row).sort((a, b) => b.to - a.to);
+    const left = after.rows.filter((r) => r.status !== 'shown' && was.get(r.dedupeKey)?.status === 'shown').map(row).sort((a, b) => a.to - b.to);
+    const delta = (r) => r.score - (was.get(r.dedupeKey)?.score ?? r.score);
+    const up = after.rows.filter((r) => delta(r) > 0), down = after.rows.filter((r) => delta(r) < 0);
+    return { jobs: after.rows.length, shownBefore: before.counts.shown, shownAfter: after.counts.shown, joined: joined.slice(0, 8), joinedN: joined.length, left: left.slice(0, 8), leftN: left.length, up: up.length, down: down.length,
+      biggest: up.concat(down).sort((a, b) => Math.abs(delta(b)) - Math.abs(delta(a))).slice(0, 5).map(row) };
+  }
+  async function postProfile(req, res, action) {
+    const body = await readBody(req);
+    if (action === 'adopt') return json(res, 200, { ok: true, ...profiles.adopt({ at: now() }) });
+    if (action === 'preview') return json(res, 200, { ok: true, effect: effectOf(body.draft) });
+    let saved;
+    if (action === 'save') {
+      if (body.note != null && typeof body.note !== 'string') return json(res, 400, { error: 'a note must be text' });
+      saved = profiles.save(body.draft, { note: body.note || null, at: now() });
+    } else {
+      saved = profiles.restore(body.version, { at: now() });
+    }
+    // Saved: rescore today's jobs with it, so Today and the scores follow at once.
+    try {
+      const r = rematch({ store, settings: loadSettings({ dir }), profile: saved.profile, now: now() });
+      return json(res, 200, { ok: true, version: saved.version, shown: r.saved ? r.shown : null });
+    } catch (err) {
+      return json(res, 200, { ok: true, version: saved.version, shown: null, warning: `Saved, but jobs were not re-checked: ${err.message}` });
+    }
+  }
+
   async function postSettings(req, res) {
     const body = await readBody(req);
     const patch = {};
@@ -353,6 +395,8 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         if (url.pathname === '/api/application') return await postApplication(req, res);
         if (url.pathname === '/api/applications/import') return await postImport(req, res);
         if (url.pathname === '/api/applications/new') return await postNewApplication(req, res);
+        const pm = url.pathname.match(/^[/]api[/]profile[/](adopt|preview|save|restore)$/);
+        if (pm) return await postProfile(req, res, pm[1]);
         return send(res, 404, 'text/plain', 'not found');
       }
       if (req.method !== 'GET') return send(res, 405, 'text/plain', 'method not allowed');
