@@ -8,8 +8,11 @@ import * as eightfold from './eightfold.js';
 import * as jobvite from './jobvite.js';
 import * as sitemap from './sitemap.js';
 import * as adp from './adp.js';
+import * as breezy from './breezy.js';
+import * as workable from './workable.js';
+import * as rippling from './rippling.js';
 
-export const ADAPTERS = { greenhouse, lever, ashby, workday, oracle_hcm: oracle, eightfold, jobvite, sitemap, adp };
+export const ADAPTERS = { greenhouse, lever, ashby, workday, oracle_hcm: oracle, eightfold, jobvite, sitemap, adp, breezy, workable, rippling };
 
 export function getAdapter(ats) {
   return ADAPTERS[ats] || null;

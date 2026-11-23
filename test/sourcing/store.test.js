@@ -326,8 +326,8 @@ test('detection: careers-page links to Paylocity, Dayforce, Breezy, Rippling, Wo
   assert.deepEqual(d('https://jobs.dayforcehcm.com/en-US/moneygram/CANDIDATEPORTAL'), ['dayforce', 'moneygram', false]);
   assert.deepEqual(d('https://jobs.dayforcehcm.com/moneygram/candidateportal'), ['dayforce', 'moneygram', false], 'one board, one key, with or without the locale');
   assert.deepEqual(d('https://us58.dayforcehcm.com/CandidatePortal/en-US/acme'), ['dayforce', 'acme', false]);
-  assert.deepEqual(d('https://compass-datacenters.breezy.hr/'), ['breezy', 'compass-datacenters', false]);
-  assert.deepEqual(d('https://ats.rippling.com/en-GB/netwrix-corporation/jobs'), ['rippling', 'netwrix-corporation', false]);
+  assert.deepEqual(d('https://compass-datacenters.breezy.hr/'), ['breezy', 'compass-datacenters', true]);
+  assert.deepEqual(d('https://ats.rippling.com/en-GB/netwrix-corporation/jobs'), ['rippling', 'netwrix-corporation', true]);
   assert.deepEqual(d('https://www.workstream.us/j/abc/blh'), ['workstream', null, false]);
   assert.deepEqual(d('https://secure.jobappnetwork.com/apply/c_x/abc'), ['jobappnetwork', 'c_x', false]);
   // Vendor pages, assets and marketing are not boards.

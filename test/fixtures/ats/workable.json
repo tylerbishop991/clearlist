@@ -1,0 +1,49 @@
+{
+ "name": "Acme",
+ "jobs": [
+  {
+   "title": "QA Analyst",
+   "shortcode": "ABC123",
+   "employment_type": "Full-time",
+   "telecommuting": false,
+   "department": "Engineering",
+   "url": "https://apply.workable.com/j/ABC123",
+   "published_on": "2026-11-12",
+   "created_at": "2026-11-12",
+   "country": "United States",
+   "city": "Plano",
+   "state": "Texas",
+   "locations": [
+    {
+     "country": "United States",
+     "countryCode": "US",
+     "city": "Plano",
+     "region": "Texas"
+    }
+   ],
+   "description": "<p>Requirements</p><ul><li>2+ years of manual testing</li></ul>"
+  },
+  {
+   "title": "Account Manager",
+   "shortcode": "DEF456",
+   "employment_type": "Full-time",
+   "telecommuting": false,
+   "department": "Sales",
+   "url": "https://apply.workable.com/j/DEF456",
+   "published_on": "2026-11-11",
+   "created_at": "2026-11-11",
+   "country": "Germany",
+   "city": "Wiesbaden",
+   "state": "Hessen",
+   "locations": [
+    {
+     "country": "Germany",
+     "countryCode": "DE",
+     "city": "Wiesbaden",
+     "region": "Hessen"
+    }
+   ],
+   "description": "<p>Vertrieb</p>"
+  }
+ ]
+}

@@ -5,7 +5,7 @@
 // "supported" means we have an adapter that reads a public, robots-allowed feed.
 
 // Path segments without locale prefixes ("en-US", "en-GB", "en").
-const boardSegs = (u) => u.pathname.split('/').filter((s) => s && !/^[a-z]{2}([-_][a-z]{2})?$/i.test(s));
+const boardSegs = (u) => u.pathname.split('/').filter((s) => s && !/^[a-z]{2}([-_]([a-z]{2}|\d{3}))?$/i.test(s));
 
 const RULES = [
   {
@@ -69,7 +69,7 @@ const RULES = [
   // Only jobs.jobvite.com/<company> pages carry a usable slug; app.jobvite.com widgets do not.
   { ats: 'jobvite', test: (u) => /(^|\.)jobvite\.com$/.test(u.hostname), board: (u) => (u.hostname === 'jobs.jobvite.com' ? u.pathname.split('/').filter(Boolean)[0] ?? null : null) },
   { ats: 'neogov', test: (u) => /(^|\.)governmentjobs\.com$/.test(u.hostname), board: (u) => u.pathname.match(/\/careers\/([^/]+)/)?.[1] ?? null },
-  { ats: 'workable', test: (u) => u.hostname === 'apply.workable.com', board: (u) => u.pathname.split('/').filter(Boolean)[0] ?? null },
+  { ats: 'workable', test: (u) => u.hostname === 'apply.workable.com', board: (u) => { const s0 = u.pathname.split('/').filter(Boolean)[0]; return s0 && !['j', 'api'].includes(s0) ? s0 : null; } },
   { ats: 'ultipro', test: (u) => /(^|\.)ultipro\.com$/.test(u.hostname) || /(^|\.)ukg\.net$/.test(u.hostname), board: (u) => u.hostname },
   {
     ats: 'adp',
@@ -82,13 +82,13 @@ const RULES = [
   // Seen on DFW careers pages whose board was not recognised (Nov 2026): known systems, no adapter yet.
   { ats: 'paylocity', test: (u) => u.hostname === 'recruiting.paylocity.com', board: (u) => u.pathname.match(/\/Recruiting\/Jobs\/All\/([0-9a-f-]+)/i)?.[1] ?? null },
   { ats: 'dayforce', test: (u) => /(^|\.)dayforcehcm\.com$/.test(u.hostname) && /candidateportal/i.test(u.pathname), board: (u) => boardSegs(u).find((s) => !/^candidateportal$/i.test(s)) ?? null },
-  { ats: 'breezy', test: (u) => /\.breezy\.hr$/.test(u.hostname) && !/^(assets|cdn|static|app|www)/.test(u.hostname), board: (u) => u.hostname.split('.')[0] },
+  { ats: 'breezy', test: (u) => /\.breezy\.hr$/.test(u.hostname) && !/^(assets|cdn|static|app|www|gallery)/.test(u.hostname), board: (u) => u.hostname.split('.')[0] },
   { ats: 'rippling', test: (u) => u.hostname === 'ats.rippling.com', board: (u) => boardSegs(u)[0] ?? null },
   { ats: 'workstream', test: (u) => /(^|\.)workstream\.(us|is)$/.test(u.hostname) && /^\/j\//.test(u.pathname), board: () => null },
   { ats: 'jobappnetwork', test: (u) => /(^|\.)jobappnetwork\.com$/.test(u.hostname) && /^\/apply\//.test(u.pathname), board: (u) => boardSegs(u)[1] ?? null },
 ];
 
-export const SUPPORTED_ATS = new Set(['greenhouse', 'lever', 'ashby', 'workday', 'oracle_hcm', 'eightfold', 'jobvite', 'sitemap', 'adp']);
+export const SUPPORTED_ATS = new Set(['greenhouse', 'lever', 'ashby', 'workday', 'oracle_hcm', 'eightfold', 'jobvite', 'sitemap', 'adp', 'breezy', 'workable', 'rippling']);
 
 // Why the other ones are detected but not fetched (surfaced in run stats).
 export const UNSUPPORTED_REASON = {
@@ -96,16 +96,13 @@ export const UNSUPPORTED_REASON = {
   icims: 'every *.icims.com host disallows all crawling in robots.txt',
   successfactors: 'career*.successfactors.com disallows all crawling in robots.txt; employer career domains are read via their sitemap instead',
   taleo: 'no public JSON feed',
-  workable: 'adapter not built yet',
   ultipro: 'recruiting.ultipro.com robots.txt disallows the job-board data endpoints',
   neogov: 'governmentjobs.com disallows all crawling in robots.txt',
   adp: 'only ADP Workforce Now career centers (cid) are readable',
   brassring: 'no public JSON feed',
   phenom: 'front-end layer; the backing ATS must be found instead',
-  paylocity: 'adapter not built yet',
-  dayforce: 'adapter not built yet',
-  breezy: 'adapter not built yet',
-  rippling: 'adapter not built yet',
+  paylocity: 'its public feed returned no postings for every DFW board tried (Nov 2026), so a reader could not be checked',
+  dayforce: 'postings load through a private client API, not the page',
   workstream: 'adapter not built yet',
   jobappnetwork: 'adapter not built yet',
 };
