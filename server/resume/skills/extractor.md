@@ -21,7 +21,15 @@ For each fact give:
 
 ## Roles
 
-Return each job and education entry once: an id (short, lowercase), employer or school, title or credential, start and end as YYYY-MM (end null only if the notes say it is current), and location.
+Return each job and education entry once: an id (short, lowercase; reuse the id of a role already known), employer or school, title or credential exactly as the notes give it, start and end as YYYY-MM, or YYYY when the notes give only a year (never invent a month; end null only if the notes say it is current), and location.
+
+## Forbidden phrasings
+
+When the notes say how a piece of work must not be described, put the exact words that must not appear in `forbid` (for example "built the pipeline", "production support"), not the instruction itself.
+
+## Headlines
+
+Suggest two or three header lines (title | focus) that the notes support, for the candidate to choose from.
 
 ## Conflicts
 

@@ -22,8 +22,8 @@ export function sampleBank() {
     version: 1,
     identity: { name: 'Sam Sample', headlineDefault: 'QA Analyst | Test Automation and Pre-Production Support', contact: ['Dallas, TX', 'sam@example.com'] },
     roles: [
-      { id: 'qa', employer: 'Acme Telecom', title: 'QA Analyst', start: '2022-03', end: '2026-04', location: 'Frisco, TX', kind: 'job' },
-      { id: 'edu', employer: 'Example University', title: 'B.S. Information Technology', start: '2023-01', end: '2026-12', location: '', kind: 'education' },
+      { id: 'qa', employer: 'Acme Telecom', title: 'QA Analyst', start: '2022-03', end: '2026-04', location: 'Frisco, TX', kind: 'job', status: 'confirmed' },
+      { id: 'edu', employer: 'Example University', title: 'B.S. Information Technology', start: '2023-01', end: '2026-12', location: '', kind: 'education', status: 'confirmed' },
     ],
     frames: [{ id: 'qa', headline: 'QA Analyst | Test Automation and Differential Testing' }, { id: 'sre', headline: 'QA Analyst | Pre-Production Reliability' }],
     translations: [{ from: 'MTAS', to: 'mobile activation platform' }],
@@ -51,7 +51,7 @@ export function sampleBank() {
         { verbCeiling: 2, tools: ['Oracle SQL', 'SQL Developer'], variants: ['Wrote SQL in Oracle SQL Developer to compare output tables between test runs.'] }),
       fact('F7', null, 'Does not claim Playwright, Docker or MySQL', 'Never used Playwright, Docker or MySQL at work.',
         { kind: 'exclusion', tools: ['Playwright', 'Docker', 'MySQL'] }),
-      fact('F8', 'qa', 'A proposed fact not yet confirmed', 'Never used Playwright, Docker or MySQL at work.', { status: 'proposed' }),
+      fact('F8', 'qa', 'A proposed fact not yet confirmed', 'Wrote SQL in Oracle SQL Developer to compare output tables between runs.', { status: 'proposed' }),
     ],
   };
 }

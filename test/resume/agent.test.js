@@ -64,7 +64,11 @@ test('plan cleaning: unknown or unconfirmed facts, roles and frames are dropped;
   assert.equal(p.frameId, null);
   assert.deepEqual(p.summaryFactIds, ['F1'], 'unconfirmed, unknown and exclusion facts dropped');
   assert.equal(p.roles.length, 1);
-  assert.equal(p.roles[0].bullets.length, 9);
+  assert.equal(p.roles[0].bullets.length, 1, 'a fact leads one bullet, however often the plan repeats it');
+  const big = sampleBank();
+  for (let i = 10; i < 22; i++) big.facts.push({ ...big.facts[3], id: `F${i}`, source: { ...big.facts[3].source } });
+  const p2 = cleanPlan({ frameId: 'qa', summaryFactIds: [], roles: [{ roleId: 'qa', bullets: Array.from({ length: 12 }, (_, i) => ({ factIds: [`F${i + 10}`], angle: '' })) }], keywords: [] }, big, citable(big, NOW));
+  assert.equal(p2.roles[0].bullets.length, 9, 'never more than 9 bullets');
   assert.equal(p.keywords[0].factId, null);
   assert.ok(!bankContext(bank, facts).includes('A proposed fact not yet confirmed'), 'models never see unconfirmed facts');
 });
@@ -87,7 +91,8 @@ test('the agent: plan, write, code checks with one repair, fall back to the appr
   const byId = Object.fromEntries(out.report.map((r) => [r.id, r]));
   assert.deepEqual(llm.calls.map((c) => c.step), ['plan', 'write', 'repair-checks', 'audit']);
   // Every model call starts from the same bank text (cacheable) and its own skill.
-  assert.equal(new Set(llm.calls.map((c) => c.bank)).size, 1);
+  assert.equal(new Set(llm.calls.filter((c) => c.step !== 'audit').map((c) => c.bank)).size, 1);
+  assert.ok(!llm.calls[3].bank.includes('Kibana'), 'the auditor gets only the bank basics, not every fact');
   assert.match(llm.calls[0].skill, /Skill: planning/);
   assert.match(llm.calls[3].skill, /Skill: auditing/);
   assert.ok(!llm.calls[3].user.includes('JOB POSTING') && !llm.calls[3].user.includes('Terraform'), 'the auditor never sees the posting');
@@ -111,21 +116,21 @@ test('the agent: a line the auditor does not support is repaired once, re-audite
     plan: { ...PLAN, summaryFactIds: [], roles: [{ roleId: 'qa', bullets: [{ factIds: ['F4'], angle: '' }, { factIds: ['F5'], angle: '' }] }] },
     write: (req) => (req.user.includes('REPAIR these lines')
       ? { lines: [{ id: 'qa#1', roleId: 'qa', text: 'Checked every deployment request before release.', factIds: ['F4'] }] }
-      : { lines: [{ id: 'qa#1', roleId: 'qa', text: 'Reviewed every deployment request and signed off releases.', factIds: ['F4'] },
+      : { lines: [{ id: 'qa#1', roleId: 'qa', text: 'Reviewed every deployment request for approval before each release.', factIds: ['F4'] },
         { id: 'qa#2', roleId: 'qa', text: 'Logged defects in Jira and tracked them to closure, cutting repeat defects by roughly 25%.', factIds: ['F5'] }] }),
     audit: (req) => {
       audits++;
       const ls = JSON.parse(req.user.slice(req.user.indexOf('[')));
       // First audit: qa#1 overstated; qa#2 "supported" but with a quote that is not in its facts (doesn't count).
       if (audits === 1) return { claims: [{ id: 'qa#1', verdict: 'overstated', quote: 'Verified that each', reason: 'signed off is approval; the fact says verified' }, { id: 'qa#2', verdict: 'supported', quote: 'made-up words', reason: '' }] };
-      return { claims: ls.map((l) => ({ id: l.id, verdict: l.id === 'qa#2' ? 'unsupported' : 'supported', quote: l.facts[0].claim.slice(0, 15), reason: 'x' })) };
+      return { claims: ls.map((l) => ({ id: l.id, verdict: audits === 2 && l.id === 'qa#2' ? 'unsupported' : 'supported', quote: l.facts[0].claim.slice(0, 25), reason: 'x' })) };
     },
   });
   const out = await tailor({ job: JOB, bank: sampleBank(), llm, now: NOW });
   const byId = Object.fromEntries(out.report.map((r) => [r.id, r]));
-  assert.deepEqual(llm.calls.map((c) => c.step), ['plan', 'write', 'audit', 'repair-audit', 'audit']);
+  assert.deepEqual(llm.calls.map((c) => c.step), ['plan', 'write', 'audit', 'repair-audit', 'audit', 'audit']);
   assert.equal(byId['qa#1'].text, 'Checked every deployment request before release.', 'repaired and then supported');
-  assert.equal(byId['qa#2'].text, sampleBank().facts[4].variants[0], 'still unsupported: falls back to the approved wording');
+  assert.equal(byId['qa#2'].text, sampleBank().facts[4].variants[0], 'still unsupported: falls back to the approved wording, which is audited too');
   assert.match(llm.calls[3].user, /signed off is approval/, 'the repair is told why');
 });
 
@@ -140,7 +145,9 @@ test('the Claude client: bank first and cached, the skill second, a JSON schema,
   const reply = (over = {}) => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: '{"ok":true}' }], usage: { input_tokens: 2000, output_tokens: 1000, cache_read_input_tokens: 10000 }, ...over });
   let next = reply();
   const client = { beta: { messages: { create: async (body) => { sent.push(body); return next; } } } };
-  const c = createClaude({ client, capUsd: 0.5, perCallReserveUsd: 0.1 });
+  const c = createClaude({ client, capUsd: 0.6 });
+  assert.throws(() => createClaude({ client, capUsd: NaN }), /positive number/);
+  assert.throws(() => createClaude({ client, capUsd: 0 }), /positive number/);
   const r = await c.call('plan', { skill: 'SKILL', bank: 'BANK', user: 'U', schema: { type: 'object' }, effort: 'high' });
   assert.deepEqual(r.value, { ok: true });
   const body = sent[0];
@@ -157,6 +164,10 @@ test('the Claude client: bank first and cached, the skill second, a JSON schema,
   next = reply({ content: [{ type: 'text', text: 'not json' }] });
   await assert.rejects(c.call('write', { skill: '', bank: '', user: '', schema: {} }), /not valid JSON/);
   next = reply({ usage: { output_tokens: 20000 } });
-  await c.call('audit', { skill: '', bank: '', user: '', schema: {} }); // $0.40: now over the reserve line
-  await assert.rejects(c.call('audit', { skill: '', bank: '', user: '', schema: {} }), BudgetError);
+  await c.call('audit', { skill: '', bank: '', user: '', schema: {}, maxTokens: 1000 }); // $0.40 spent on this one
+  await assert.rejects(c.call('audit', { skill: '', bank: '', user: '', schema: {}, maxTokens: 1000 }), BudgetError);
+  assert.equal(costOf({ input_tokens: 1, iterations: [{ input_tokens: 1e6 }, { output_tokens: 1e6 }] }), 24, 'every attempt behind a fallback is billed');
+  next = reply({ content: [{ type: 'text', text: '{"half":' }, { type: 'fallback' }, { type: 'text', text: '{"ok":2}' }] });
+  const c2 = createClaude({ client, capUsd: 5 });
+  assert.deepEqual((await c2.call('plan', { skill: '', bank: '', user: '', schema: {} })).value, { ok: 2 }, 'only the answer after a fallback counts');
 });

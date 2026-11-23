@@ -13,7 +13,8 @@ You are given the candidate's fact bank (every fact has an id like F12, a claim,
 ## How to choose the story
 
 - Lead with the facts that answer the team's real needs, not with the longest-running work. The first two bullets of the main role decide whether a reader keeps going.
-- One fact per bullet. A fact may carry a second, supporting fact only when the two describe the same piece of work.
+- One fact per bullet, listed first; a second, supporting fact only when the two describe the same piece of work. Each fact leads at most one bullet.
+- A bullet goes under the job its fact belongs to (the fact's roleId), never under another job. Project facts go under the role id "projects". YEARS belongs in the summary only.
 - Budget: one page. The main role gets 5 to 7 bullets, any other job 1 or 2. Never more than 9 bullets in total.
 - Pick a header frame from the approved frames (by id) that matches this job's role family; if none fits, choose null and the default is used.
 - Choose the summary's facts: two or three facts that make the case for this job in one breath.

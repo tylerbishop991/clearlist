@@ -35,14 +35,14 @@ test('tools: cited, aliased or broader pass; siblings and excluded tools fail', 
 });
 
 test('verbs: no stronger than the fact allows; code lowers them', () => {
-  assert.match(errs('Led validation of about 1,000 network features migrated from C# to Java in Jenkins.', ['F1']), /"led" claims you owned or led it/);
+  assert.match(errs('Led validation of about 1,000 network features migrated from C# to Java in Jenkins.', ['F1']), /"led" claims more ownership than F1/);
   assert.match(errs('Approved every deployment request before release.', ['F4']), /"approved"/, 'verified is not approved (a real stretch)');
-  assert.equal(downgradeVerb('Approved every deployment request before release.', 1), 'Supported every deployment request before release.');
+  assert.equal(downgradeVerb('Approved every deployment request before release.', 1), 'Verified every deployment request before release.');
   assert.equal(check('Automated the chaining of four existing Jenkins batch jobs with Python, cutting a run from 8+ hours to about 3.', ['F2']).ok, true);
 });
 
 test('phrasing: production you did not run, banned words and a fact\'s own forbidden phrasings fail', () => {
-  assert.match(errs('Kept production operations running across 3 clusters on AWS EKS.', ['F3']), /kept production running/);
+  assert.match(errs('Kept production operations running across 3 clusters on AWS EKS.', ['F3']), /ran or supported production/);
   assert.equal(check('Supported 3 pre-production clusters on AWS EKS before changes reached production users.', ['F3']).ok, true, 'production as a destination is fine');
   assert.match(errs('Leveraged Python to chain four existing Jenkins batch jobs, cutting a run from 8+ hours to about 3.', ['F2']), /"leverage"/);
   assert.match(errs('Built the pipeline that chained four Jenkins batch jobs with Python.', ['F2']), /built the pipeline/);
