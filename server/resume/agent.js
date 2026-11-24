@@ -31,7 +31,9 @@ export const DRAFT_SCHEMA = obj({
 });
 
 export const MAX_NEW_LINES = 60;
-export const MAX_TRACKS = 6;
+/** How many tracks a person keeps is theirs (goals.maxTracks); this is only the default. */
+export const DEFAULT_MAX_TRACKS = 6;
+const maxTracks = (bank) => { const n = Number(bank.goals?.maxTracks); return Number.isInteger(n) && n > 0 && n <= 12 ? n : DEFAULT_MAX_TRACKS; };
 
 /** What the drafter sees: the person's goals, confirmed jobs and sections, citable facts with quotes, and the lines they already decided on. */
 export function draftContext(bank, now = new Date()) {
@@ -58,17 +60,20 @@ export async function draftTracks({ bank: previous, llm, now = new Date(), onSte
   if (problems.length) throw Object.assign(new Error(`settle the fact bank first: ${problems[0]}`), { status: 400 });
   const bank = structuredClone(previous);
   if (citable(bank, now).size <= 1) throw Object.assign(new Error('no confirmed facts yet: confirm your facts first'), { status: 400 });
+  const room = Math.max(0, maxTracks(bank) - (bank.tracks || []).length);
+  // Nothing to pay for when there's no room for another track.
+  if (!room) throw Object.assign(new Error(`you already have ${(bank.tracks || []).length} tracks, your limit; raise it with "goals --max-tracks" or remove one first`), { status: 400 });
   onStep('draft');
-  const ask = `Draft this person's tracks. They already have ${(bank.tracks || []).length} track(s); propose only tracks they don't have, at most ${MAX_TRACKS} in total.`;
+  const ask = `Draft this person's tracks. They already have ${(bank.tracks || []).length} track(s); propose only tracks they don't have, at most ${room} more.`;
   const { value, usage } = await llm.call('draft', { skill: skill('drafter'), bank: draftContext(bank, now), user: ask, schema: DRAFT_SCHEMA, effort: 'high', maxTokens: 16000 });
   const notes = [...(value.notes || [])];
   const made = [];
   let added = 0;
-  const room = Math.max(0, MAX_TRACKS - (bank.tracks || []).length);
   bank.tracks ||= [];
   for (const d of (value.tracks || []).slice(0, room)) {
     if (bank.tracks.some((t) => squash(t.name) === squash(d.name))) { notes.push(`skipped "${d.name}": you already have a track with that name`); continue; }
     const use = (spec) => {
+      if (typeof spec.text !== 'string' || !spec.text.trim()) { notes.push('dropped an empty line from the draft'); return null; }
       if (added >= MAX_NEW_LINES && !(bank.lines || []).some((l) => squash(l.text) === squash(spec.text))) { notes.push(`left out (line budget reached): ${spec.text}`); return null; }
       const { line, added: isNew } = addLine(bank, spec, now);
       if (line.status === 'rejected') { notes.push(`dropped a wording you rejected before (${line.id})`); return null; }
@@ -84,6 +89,6 @@ export async function draftTracks({ bank: previous, llm, now = new Date(), onSte
     bank.tracks.push({ id, name: d.name, why: d.why || '', status: 'proposed', targets: d.targets || [], headlineId, summaryIds, bulletIds, skillsIds, page: null });
     made.push(id);
   }
-  if ((value.tracks || []).length > room) notes.push(`${(value.tracks || []).length - room} more track(s) proposed than you have room for (at most ${MAX_TRACKS})`);
+  if ((value.tracks || []).length > room) notes.push(`${(value.tracks || []).length - room} more track(s) proposed than you have room for (at most ${maxTracks(bank)})`);
   return { bank, tracks: made, added, notes, usage };
 }

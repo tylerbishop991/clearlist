@@ -157,6 +157,8 @@ export const MAGNITUDE_WORDS = ['half', 'doubled', 'double', 'tripled', 'triple'
 
 /** Tool names that are also everyday words: matched only in their usual capitalisation. */
 export const CASE_SENSITIVE_TOOLS = new Set(['Helm', 'Bash', 'Windows', 'Cypress', 'Prometheus', 'Confluence', 'Oracle', 'Postman']);
+/** Single surface forms that are ordinary words in another case ("Elk Grove" is not the ELK stack). */
+export const CASE_SENSITIVE_SURFACES = new Set(['ELK', 'S3', 'Go']);
 
 /** Capitalised words a line may use without a fact naming them (they are not tools or employers). */
 export const COMMON_CAPS = new Set(['QA', 'API', 'APIs', 'UI', 'UX', 'CI', 'CD', 'IT', 'US', 'U.S.', 'I', 'SLA', 'SLAs', 'KPI', 'KPIs', 'E2E', 'REST', 'JSON', 'CSV', 'HTML', 'CSS', 'HTTP', 'HTTPS', 'URL', 'UAT', 'SIT', 'SDLC', 'Agile', 'Scrum', 'Kanban', 'B.S.', 'M.S.', 'English', 'Spanish']);
@@ -169,9 +171,21 @@ export const COMMON_CAPS = new Set(['QA', 'API', 'APIs', 'UI', 'UX', 'CI', 'CD',
 export function vocabFor(bank) {
   const own = bank?.vocab || {};
   const aliases = { ...ALIASES };
-  for (const [canon, forms] of Object.entries(own.aliases || {})) aliases[canon] = [...new Set([...(aliases[canon] || []), canon, ...forms])];
+  const shared = new Set(Object.values(ALIASES).flat().map((f) => f.toLowerCase()));
+  const sharedCanon = new Set(Object.keys(ALIASES));
+  const added = new Set();
+  // New tools only, under names no shared tool already uses ("SQL" can't be made to mean MySQL).
+  for (const [canon, forms] of Object.entries(own.aliases || {})) {
+    if (sharedCanon.has(canon)) continue;
+    const ok = [canon, ...(forms || [])].filter((x) => typeof x === 'string' && x.trim() && !shared.has(x.toLowerCase()));
+    if (ok.length) { aliases[canon] = [...new Set(ok)]; added.add(canon); }
+  }
+  // A new tool may generalise to a plain category, never to a specific shared tool.
   const broader = { ...BROADER };
-  for (const [canon, up] of Object.entries(own.broader || {})) broader[canon] = [...new Set([...(broader[canon] || []), ...up])];
-  return { aliases, broader, caseSensitive: new Set([...CASE_SENSITIVE_TOOLS, ...(own.caseSensitive || [])]) };
+  for (const [canon, up] of Object.entries(own.broader || {})) {
+    if (!added.has(canon)) continue;
+    broader[canon] = [...new Set((up || []).filter((x) => typeof x === 'string' && !sharedCanon.has(x)))];
+  }
+  return { aliases, broader, caseSensitive: new Set([...CASE_SENSITIVE_TOOLS, ...(own.caseSensitive || []).filter((c) => added.has(c))]) };
 }
 export const DEFAULT_VOCAB = vocabFor(null);

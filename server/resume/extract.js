@@ -19,6 +19,7 @@ export const extractSchema = (toolNames) => obj({
   }) },
   headlines: { type: 'array', items: str },
   conflicts: { type: 'array', items: str },
+  unknownTools: { type: 'array', items: str },
 });
 
 /**
@@ -83,5 +84,7 @@ export async function proposeFacts({ sources, llm, previous }) {
     bank.facts.push(fact);
     added++;
   }
-  return { bank, added, dropped, conflicts: value.conflicts || [], headlines: value.headlines || [], usage };
+  // Tools the notes name that the vocabulary doesn't know yet: the person adds them ("tool" command), never the model.
+  const unknownTools = [...new Set((value.unknownTools || []).filter((t) => typeof t === 'string' && t.trim() && !toolNames.includes(t)))];
+  return { bank, added, dropped, conflicts: value.conflicts || [], headlines: value.headlines || [], unknownTools, usage };
 }

@@ -3,18 +3,21 @@
 //
 //   Facts      propose <notes file> [...]  · facts · confirm F1 role:qa ... · reject F3 ...
 //   About you  identity --name "..." --headline "..." --contact a --contact b
-//              goals --role "QA Analyst" --role "Junior SRE" [--notes "..."]
-//              section role:qa sre "Pre-production support, about 8 months, alongside QA"
-//              swap "AWS EKS" "Kubernetes (AWS EKS)"
+//              goals --role "Marketing Coordinator" --role "..." [--notes "..."] [--max-tracks 4]
+//              section role:<id> <section id> "<a label you wrote, e.g. Extra duties, 6 months>"
+//              swap "<specific words>" "<more general words>"
+//              tool "<name>" [--alias "<other name>"] [--broader "<category>"]   (a tool the shared list lacks)
 //   Tracks     draft [--cap 2.5]   (one paid call: proposes tracks and their lines)
 //              lines [--all] · approve L3 L4 [--force] · reject L5 · swapline L3 <swap number>
-//              addline bullet|summary|headline|skills "text" [--role qa] [--section sre] [--facts F1,F2]   (your own wording)
-//              track <id> "<name>" --target "QA Analyst" --use L1,L2,...   (build or rearrange a track yourself)
+//              addline bullet|summary|headline|skills "text" [--role <id>] [--section <id>] [--facts F1,F2]   (your own wording)
+//              track <id> "<name>" --target "<title>" --use L1,L2,... [--replace]   (build a track; --replace to change its lines)
+//              track <id> ["<name>"] --target "<title>"   (rename or retarget; keeps the page approval)
 //              tracks · page <track> [--preview] · approve-page <track>
 //   Jobs       match --job <dedupe key> | --file <posting.txt>   (no model call) · gaps
 // propose and draft need ANTHROPIC_API_KEY (or a saved `ant` login); each run stops at its cap.
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { parseArgs } from 'node:util';
 import { dataDir } from '../server/config.js';
 import { loadBank, saveBank, setStatus, conflicts, quoteProblems, metadataProblems, shapeProblems } from '../server/resume/facts.js';
@@ -59,18 +62,22 @@ const knownSources = (dir) => (fs.existsSync(sourcesFile(dir)) ? JSON.parse(fs.r
 
 /** True if a process with this pid is running. */
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+const LOCK_MAX_MS = 2 * 60 * 60 * 1000; // no paid run takes two hours
 /** Commands that change the bank refuse while a paid run holds it; a lock left by a run that died is cleared. */
 function assertUnlocked(dir) {
   if (!fs.existsSync(lockFile(dir))) return;
-  const pid = Number(fs.readFileSync(lockFile(dir), 'utf8'));
-  if (pid && alive(pid)) throw new Error(`a paid run (process ${pid}) is updating the bank; wait for it to finish`);
+  let lock = {};
+  try { lock = JSON.parse(fs.readFileSync(lockFile(dir), 'utf8') || '{}'); } catch { lock = {}; }
+  const age = Date.now() - fs.statSync(lockFile(dir)).mtimeMs;
+  const held = lock.pid ? alive(lock.pid) && age < LOCK_MAX_MS : age < 10000; // an empty lock is a run that is just starting
+  if (held) throw new Error(`a paid run (process ${lock.pid || '?'}, started ${Math.round(age / 1000)} s ago) is updating the bank; wait for it to finish, or if it isn't running, delete ${lockFile(dir)}`);
   fs.rmSync(lockFile(dir), { force: true });
   console.log('note: cleared a lock left by a run that stopped early');
 }
 async function withLock(dir, fn) {
   assertUnlocked(dir);
   fs.mkdirSync(path.dirname(lockFile(dir)), { recursive: true });
-  fs.writeFileSync(lockFile(dir), String(process.pid), { flag: 'wx' });
+  fs.writeFileSync(lockFile(dir), JSON.stringify({ pid: process.pid, at: new Date().toISOString() }), { flag: 'wx' });
   try { return await fn(); } finally { fs.rmSync(lockFile(dir), { force: true }); }
 }
 /** Refuse before paying for a call whose result couldn't be saved. */
@@ -92,7 +99,8 @@ async function main() {
     job: { type: 'string' }, file: { type: 'string' }, cap: { type: 'string', default: '2.5' },
     name: { type: 'string' }, headline: { type: 'string' }, contact: { type: 'string', multiple: true },
     role: { type: 'string', multiple: true }, notes: { type: 'string' }, section: { type: 'string' }, facts: { type: 'string' },
-    target: { type: 'string', multiple: true }, use: { type: 'string' },
+    target: { type: 'string', multiple: true }, use: { type: 'string' }, replace: { type: 'boolean', default: false },
+    'max-tracks': { type: 'string' }, alias: { type: 'string', multiple: true }, broader: { type: 'string', multiple: true },
     force: { type: 'boolean', default: false }, preview: { type: 'boolean', default: false }, all: { type: 'boolean', default: false } } });
   const [cmd, ...rest] = positionals;
   const dir = dataDir();
@@ -117,6 +125,7 @@ async function main() {
         for (const d of out.dropped) console.log(`dropped: ${d.problem}: ${d.quote}`);
         for (const c of out.conflicts) console.log(`for you to decide: ${c}`);
         for (const h of out.headlines) console.log(`suggested header line: ${h}`);
+        for (const t of out.unknownTools || []) console.log(`your notes name "${t}", which isn't in the tool list: add it with  tool "${t}"  and propose again`);
       });
       return;
     }
@@ -156,6 +165,7 @@ async function main() {
     }
     if (cmd === 'confirm' || cmd === 'reject' || cmd === 'approve') {
       if (!rest.length) throw new Error(`name what to ${cmd}`);
+      if (values.force && rest.length > 1) throw new Error('--force approves one line at a time, so you look at each one');
       // Facts (F..) and roles (role:..) are confirmed against your notes; lines (L..) are approved.
       const needsNotes = cmd === 'confirm' || (cmd === 'approve' && rest.some((id) => !/^L\d+$/.test(id)));
       const sources = needsNotes ? readSources(knownSources(dir)) : null;
@@ -179,8 +189,10 @@ async function main() {
       return;
     }
     if (cmd === 'goals') {
-      if (!values.role && values.notes == null) throw new Error('give --role (repeatable) and/or --notes');
-      change(() => { bank.goals = { targetRoles: values.role || bank.goals?.targetRoles || [], notes: values.notes ?? bank.goals?.notes ?? '' }; });
+      if (!values.role && values.notes == null && values['max-tracks'] == null) throw new Error('give --role (repeatable), --notes and/or --max-tracks');
+      const max = values['max-tracks'] == null ? bank.goals?.maxTracks : Number(values['max-tracks']);
+      if (max != null && !(Number.isInteger(max) && max > 0 && max <= 12)) throw new Error('--max-tracks must be a whole number from 1 to 12');
+      change(() => { bank.goals = { targetRoles: values.role || bank.goals?.targetRoles || [], notes: values.notes ?? bank.goals?.notes ?? '', ...(max != null ? { maxTracks: max } : {}) }; });
       console.log(`goals: ${bank.goals.targetRoles.join(', ')}`);
       return;
     }
@@ -197,6 +209,20 @@ async function main() {
       if (!from || !to) throw new Error('usage: swap "<from>" "<to>"');
       change(() => { bank.swaps = [...(bank.swaps || []), { from, to }]; });
       console.log(`swap ${bank.swaps.length - 1}: "${from}" -> "${to}"`);
+      return;
+    }
+    if (cmd === 'tool') {
+      const [name] = rest;
+      if (!name) throw new Error('usage: tool "<name>" [--alias "<other name>"] [--broader "<category>"]');
+      const { ALIASES } = await import('../server/resume/vocab.js');
+      if (Object.values(ALIASES).flat().some((x) => x.toLowerCase() === name.toLowerCase())) { console.log(`${name} is already in the shared tool list: nothing to add`); return; }
+      change(() => {
+        bank.vocab ||= {};
+        bank.vocab.aliases = { ...(bank.vocab.aliases || {}), [name]: [...new Set([...(bank.vocab.aliases?.[name] || []), ...(values.alias || [])])] };
+        if (values.broader) bank.vocab.broader = { ...(bank.vocab.broader || {}), [name]: values.broader };
+      });
+      const { vocabFor } = await import('../server/resume/vocab.js');
+      console.log(vocabFor(bank).aliases[name] ? `added ${name} to your tools` : `${name} (or one of its names) is already a shared tool name: nothing added`);
       return;
     }
     if (cmd === 'swapline') {
@@ -216,7 +242,15 @@ async function main() {
     if (cmd === 'track') {
       // You build or rearrange a track yourself: lines go to their slot by kind, in the order you give them.
       const [id, name] = rest;
-      if (!id || !values.use) throw new Error('usage: track <id> "<name>" --target "<title>" --use L1,L2,...');
+      if (!id) throw new Error('usage: track <id> "<name>" --target "<title>" --use L1,L2,... [--replace]');
+      const existing = (bank.tracks || []).find((t) => t.id === id);
+      if (!values.use) {
+        if (!existing) throw new Error(`no track ${id}: give --use L1,L2,... to build it`);
+        change(() => { if (name) existing.name = name; if (values.target) existing.targets = values.target; });
+        console.log(`track ${id}: ${existing.name}, catches ${existing.targets.join(', ')}`);
+        return;
+      }
+      if (existing && !values.replace) throw new Error(`track ${id} exists; add --replace to change its lines (its page will need approving again)`);
       const ids = values.use.split(',').map((x) => x.trim()).filter(Boolean);
       const byId = new Map((bank.lines || []).map((l) => [l.id, l]));
       for (const x of ids) if (!byId.has(x)) throw new Error(`no line ${x}`);
@@ -249,15 +283,16 @@ async function main() {
     if (cmd === 'tracks') {
       for (const t of bank.tracks || []) {
         const p = trackPage(bank, t.id, { preview: true });
-        const final = trackPage(bank, t.id).ok;
-        console.log(`${t.id}  ${t.name}  ${final ? 'ready' : `${p.problems.length} thing(s) to do`}  catches: ${(t.targets || []).join(', ')}`);
+        const todo = [...p.problems, ...(p.pageApproved ? [] : ['approve the page as a whole'])];
+        console.log(`${t.id}  ${t.name}  ${p.ok ? 'ready' : `${todo.length} thing(s) to do`}  catches: ${(t.targets || []).join(', ')}`);
+        if (!p.ok) for (const x of todo.slice(0, 5)) console.log(`   to do: ${x}`);
         if (t.why) console.log(`   ${t.why}`);
       }
       return;
     }
     if (cmd === 'page') {
       const p = trackPage(bank, rest[0], { preview: values.preview });
-      if (!values.preview && !p.ok) throw new Error(`track ${rest[0]} isn't final: ${p.problems.join('; ')} (use --preview to see it with drafts marked)`);
+      if (!values.preview && !p.ok) throw new Error(`track ${rest[0]} isn't final: ${[...p.problems, ...(p.pageApproved ? [] : ['approve the page as a whole'])].join('; ')} (use --preview to see it with drafts marked)`);
       const out = R(dir, 'out');
       fs.mkdirSync(out, { recursive: true });
       const file = path.join(out, `${rest[0]}${values.preview ? '-preview' : ''}.md`);
@@ -284,13 +319,15 @@ async function main() {
         job = { title: j.title || '', company: j.company || '', text: j.description || '' };
       } else throw new Error('give --job <dedupe key> or --file <posting.txt> [title words]');
       const m = matchJob(bank, job);
-      console.log(`${m.verdict.toUpperCase()}${m.best ? `: ${m.best.name} (${m.best.trackId})` : ''}${m.runnerUp ? `, or ${m.runnerUp.name}` : ''}`);
+      console.log(`${m.verdict.toUpperCase()}${m.best && m.verdict !== 'no track' ? `: ${m.best.name} (${m.best.trackId})` : ''}${m.runnerUp ? `, or ${m.runnerUp.name}` : ''}`);
+      for (const r of m.reasons) console.log(`   ${r}`);
       if (m.best) {
         console.log(`   you don't have: ${m.best.dontHave.join(', ') || 'nothing they list'}`);
         console.log(`   you have, not on this page: ${m.best.notOnPage.join(', ') || 'nothing'}`);
       }
       fs.mkdirSync(R(dir), { recursive: true });
-      fs.appendFileSync(R(dir, 'matches.jsonl'), `${JSON.stringify({ at: new Date().toISOString(), job: { title: job.title, company: job.company || '' }, verdict: m.verdict, best: m.best })}\n`);
+      const key = crypto.createHash('sha1').update(`${job.title}|${job.company || ''}|${job.text}`).digest('hex').slice(0, 12);
+      fs.appendFileSync(R(dir, 'matches.jsonl'), `${JSON.stringify({ at: new Date().toISOString(), key, job: { title: job.title, company: job.company || '' }, verdict: m.verdict, best: m.best })}\n`);
       return;
     }
     if (cmd === 'gaps') {
@@ -300,7 +337,7 @@ async function main() {
       console.log(g.length ? g.map((x) => `${x.term}: you have it, but ${x.postings} postings asked and the page didn't show it`).join('\n') : `no gap has come up in 5 or more of your ${log.length} matched postings`);
       return;
     }
-    throw new Error('commands: propose, facts, confirm, reject, identity, goals, section, swap, draft, lines, approve, addline, swapline, track, tracks, page, approve-page, match, gaps');
+    throw new Error('commands: propose, facts, confirm, reject, identity, goals, section, swap, tool, draft, lines, approve, addline, swapline, track, tracks, page, approve-page, match, gaps');
   } finally {
     // Every paid run reports what it spent, even when it failed part-way.
     if (llm) console.log(`Cost ${usd(llm.spent)} of the ${usd(cap)} cap.`);

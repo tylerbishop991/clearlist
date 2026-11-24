@@ -60,7 +60,8 @@ test('a page is final only when every line is approved and you approved the page
   const b = withTrack();
   let p = trackPage(b, 'qa', { now: NOW });
   assert.equal(p.ok, false);
-  assert.match(p.problems.join(), /not approved this page/);
+  assert.equal(p.pageApproved, false, 'every line approved is not enough');
+  assert.match(trackPage(b, 'qa', { preview: true, now: NOW }).markdown, /^> PREVIEW, NOT FINAL: page not approved as a whole yet/);
   approvePage(b, 'qa', NOW);
   p = trackPage(b, 'qa', { now: NOW });
   assert.equal(p.ok, true, p.problems.join());
@@ -79,7 +80,7 @@ test('page approval: a role change voids it; a required companion line must be p
   const b = withTrack();
   approvePage(b, 'qa', NOW);
   b.roles[0].title = 'Senior QA Analyst';
-  assert.match(trackPage(b, 'qa', { now: NOW }).problems.join(), /changed since you approved/);
+  assert.equal(trackPage(b, 'qa', { now: NOW }).pageApproved, false, 'a role change voids the page approval');
   const c = withTrack();
   const sre = c.lines.find((l) => l.sectionId === 'sre');
   sre.requires = [c.lines.find((l) => l.kind === 'summary').id];
@@ -101,8 +102,9 @@ test('matching: best track by title and must-haves; gaps split into "don\'t have
   assert.equal(m.verdict, 'apply with gaps');
   assert.equal(matchJob(b, { title: 'Registered Nurse', text: 'Requirements: Epic, Cerner, Kubernetes, Terraform, Ansible' }, { now: NOW }).verdict, 'no track');
   assert.equal(matchJob(sampleBank(), job, { now: NOW }).verdict, 'no track', 'unapproved tracks are not matched');
-  assert.deepEqual(recurringGaps(Array.from({ length: 5 }, () => m)), [{ term: 'SQL', postings: 5 }]);
-  assert.deepEqual(recurringGaps(Array.from({ length: 4 }, () => m)), [], 'never a line for one posting or a few');
+  assert.deepEqual(recurringGaps(Array.from({ length: 5 }, (_, i) => ({ ...m, key: `job${i}` }))), [{ term: 'SQL', postings: 5 }]);
+  assert.deepEqual(recurringGaps(Array.from({ length: 4 }, (_, i) => ({ ...m, key: `job${i}` }))), [], 'never a line for one posting or a few');
+  assert.deepEqual(recurringGaps(Array.from({ length: 5 }, () => m)), [], 'the same posting matched five times counts once');
 });
 
 test('drafting: new tracks and lines come in as proposed; decided lines and existing tracks are untouched', async () => {

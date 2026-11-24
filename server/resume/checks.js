@@ -2,7 +2,7 @@
 // way past them. Each check returns errors (the line is rejected) and flags (sent to the auditor).
 // Where a list can't be complete (verbs, names), the rule is an allowlist: a strong word or a name
 // is accepted only when a cited fact itself uses it.
-import { VERBS, verbLevel, lemma, BANNED, INTENSIFIERS, HEDGES, NUMBER_WORDS, MAGNITUDE_WORDS, COMMON_CAPS, DEFAULT_VOCAB } from './vocab.js';
+import { VERBS, verbLevel, lemma, BANNED, INTENSIFIERS, HEDGES, NUMBER_WORDS, MAGNITUDE_WORDS, COMMON_CAPS, DEFAULT_VOCAB, CASE_SENSITIVE_SURFACES } from './vocab.js';
 
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const words = (s) => String(s).trim().split(/\s+/).filter(Boolean);
@@ -22,7 +22,7 @@ export function findTools(text, vocab = DEFAULT_VOCAB) {
   const taken = new Array(t.length).fill(false);
   const found = [];
   for (const { canon, f } of surfaces(vocab)) {
-    const re = new RegExp(`(?<![\\w#+.])${esc(f)}(?![\\w#+])`, vocab.caseSensitive.has(canon) ? 'g' : 'gi');
+    const re = new RegExp(`(?<![\\w#+.])${esc(f)}(?![\\w#+])`, vocab.caseSensitive.has(canon) || CASE_SENSITIVE_SURFACES.has(f) ? 'g' : 'gi');
     for (const m of t.matchAll(re)) {
       const s = m.index, e = s + m[0].length;
       if (taken.slice(s, e).some(Boolean)) continue;
@@ -237,9 +237,9 @@ export function checkBullet(bullet, facts, { excluded = new Set(), excludedPhras
   // Phrasing: banned words, this fact's forbidden phrasings, production you didn't run, pipelines you didn't build.
   for (const b of BANNED) if (low.includes(b)) errors.push(`uses "${b}"`);
   for (const f of cited) for (const p of f.forbid || []) if (low.includes(String(p).toLowerCase())) errors.push(`uses "${p}", which ${f.id} rules out`);
-  if (prodClaimIn(text) && !cited.some((f) => prodClaimIn(f.claim))) errors.push('says you ran, released to or supported production; the cited facts don\'t');
+  if (prodClaimIn(text) && !cited.some((f) => prodClaimIn(f.claim) || prodClaimIn(f.source?.quote || ''))) errors.push('says you ran, released to or supported production; the cited facts don\'t');
   else if (/(?<![\w-])production\b/i.test(text.replace(PROD_OK, ' '))) flags.push('mentions production');
-  if (PIPELINE.test(text) && !cited.some((f) => PIPELINE.test(f.claim))) errors.push('claims you built or wrote a pipeline; the cited facts don\'t');
+  if (PIPELINE.test(text) && !cited.some((f) => PIPELINE.test(f.claim) || PIPELINE.test(f.source?.quote || ''))) errors.push('claims you built or wrote a pipeline; the cited facts don\'t');
   for (const w of INTENSIFIERS) if (new RegExp(`\\b${esc(w)}\\b`, 'i').test(text)) flags.push(`"${w}" adds no information`);
 
   return { ok: errors.length === 0, errors, flags };

@@ -15,7 +15,7 @@ For each fact give:
 - **kind**: work, project, education, certification, skill, or exclusion (something the candidate explicitly does not have or must never claim).
 - **verbCeiling**: 1 if they used, ran, supported or tested something; 2 if they wrote, automated or built something themselves; 3 only if the notes say they designed, owned or led it.
 - **numbers**: every number in the claim with its unit; estimate true when the notes hedge it (about, roughly, ~); atLeast true when the notes say over, more than, or use "+".
-- **tools**: tools and technologies named, using only names from the allowed tool list given to you; leave out anything not on it.
+- **tools**: tools and technologies named, using only names from the allowed tool list given to you. Any tool, software or technology the notes name that is not on the list goes in the top-level `unknownTools` list instead (its usual name), so the person can add it to their vocabulary. This applies to any field: design software, lab equipment, accounting systems, not only IT.
 - **forbid**: phrasings the notes explicitly rule out for this work (for example "never say production", "did not build the pipeline").
 - **variants**: one or two résumé-ready wordings of the fact (15 to 25 words, action verb first, no stronger than the claim).
 
