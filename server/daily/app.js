@@ -263,8 +263,8 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     return json(res, 200, { ok: true, id });
   }
 
-  // Work on an application: add a step, set the follow-up, the outcome or who you deal with, or
-  // add a note. The store validates each field and answers mistakes with a 400 and its reason.
+  // Work on an application: add a step, set the follow-up, the outcome or its details (recruiter,
+  // referral, résumé sent), or add a note. The store validates each field and answers mistakes with a 400 and its reason.
   const APP_OPS = ['step', 'follow_up', 'note', 'outcome', 'people'];
   const optional = (v) => (v === '' || v === undefined ? null : v);
   async function postApplication(req, res) {

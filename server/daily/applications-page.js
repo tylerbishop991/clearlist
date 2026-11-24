@@ -123,7 +123,12 @@ const STEP_NAMES = ['Recruiter screen', 'Hiring manager', 'Round 1 · technical'
 const OUTCOME_CHOICES = [['', 'Waiting'], ['offer', 'Offer'], ['rejected', 'Rejected'], ['no_reply', 'No reply']];
 
 // Résumé names already used, so the same résumé is always spelled the same way (and replies compare).
-const resumeNames = (apps) => `<datalist id="resumenames">${[...new Set(apps.map((a) => a.resume).filter(Boolean))].sort().map((r) => `<option value="${esc(r)}"></option>`).join('')}</datalist>`;
+// "Backend QA" and "backend qa" are one name: the first spelling used is the one offered.
+const resumeNames = (apps) => {
+  const byKey = new Map();
+  for (const a of [...apps].sort((x, y) => x.id - y.id)) if (a.resume && !byKey.has(a.resume.toLowerCase())) byKey.set(a.resume.toLowerCase(), a.resume);
+  return `<datalist id="resumenames">${[...byKey.values()].sort((x, y) => x.localeCompare(y)).map((r) => `<option value="${esc(r)}"></option>`).join('')}</datalist>`;
+};
 
 function updatePanel(a) {
   const p = `a${a.id}`;

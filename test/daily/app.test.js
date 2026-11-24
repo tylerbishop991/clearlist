@@ -438,6 +438,10 @@ test('application changes: validated like decisions, recorded as events, mistake
   assert.match(page, /Résumé: Backend QA track/, 'and shown on the application');
   assert.match(page, /name="resume"[^>]*value="Backend QA track"/, 'and filled in the Details form');
   assert.match(page, /<datalist id="resumenames"><option value="Backend QA track">/, 'offered again for the next application');
+  const other = store.applications.start({ dedupeKey: 'case-twin', source: 'manual', title: 'Twin', company: 'Initech', at: NOW });
+  store.applications.setPeople(other.id, { resume: 'backend qa TRACK', at: NOW });
+  assert.equal(((await call('GET', '/applications')).text.match(/<datalist id="resumenames">(.*?)<\/datalist>/) || [])[1], '<option value="Backend QA track"></option>', 'one name however it was capitalised');
+  store.applications.setOutcome(other.id, 'rejected', { at: NOW });
   assert.deepEqual(got.events.map((e) => e.kind), ['created', 'step', 'step', 'follow_up', 'note', 'people', 'outcome']);
   await ok({ op: 'follow_up', date: '' });
   assert.equal(store.applications.get(id).follow_up_on, null, 'a blank date clears the follow-up');
