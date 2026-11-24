@@ -166,6 +166,12 @@ const CAREFUL_CLOSING = `
       AND r.external_id = sourced_jobs.external_id AND r.last_seen_at >= sourced_jobs.closed_at);
 `;
 
+// Which résumé was sent with an application (a track name, a file name, whatever the person calls it),
+// so replies can be compared by résumé later.
+const RESUME_USED = `
+  ALTER TABLE applications ADD COLUMN resume TEXT;
+`;
+
 /** Close nothing when this share or more of a board's open jobs would close in one read. */
 export const MAX_CLOSE_SHARE = 0.5;
 /** A read this much smaller than the board's last good read is treated as partial. */
@@ -180,6 +186,7 @@ export const MIGRATIONS = [
   { version: 2, name: 'decisions', sql: DECISIONS },
   { version: 3, name: 'applications', sql: APPLICATIONS_SQL },
   { version: 4, name: 'careful closing', sql: CAREFUL_CLOSING },
+  { version: 5, name: 'resume used', sql: RESUME_USED },
 ];
 
 export function openStore(file) {

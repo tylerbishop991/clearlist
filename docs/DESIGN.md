@@ -179,7 +179,7 @@ This supersedes "Look" and "Layout v2". The Motion timings and the visual gate s
 - **Flow:** one chart of every application's main path, merged by step name at each depth: Applied, then each step, then how it ended (Offer, Rejected, No reply) or that you are waiting. Colour means one thing each: blue for a first reply, violet for later steps, green for an offer, rose for a rejection, grey for waiting. Below 900 px the same flow shows as rows of bars.
 - **Tree:** each company is a branch of its roles, and each role is a path of steps with dates. A step can branch from an earlier one (a take-home beside Round 1). The soonest step ahead has a filled violet dot; planned and undated steps are dashed.
 - **Follow-ups:** a chip on the role, red when overdue, orange for today and the next two days, grey later. The same recruiter on two roles at one company says so; a referral shows on the company.
-- **Update:** each role opens a panel to add a step (free name, optional date and time, optional branch), set the follow-up, the outcome and who you deal with, and add notes. Writes go to `POST /api/application`; a refused change keeps what you typed and says why.
+- **Update:** each role opens a panel to add a step (free name, optional date and time, optional branch), set the follow-up, the outcome and the details (recruiter, referral, and which résumé you sent, with names used before offered again), and add notes. Writes go to `POST /api/application`; a refused change keeps what you typed and says why.
 - The visual fixture holds the only sample applications (made-up employers). Real stores show the empty state until you apply.
 
 ## Insights and Profile (Signal)

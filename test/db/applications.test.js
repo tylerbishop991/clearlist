@@ -154,7 +154,7 @@ test('follow-ups are real dates with an optional note, or cleared; notes are tri
 test('people: recruiter and referral set, kept when left out, cleared with null or blank', () => {
   const { store, apps, a } = fresh();
   const { id } = apps.start({ dedupeKey: a.dedupe_key, source: 'manual', at: AT });
-  assert.throws(() => apps.setPeople(id, {}), /say who/);
+  assert.throws(() => apps.setPeople(id, {}), /say what to save/);
   assert.throws(() => apps.setPeople(id, { recruiter: 3 }), /must be text/);
   apps.setPeople(id, { recruiter: ' Dana Lee ', referral: 'a former colleague', at: AT });
   apps.setPeople(id, { referral: 'a former colleague', at: AT }); // no change, no event
@@ -288,4 +288,18 @@ test('a follow-up marked done is recorded as done with what it was; done needs a
   apps.setFollowUp(id, null, { done: true, at: AT });
   assert.deepEqual([apps.get(id).follow_up_on, apps.get(id).follow_up_note], [null, null]);
   assert.equal(events(store, id).at(-1), 'follow_up:done: 2026-11-19 · Chase the recruiter');
+});
+
+test('résumé sent: saved like the other details, kept when left out, cleared with null or blank', () => {
+  const { store, apps, a } = fresh();
+  const { id } = apps.start({ dedupeKey: a.dedupe_key, source: 'manual', at: AT });
+  assert.throws(() => apps.setPeople(id, { resume: 7 }), /the résumé sent must be text/);
+  apps.setPeople(id, { resume: ' Backend QA track ', at: AT });
+  apps.setPeople(id, { recruiter: 'Dana Lee', at: AT });
+  assert.deepEqual([apps.get(id).resume, apps.get(id).recruiter], ['Backend QA track', 'Dana Lee'], 'left out = kept');
+  apps.setPeople(id, { resume: 'x'.repeat(300), at: AT });
+  assert.equal(apps.get(id).resume.length, 120, 'cut to the field limit');
+  apps.setPeople(id, { resume: '', at: AT });
+  assert.equal(apps.get(id).resume, null);
+  assert.ok(events(store, id).includes('people:resume: Backend QA track'), 'recorded as an event');
 });

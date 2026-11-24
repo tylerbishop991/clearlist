@@ -122,6 +122,14 @@ const nodeHtml = (n) => `<li class="n ${n.state}"><span class="dot" aria-hidden=
 const STEP_NAMES = ['Recruiter screen', 'Hiring manager', 'Round 1 · technical', 'Round 2 · panel', 'Take-home', 'Final round', 'Reference check'];
 const OUTCOME_CHOICES = [['', 'Waiting'], ['offer', 'Offer'], ['rejected', 'Rejected'], ['no_reply', 'No reply']];
 
+// Résumé names already used, so the same résumé is always spelled the same way (and replies compare).
+// "Backend QA" and "backend qa" are one name: the first spelling used is the one offered.
+const resumeNames = (apps) => {
+  const byKey = new Map();
+  for (const a of [...apps].sort((x, y) => x.id - y.id)) if (a.resume && !byKey.has(a.resume.toLowerCase())) byKey.set(a.resume.toLowerCase(), a.resume);
+  return `<datalist id="resumenames">${[...byKey.values()].sort((x, y) => x.localeCompare(y)).map((r) => `<option value="${esc(r)}"></option>`).join('')}</datalist>`;
+};
+
 function updatePanel(a) {
   const p = `a${a.id}`;
   const opts = a.steps.map((s) => `<option value="${s.id}">${esc(cut(s.name, 40))}${s.on_date ? ` · ${esc(shortDay(s.on_date))}` : ''}</option>`).join('');
@@ -134,7 +142,7 @@ ${a.steps.length ? field('parent', 'Branches from', `<select id="${p}-parent" na
 ${form('follow_up', 'Follow-up saved', `<h4>Follow-up</h4>${field('fu', 'Date', `<input id="${p}-fu" name="date" type="date" required value="${esc(a.follow_up_on || '')}">`)}${field('fut', 'What for', `<input id="${p}-fut" name="text" maxlength="200" value="${esc(a.follow_up_note || '')}">`)}
 <div class="btns"><button class="cb" type="submit">Save follow-up</button>${a.follow_up_on ? '<button class="ob" type="submit" data-clear formnovalidate>Clear</button>' : ''}</div>`)}
 ${form('outcome', 'Outcome saved', `<h4>Outcome</h4>${field('out', 'Where it stands', `<select id="${p}-out" name="outcome">${OUTCOME_CHOICES.map(([v, l]) => `<option value="${v}"${(a.outcome || '') === v ? ' selected' : ''}>${l}</option>`).join('')}</select>`)}<button class="cb" type="submit">Save outcome</button>`)}
-${form('people', 'Saved', `<h4>Who you deal with</h4>${field('rec', 'Recruiter', `<input id="${p}-rec" name="recruiter" maxlength="120" value="${esc(a.recruiter || '')}" autocomplete="off">`)}${field('ref', 'Referred by', `<input id="${p}-ref" name="referral" maxlength="120" value="${esc(a.referral || '')}" autocomplete="off">`)}<button class="cb" type="submit">Save</button>`)}
+${form('people', 'Saved', `<h4>Details</h4>${field('rec', 'Recruiter', `<input id="${p}-rec" name="recruiter" maxlength="120" value="${esc(a.recruiter || '')}" autocomplete="off">`)}${field('ref', 'Referred by', `<input id="${p}-ref" name="referral" maxlength="120" value="${esc(a.referral || '')}" autocomplete="off">`)}${field('res', 'Résumé sent', `<input id="${p}-res" name="resume" maxlength="120" value="${esc(a.resume || '')}" list="resumenames" autocomplete="off">`)}<button class="cb" type="submit">Save</button>`)}
 ${form('note', 'Note added', `<h4>Note</h4>${field('note', 'Add a note', `<textarea id="${p}-note" name="text" rows="3" maxlength="2000" required></textarea>`)}<button class="cb" type="submit">Add note</button>${a.notes.length ? `<ol class="notes">${a.notes.map((n) => `<li><small>${esc(shortDay(localDate(n.at)))}</small> ${esc(n.text)}</li>`).join('')}</ol>` : ''}`)}
 </div></details>`;
 }
@@ -153,7 +161,7 @@ function roleHtml(a, peers, today, now) {
   const title = a.sourced_id ? `<a href="/job/${esc(encodeURIComponent(a.dedupe_key))}">${esc(a.title || 'Untitled role')}</a>`
     : a.url ? `<a href="${esc(safeUrl(a.url))}" target="_blank" rel="noopener noreferrer">${esc(a.title || 'Untitled role')}</a>` : esc(a.title || 'Untitled role');
   return `<li class="role${ENDINGS[a.outcome] && a.outcome !== 'offer' ? ' ended' : ''}"><div class="rh"><b class="rt">${title}</b>${scoreBadge(a.score)}${fu ? `<span class="fu ${fu.cls}"><i aria-hidden="true"></i>${esc(cut(fu.text, 60))} · ${esc(fu.when)}</span>` : ''}</div>
-${who ? `<p class="rn">${who}</p>` : ''}${a.notes[0] ? `<p class="rn note">${esc(cut(a.notes[0].text, 160))}</p>` : ''}
+${who || a.resume ? `<p class="rn">${[who, a.resume ? `Résumé: ${esc(a.resume)}` : ''].filter(Boolean).join(' · ')}</p>` : ''}${a.notes[0] ? `<p class="rn note">${esc(cut(a.notes[0].text, 160))}</p>` : ''}
 <ol class="path" aria-label="Steps for ${esc(a.title || 'this role')}">${pathOf(a, today, now).map(nodeHtml).join('')}</ol>${updatePanel(a)}</li>`;
 }
 
@@ -197,7 +205,7 @@ export function renderApplications({ status, nav, now, nonce, model }) {
 ${pending ? `<form class="importc" data-import><p><b>${plural(pending, 'application')}</b> you marked Applied in Resume Copilot ${pending === 1 ? 'is' : 'are'} not here yet. Bringing ${pending === 1 ? 'it' : 'them'} in reads Resume Copilot and changes nothing there.</p><button class="cb" type="submit">Bring ${pending === 1 ? 'it' : 'them'} in</button></form>` : ''}
 ${apps.length ? `<section class="card flowcard" aria-labelledby="flow-h"><h2 id="flow-h" class="cardh">How your applications have gone</h2>${flowSvg(flow, apps.length)}${flowList(flow)}
 <div class="legend" aria-hidden="true"><span class="lgd l-rep">First reply</span><span class="lgd l-rnd">Later steps</span><span class="lgd l-win">Offer</span><span class="lgd l-no">Rejected</span><span class="lgd l-wait">Waiting or no reply</span></div></section>
-<datalist id="stepnames">${STEP_NAMES.map((s) => `<option value="${esc(s)}"></option>`).join('')}</datalist>${tree}`
+<datalist id="stepnames">${STEP_NAMES.map((s) => `<option value="${esc(s)}"></option>`).join('')}</datalist>${resumeNames(apps)}${tree}`
     : '<div class="tdempty"><h2>No applications yet.</h2><p>Stamp a job Applied on Today or Jobs and it lands here. For one you applied to elsewhere, use Add an application.</p><a href="/">Go to Today</a></div>'}
 </div>`;
   return layout({ title: 'Applications', active: '/applications', status, nav, now, body, nonce, theme: 'clean', script: APPS_JS });
