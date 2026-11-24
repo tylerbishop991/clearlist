@@ -107,7 +107,7 @@ const call = (method, p, body) => new Promise((resolve, reject) => {
   req.end();
 });
 
-test('page and API: hidden from the nav, reached from a job, approve, download, mark used, rebuild', async () => {
+test('page and API: in the nav, reached from a job, approve, download, mark used, rebuild', async () => {
   fs.rmSync(path.join(dir, 'tune'), { recursive: true, force: true });
   let app;
   server = http.createServer((req, res) => app(req, res));
@@ -118,7 +118,7 @@ test('page and API: hidden from the nav, reached from a job, approve, download, 
   try {
     const jobPage = await call('GET', `/job/${encodeURIComponent(jobKey)}`);
     assert.ok(jobPage.text.includes(`href="/tune?job=${encodeURIComponent(jobKey)}">Tune résumé</a>`), 'the job page links to the tuner');
-    assert.doesNotMatch((await call('GET', '/')).text, /href="\/tune/, 'not in the main nav');
+    assert.match((await call('GET', '/')).text, /<nav class="tabs"[^]*?href="\/tune"[^]*?<\/nav>/, 'in the main nav while testing');
 
     const page = await call('GET', `/tune?job=${encodeURIComponent(jobKey)}`);
     assert.equal(page.status, 200);
