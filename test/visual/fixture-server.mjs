@@ -93,7 +93,7 @@ function sampleApplications(store) {
   step(lake, 'Recruiter screen', '2026-11-17');
   const r1 = step(lake, 'Round 1 · technical', '2026-11-24', { time: '14:00', at: on('2026-11-18') });
   step(lake, 'Take-home', '2026-11-27', { parentId: r1.id, at: on('2026-11-18') });
-  apps.setPeople(lake, { recruiter: 'Dana Lee', referral: 'a former telecom colleague', at: on('2026-11-17') });
+  apps.setPeople(lake, { recruiter: 'Dana Lee', referral: 'a former telecom colleague', resume: 'Backend QA track', at: on('2026-11-17') });
   apps.setFollowUp(lake, '2026-11-22', { text: 'Prep: SQL troubleshooting story', at: on('2026-11-18') });
   const lake2 = manual('sample-lakeshore-data', 'Data Support Analyst', 'Lakeshore Bank', '2026-11-18');
   apps.setPeople(lake2, { recruiter: 'dana lee', at: on('2026-11-19') });
