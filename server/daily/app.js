@@ -577,8 +577,9 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         const day = localDate(t);
         const due = (apps || []).filter((a) => (a.outcome == null || a.outcome === 'offer') && a.follow_up_on && a.follow_up_on <= day)
           .sort((x, y) => x.follow_up_on.localeCompare(y.follow_up_on) || x.id - y.id);
-        // Which base résumé fits each card (optional: a résumé problem shows no line).
-        try { const recs = tuner.recommendMany(rows); for (const r of rows) r.resume = recs.get(r.dedupe_key) || null; } catch { /* optional */ }
+        // Which base résumé fits each card (optional: a résumé problem shows no line). Matching reads
+        // each whole posting, so only the first 40 cards get one; Today rarely holds more.
+        try { const recs = tuner.recommendMany(rows.slice(0, 40)); for (const r of rows) r.resume = recs.get(r.dedupe_key) || null; } catch { /* optional */ }
         return html(renderTodayFocus({ ...page, rows, ctx: paneCtx(rows), counts: today.counts, due, learn: learnModel() }));
       }
       if (url.pathname === '/done') return html(renderDone({ ...page, done: today.done, saved: today.shown.filter((r) => r.action?.action === 'saved'), decidedEarlier: today.decidedEarlier }));

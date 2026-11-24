@@ -77,28 +77,41 @@ export function renderResumePanel(panel) {
   if (!panel) return `<section class="sec tunebox" id="resume">${head}<p class="muted">Résumés are not available right now. <a href="/resumes">See existing résumés</a>.</p></section>`;
   const { rec, bases, baseId, job, result, error, problem } = panel;
   if (!bases.length) return `<section class="sec tunebox" id="resume">${head}<p class="muted">${esc(problem || 'No final résumés yet.')} <a href="/resumes">See existing résumés</a>.</p></section>`;
-  const best = rec?.best;
-  const pick = best ? `<p class="tpick"><span class="tverdict ${esc((rec.verdict || '').replace(/ /g, '-'))}">${esc(VERDICT[rec.verdict] || rec.verdict || '')}</span>Use <b>${esc(best.name)}</b>${rec.why.length ? `<small>${esc(rec.why[0])}</small>` : ''}</p>`
-    : '<p class="tpick">None of your résumés is a close fit for this title. Pick the nearest one below.</p>';
-  const opts = bases.map((b) => `<option value="${esc(b.id)}" data-name="${esc(b.name)}"${b.id === baseId ? ' selected' : ''}>${esc(b.name)}${best && b.id === best.id ? ' (best fit)' : ''}</option>`).join('');
+  // A recommendation only when the matcher says the job fits; otherwise the nearest base, said plainly.
+  const fits = /^apply/.test(rec?.verdict || '');
+  const best = fits ? rec.best : null;
+  const why = rec?.why?.length ? `<small>${esc(rec.why[0])}</small>` : '';
+  const pick = best ? `<p class="tpick"><span class="tverdict ${esc(rec.verdict.replace(/ /g, '-'))}">${esc(VERDICT[rec.verdict])}</span>Use <b>${esc(best.name)}</b>${why}</p>`
+    : `<p class="tpick">${rec?.verdict ? `<span class="tverdict ${esc(rec.verdict.replace(/ /g, '-'))}">${esc(VERDICT[rec.verdict] || rec.verdict)}</span>` : ''}None of your résumés is a close fit for this job${rec?.best ? `; the nearest is <b>${esc(rec.best.name)}</b>` : ''}.${why}</p>`;
   const paste = `/tune?job=${encodeURIComponent(job.key)}&base=${encodeURIComponent(baseId || '')}`;
-  const form = `<form class="tform tinline" data-tune data-auto data-job="${esc(job.key)}"><label class="fld" for="t-base"><span>Base résumé</span><select id="t-base" name="base">${opts}</select></label><textarea name="text" hidden>${esc(job.description || '')}</textarea></form>`;
-  const body = !job.description.trim() ? `<p class="tnote">This posting has no description saved, so it can't be tuned here. <a href="${esc(paste)}">Paste the description</a>.</p>`
-    : `<div id="t-result" aria-live="polite">${error ? `<p class="tcheck bad" role="alert">${esc(error)}</p>` : ''}${result ? renderTuneResult(result) : ''}</div><p class="tnote tpaste">Posting cut short? <a href="${esc(paste)}">Paste the full description</a>.</p>`;
+  if (!job.description.trim()) return `<section class="sec tunebox" id="resume">${head}${pick}<p class="tnote">This posting has no description saved, so it can't be tuned here. <a href="${esc(paste)}">Paste the description</a>.</p></section>`;
+  const opts = bases.map((b) => `<option value="${esc(b.id)}" data-name="${esc(b.name)}"${b.id === baseId ? ' selected' : ''}>${esc(b.name)}${best && b.id === best.id ? ' (best fit)' : ''}</option>`).join('');
+  // autocomplete="off": a reload must not restore another base over the server-rendered result.
+  const form = `<form class="tform tinline" data-tune data-auto data-job="${esc(job.key)}" autocomplete="off"><label class="fld" for="t-base"><span>Base résumé</span><select id="t-base" name="base">${opts}</select></label><textarea name="text" hidden>${esc(job.description || '')}</textarea></form>`;
+  const body = `<div id="t-result" aria-live="polite">${error ? `<p class="tcheck bad" role="alert">${esc(error)}</p>` : ''}${result ? renderTuneResult(result) : ''}</div><p class="tnote tpaste">Posting cut short? <a href="${esc(paste)}" data-paste>Paste the full description</a>.</p>`;
   return `<section class="sec tunebox" id="resume">${head}${pick}${form}${body}</section>`;
 }
 
 export const TUNE_JS = `const tform = document.querySelector('form[data-tune]'), out = document.getElementById('t-result');
 let copyId = null;
 const req = () => ({ base: tform.base.value, text: tform.text.value, job: tform.dataset.job || null });
+let tuning = false;
 async function retune(msg) {
-  const b = tform.querySelector('button[type=submit]') || tform.base; b.disabled = true;
+  // The job page has no Tune button: guard re-entry instead of disabling the focused select.
+  if (tuning) return;
+  tuning = true;
+  const b = tform.querySelector('button[type=submit]'); if (b) b.disabled = true;
+  out.setAttribute('aria-busy', 'true');
   try { const r = await post('/api/tune', req()); out.innerHTML = r.html; copyId = null; if (msg) toast(msg); }
   catch (err) { toast('Not tuned: ' + err.message); }
-  finally { b.disabled = false; }
+  finally { tuning = false; if (b) b.disabled = false; out.removeAttribute('aria-busy'); }
 }
 if (tform) tform.addEventListener('submit', (e) => { e.preventDefault(); retune(); });
-if (tform && tform.dataset.auto != null) tform.base.addEventListener('change', () => retune('Tuned with ' + tform.base.selectedOptions[0].dataset.name));
+if (tform && tform.dataset.auto != null) tform.base.addEventListener('change', () => {
+  const paste = document.querySelector('a[data-paste]');
+  if (paste) { const u = new URL(paste.href); u.searchParams.set('base', tform.base.value); paste.href = u.pathname + u.search; }
+  retune('Tuned with ' + tform.base.selectedOptions[0].dataset.name);
+});
 if (out) out.addEventListener('click', async (e) => {
   const pair = e.target.closest('[data-pair]');
   if (pair) {

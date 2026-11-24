@@ -31,7 +31,7 @@ async function boot({ bank = true } = {}) {
   if (bank) writeSampleBank(dir, new Date(NOW), { second: true });
   const store = openStore(':memory:');
   const emp = store.upsertEmployer({ slug: 'acme', name: 'Acme' });
-  store.syncBoardJobs(emp, 'greenhouse', 'acme', [job('1', 'Application Support Analyst'), job('2', 'QA Analyst'), job('3', 'Support Analyst', '')], NOW);
+  store.syncBoardJobs(emp, 'greenhouse', 'acme', [job('1', 'Application Support Analyst'), job('2', 'QA Analyst'), job('3', 'Support Analyst', ''), job('4', 'Warehouse Forklift Operator')], NOW);
   rematch({ store, settings: loadSettings({ dir, env: {} }), profile: PROFILE, now: NOW });
   const key = (title) => store.db.prepare('SELECT dedupe_key FROM sourced_jobs WHERE title = ?').get(title).dedupe_key;
   let app;
@@ -67,11 +67,11 @@ test('job page: names the best-fitting résumé and shows it tuned for this post
   assert.match(sup.text, /Use <b>App Support<\/b>/);
   assert.match(sup.text, /<option value="support" data-name="App Support" selected>App Support \(best fit\)<\/option>/);
   assert.match(sup.text, /<option value="qa" data-name="Backend QA">Backend QA<\/option>/);
-  assert.match(sup.text, /<form class="tform tinline" data-tune data-auto data-job="[^"]+">/);
+  assert.match(sup.text, /<form class="tform tinline" data-tune data-auto data-job="[^"]+" autocomplete="off">/);
   assert.match(sup.text, /id="t-chg"/, 'the tuned result is on the page');
   assert.match(sup.text, /Download tuned copy/);
   assert.match(sup.text, /tform\.base\.addEventListener\('change'/, 'switching base re-tunes in place');
-  assert.match(sup.text, /href="\/tune\?job=[^"]+&amp;base=support">Paste the full description/);
+  assert.match(sup.text, /href="\/tune\?job=[^"]+&amp;base=support" data-paste>Paste the full description/);
 
   const qa = await A.get(`/job/${encodeURIComponent(A.key('QA Analyst'))}`);
   assert.match(qa.text, /Use <b>Backend QA<\/b>/);
@@ -84,6 +84,14 @@ test('job page: a posting with no description still recommends, and points to pa
   assert.match(r.text, /Use <b>App Support<\/b>/);
   assert.match(r.text, /has no description saved, so it can't be tuned here/);
   assert.doesNotMatch(r.text, /id="t-chg"/);
+  assert.doesNotMatch(r.text, /<form[^>]*data-tune/, 'nothing to tune: no base switch that can only fail');
+});
+
+test('job page: a job none of the résumés fits says so and names the nearest, not a best fit', async () => {
+  const r = await A.get(`/job/${encodeURIComponent(A.key('Warehouse Forklift Operator'))}`);
+  assert.equal(r.status, 200);
+  assert.match(r.text, /None of your résumés is a close fit for this job; the nearest is <b>[^<]+<\/b>/);
+  assert.doesNotMatch(r.text, /\(best fit\)|Use <b>/);
 });
 
 test('Today: each card names the résumé to send and links to it on the job page', async () => {

@@ -98,7 +98,8 @@ export function tuneService({ dir, store, now = () => new Date().toISOString(), 
     if (!l.bank || !l.bases.length) return out;
     for (const r of rows) {
       const rec = recommendFor(r, l);
-      if (rec?.best) out.set(r.dedupe_key, { id: rec.best.id, name: rec.best.name, verdict: rec.verdict });
+      // Only jobs the matcher says fit: a card never names a résumé for a job none of them suits.
+      if (rec?.best && /^apply/.test(rec.verdict)) out.set(r.dedupe_key, { id: rec.best.id, name: rec.best.name, verdict: rec.verdict });
     }
     return out;
   }
