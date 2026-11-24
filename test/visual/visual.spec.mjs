@@ -50,7 +50,9 @@ const SCENES = [
   { name: 'insights-skill', path: '/insights#skill-sql', act: async (page) => { await expect(page.locator('#skill-sql')).toBeVisible(); await page.locator('[data-f="grow"]').click(); } },
   { name: 'applications', path: '/applications' },
   // The first role's Update panel open: add a step (with Branches from), follow-up, outcome, people, note.
-  { name: 'applications-update', path: '/applications', act: async (page) => { await page.locator('details.upd > summary').first().click(); await expect(page.locator('details.upd[open] form[data-op="step"]')).toBeVisible(); } },
+  { name: 'applications-update', path: '/applications', act: async (page) => { await page.locator('details.upd > summary').first().click(); await expect(page.locator('details.upd[open] form[data-op="step"]')).toBeVisible();
+    // Opening the panel scrolls it into view; the full-page shot is taken from the top so the sticky bar sits where it always does.
+    await page.evaluate(() => window.scrollTo(0, 0)); await page.waitForFunction(() => window.scrollY === 0); } },
   { name: 'applications-empty', url: `${EMPTY}/applications` },
   // Add an application by hand, open over the page.
   { name: 'applications-add', path: '/applications', act: async (page) => { await page.locator('details.addapp > summary').click(); await expect(page.locator('#new-co')).toBeVisible(); } },
