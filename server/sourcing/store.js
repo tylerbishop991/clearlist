@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 import { migrate } from '../db/migrations.js';
+import { APPLICATIONS_SQL, applicationsApi, inTransaction } from './applications.js';
 
 // Migration 1 is the schema as it stood before versioning. Every statement is IF NOT EXISTS, so a
 // store created before then upgrades to version 1 without any change.
@@ -151,6 +152,7 @@ export const ACTIONS = ['applied', 'saved', 'not_for_me', 'cleared'];
 export const MIGRATIONS = [
   { version: 1, name: 'baseline', sql: BASELINE },
   { version: 2, name: 'decisions', sql: DECISIONS },
+  { version: 3, name: 'applications', sql: APPLICATIONS_SQL },
 ];
 
 export function openStore(file) {
@@ -160,6 +162,7 @@ export function openStore(file) {
   db.exec('PRAGMA busy_timeout = 10000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
   const schema = migrate(db, MIGRATIONS);
   const now = () => new Date().toISOString();
+  const applications = applicationsApi(db, now);
 
   function upsertEmployer(e) {
     db.prepare(`
@@ -355,10 +358,16 @@ export function openStore(file) {
   function recordAction({ dedupeKey, jobId = null, action, reason = null, note = null, engineVersion = null, score = null, at = now() }) {
     if (!ACTIONS.includes(action)) throw new Error(`unknown action "${action}" (known: ${ACTIONS.join(', ')})`);
     if (!dedupeKey) throw new Error('recordAction needs a dedupeKey');
-    const r = db.prepare(`
-      INSERT INTO user_actions (dedupe_key, job_id, action, reason, note, engine_version, score, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(dedupeKey, jobId, action, reason, note, engineVersion, score, at);
-    return Number(r.lastInsertRowid);
+    // The decision and the application it opens (or the Undo that closes it) land together.
+    return inTransaction(db, () => {
+      const r = db.prepare(`
+        INSERT INTO user_actions (dedupe_key, job_id, action, reason, note, engine_version, score, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(dedupeKey, jobId, action, reason, note, engineVersion, score, at);
+      const id = Number(r.lastInsertRowid);
+      if (action === 'applied') applications.start({ dedupeKey, jobId, actionId: id, at });
+      else applications.undoDecision({ dedupeKey, at });
+      return id;
+    });
   }
 
   /** The latest action per job (a 'cleared' latest action means none), as a Map key -> row. */
@@ -404,5 +413,5 @@ export function openStore(file) {
     db.prepare('UPDATE sourcing_runs SET finished_at = ?, stats = ? WHERE run_id = ?').run(now(), JSON.stringify(stats), runId);
   }
 
-  return { db, schema, upsertEmployer, upsertBoard, boardsFor, markBoard, recordDiscovery, lastDiscoveryAt, syncBoardJobs, syncBoardRejections, postingHistory, postingHistoryMany, openJobs, jobsByDedupeKeys, saveMatchRun, latestRunDate, matchResults, recordAction, latestActions, actionHistory, startRun, finishRun, close: () => db.close() };
+  return { db, schema, upsertEmployer, upsertBoard, boardsFor, markBoard, recordDiscovery, lastDiscoveryAt, syncBoardJobs, syncBoardRejections, postingHistory, postingHistoryMany, openJobs, jobsByDedupeKeys, saveMatchRun, latestRunDate, matchResults, recordAction, latestActions, actionHistory, applications, startRun, finishRun, close: () => db.close() };
 }

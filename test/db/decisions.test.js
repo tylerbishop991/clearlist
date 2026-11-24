@@ -29,7 +29,7 @@ function seeded() {
 }
 const allJobs = (store) => store.openJobs({ locClasses: ['dfw', 'remote_us', 'us_other', 'unknown'], maxAgeDays: 90 });
 
-test('migration 2 upgrades a version-1 store with its data intact', () => {
+test('migrations 2 and 3 upgrade a version-1 store with its data intact', () => {
   const dir = tmp();
   const file = path.join(dir, 's.db');
   const v1 = new DatabaseSync(file);
@@ -38,7 +38,7 @@ test('migration 2 upgrades a version-1 store with its data intact', () => {
   v1.prepare("INSERT INTO employers (slug, name, provenance, updated_at) VALUES ('acme', 'Acme', '{}', 'x')").run();
   v1.close();
   const store = openStore(file);
-  assert.deepEqual(store.schema.applied, ['2 decisions']);
+  assert.deepEqual(store.schema.applied, ['2 decisions', '3 applications']);
   assert.equal(store.db.prepare('SELECT count(*) n FROM employers').get().n, 1);
   store.close();
   fs.rmSync(dir, { recursive: true, force: true });
