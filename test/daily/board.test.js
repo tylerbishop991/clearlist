@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { whyOf, ghostSigns, boardModel, boardQuery } from '../../server/daily/board.js';
+import { whyOf, ghostSigns, boardModel, boardQuery, requirementsOf } from '../../server/daily/board.js';
 
 const NOW = '2026-11-21T14:00:00.000Z';
 const row = (over) => ({ dedupe_key: Math.random().toString(16).slice(2), title: 'Analyst', company: 'Acme', location: 'Dallas, TX', status: 'hidden', reasons: [], copies: 1, reopened: 0, posted_at: NOW, score: 60, ...over });
@@ -37,4 +37,21 @@ test('the model counts every reason and the jobs held back by it alone, and filt
   assert.equal(boardModel(rows, boardQuery(new URLSearchParams('tab=all&why=ghost')), NOW).list.length, 1);
   assert.equal(boardModel(rows, boardQuery(new URLSearchParams('tab=all&q=support')), NOW).list.length, 1);
   assert.deepEqual(boardQuery(new URLSearchParams('tab=x&why=y&shown=-3&q=' + 'a'.repeat(300))), { tab: 'for-you', why: '', q: 'a'.repeat(120), shown: 40 });
+});
+
+test('requirements: honest statuses from your evidence, years and the matcher\'s partials', () => {
+  const r = {
+    summary: { mustHave: ['2-6 years of experience in a technical role.', '5+ years of Linux administration.', 'Experience testing APIs and web applications.', 'Experience with Kubernetes.'] },
+    shown_because: ['Experience testing APIs and web applications.: you have backend integration testing'],
+    watch_out: ["Partial: Bachelor's degree.", 'No visa sponsorship'],
+  };
+  const q = requirementsOf(r, 4);
+  assert.deepEqual(q.map((x) => x.st), ['sup', 'part', 'sup', 'none', 'part']);
+  assert.equal(q[2].note, 'backend integration testing');
+  assert.equal(q[2].quote, true);
+  assert.equal(q[4].text, "Bachelor's degree");
+  assert.match(q[4].note, /does not mention equivalent/);
+  assert.match(requirementsOf({ ...r, equiv: true }, 4)[4].note, /accept equivalent/);
+  assert.equal(requirementsOf(r, null)[0].st, 'none', 'without your years, a years ask is not claimed');
+  assert.deepEqual(requirementsOf({}, 4), []);
 });

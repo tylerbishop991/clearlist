@@ -14,20 +14,14 @@ const PIXELS = process.platform === 'linux' || process.env.VISUAL_PIXELS === '1'
 
 const SCENES = [
   { name: 'today', path: '/' },
-  { name: 'today-reason', path: '/', act: async (page) => { await page.keyboard.press('n'); await expect(page.locator('#pop')).toBeVisible(); } },
-  { name: 'today-keys', path: '/', act: async (page) => { await page.keyboard.press('?'); await expect(page.locator('#keys')).toBeVisible(); } },
-  // The phone job view is scrolled with a fixed action bar: capture what the phone shows, not a stitched full page.
-  { name: 'today-job', path: '/', phoneOnly: true, viewportOnly: true, act: async (page) => { await page.locator('.row').nth(1).click(); await expect(page.locator('#job-1')).toBeVisible(); } },
-  // A decision's confirmation, as it shows after the reload.
-  { name: 'today-toast', path: '/', init: () => sessionStorage.setItem('clearlist.toast', JSON.stringify({ msg: 'Not for me · Pay · Application Production Support Analyst II for Scheduling and Customer Portal Systems', undo: { key: 'x', prev: null } })), act: async (page) => { await page.locator('#toast').hover(); await expect(page.locator('#toast')).toBeVisible(); await page.mouse.move(0, 0); await page.locator('#toast').focus().catch(() => {}); }, check: async (page) => page.evaluate(() => {
-    // The toast must never sit over the decision buttons (you decide again right after a stamp).
+  // Today moved on to the third job (the progress strip and up next follow).
+  { name: 'today-third', path: '/', act: async (page) => { for (const _ of [1, 2]) await page.locator('[data-move="1"]').click(); await expect(page.locator('#pane-2')).toBeVisible(); await page.evaluate(() => scrollTo(0, 0)); } },
+  // A decision's confirmation, as it shows after a reload.
+  { name: 'today-toast', path: '/', init: () => sessionStorage.setItem('clearlist.toast', JSON.stringify({ msg: 'Passed. It moves to Done. Press u to undo.' })), act: async (page) => { await expect(page.locator('#toast')).toBeVisible(); await page.locator('#toast').hover(); }, check: async (page) => page.evaluate(() => {
+    // The toast must never sit over the decision buttons (you decide again right after).
     const t = document.getElementById('toast').getBoundingClientRect();
-    return [...document.querySelectorAll('.actions .b')].filter((b) => { const r = b.getBoundingClientRect(); return r.height && r.left < t.right && r.right > t.left && r.top < t.bottom && r.bottom > t.top; }).map((b) => 'the toast covers the "' + b.textContent.trim().replace(/s+/g, ' ') + '" button');
+    return [...document.querySelectorAll('.pane:not([hidden]) .vb > *')].filter((b) => { const r = b.getBoundingClientRect(); return r.height && r.left < t.right && r.right > t.left && r.top < t.bottom && r.bottom > t.top; }).map((b) => 'the toast covers the "' + b.textContent.trim() + '" button');
   }) },
-  // The saved job selected: its panel offers Unsave.
-  { name: 'today-saved', path: '/', act: async (page) => { await page.locator('[aria-labelledby=saved-l] .row').first().click(); await expect(page.locator('[data-act=cleared]:visible').first()).toBeVisible(); await page.evaluate(() => scrollTo(0, 0)); } },
-  // Phone job view scrolled to the end: the last section must clear the fixed action bar.
-  { name: 'today-job-end', path: '/', phoneOnly: true, viewportOnly: true, act: async (page) => { await page.locator('.row').nth(1).click(); await expect(page.locator('#job-1')).toBeVisible(); await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight)); }, check: async (page) => page.evaluate(() => { const bar = [...document.querySelectorAll('.actions')].find((e) => e.getBoundingClientRect().height > 0).getBoundingClientRect(); const last = [...document.querySelectorAll('section.job:not([hidden]) .sec')].pop().getBoundingClientRect(); return last.bottom > bar.top + 1 ? [`content hidden under the action bar: last section ends at ${Math.round(last.bottom)}px, bar starts at ${Math.round(bar.top)}px`] : []; }) },
   // The daily run has a problem: the banner.
   { name: 'today-banner', url: `${NO_RUN}/`, act: async (page) => { await expect(page.locator('.banner')).toBeVisible(); } },
   { name: 'done', path: '/done' },
@@ -83,34 +77,32 @@ for (const scene of SCENES) {
   });
 }
 
-// Motion gate (desktop-light only): with motion allowed, moving between jobs must animate, every
-// animation must be short (<= 400 ms) and settle; hovers must respond in
-// <= 200 ms; with reduced motion nothing may animate.
+// Motion gate (desktop-light only) for Today: moving between jobs animates the new job in, briefly,
+// and settles; hovers respond within 200 ms; under reduced motion nothing animates.
+const runningOf = (page) => page.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running').map((a) => ({ name: a.animationName || a.constructor.name, d: a.effect.getTiming().duration, delay: a.effect.getTiming().delay || 0 })));
 test('motion: runs, stays short, settles, and respects reduced motion', async ({ browser }, info) => {
   test.skip(info.project.name !== 'desktop-light', 'one project is enough');
   const base = info.project.use.baseURL;
-  const running = (page) => page.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running').map((a) => ({ name: a.animationName || a.constructor.name, d: a.effect.getTiming().duration, delay: a.effect.getTiming().delay || 0 })));
   const problems = [];
-
   const live = await browser.newContext({ baseURL: base, viewport: { width: 1440, height: 900 }, reducedMotion: 'no-preference', timezoneId: 'America/Chicago', locale: 'en-US' });
   const page = await live.newPage();
   await page.goto('/');
-  const entrance = await running(page);
+  const entrance = await runningOf(page);
   if (!entrance.length) problems.push('no entrance animation on load');
   for (const a of entrance) if (a.d + a.delay > 560) problems.push(`entrance too long: ${a.name} ${a.d}ms + ${a.delay}ms`);
   await page.waitForTimeout(1000);
-  const settled = await running(page);
+  const settled = await runningOf(page);
   if (settled.length) problems.push(`animations still running 1s after load: ${settled.map((a) => a.name).join(', ')}`);
+  const was = await page.evaluate(() => document.querySelector('.pane:not([hidden])').id);
   await page.keyboard.press('j');
-  const move = await running(page);
-  // The card itself must slide in, and the chosen chip must respond (not just the ring redrawing).
-  const own = await page.evaluate(() => ({ card: document.querySelector('section.job:not([hidden])').getAnimations({ subtree: false }).filter((a) => a.playState === 'running').length, chip: document.querySelector('.row[aria-selected="true"]').getAnimations({ subtree: false }).filter((a) => a.playState === 'running').length }));
-  if (!own.card) problems.push('moving to the next job does not animate the card');
-  if (!own.chip) problems.push('moving to the next job does not animate the chosen chip');
-  for (const a of move) if (a.d > 400) problems.push(`next-job animation too long: ${a.d}ms`);
+  const own = await page.evaluate(() => { const p = document.querySelector('.pane:not([hidden])'); return { id: p.id, anims: p.getAnimations({ subtree: false }).filter((a) => a.playState === 'running').length, dash: document.querySelector('.dash[aria-current="true"]')?.dataset.i }; });
+  if (own.id === was) problems.push('j does not move to the next job');
+  if (!own.anims) problems.push('moving to the next job does not animate it in');
+  if (own.dash !== own.id.replace('pane-', '')) problems.push('the progress strip does not follow the current job');
+  for (const a of await runningOf(page)) if (a.d > 400) problems.push(`next-job animation too long: ${a.d}ms`);
   await page.waitForTimeout(450);
-  if ((await running(page)).length) problems.push('next-job animation does not settle within 450 ms');
-  const hover = await page.evaluate(() => { const b = document.querySelector('section.job:not([hidden]) [data-act="saved"]'); return parseFloat(getComputedStyle(b).transitionDuration) * 1000; });
+  if ((await runningOf(page)).length) problems.push('next-job animation does not settle within 450 ms');
+  const hover = await page.evaluate(() => parseFloat(getComputedStyle(document.querySelector('.pane:not([hidden]) button.save')).transitionDuration) * 1000);
   if (!(hover > 0 && hover <= 200)) problems.push(`button hover transition ${hover}ms (want 1-200)`);
   await live.close();
 
@@ -118,17 +110,16 @@ test('motion: runs, stays short, settles, and respects reduced motion', async ({
   const calm = await still.newPage();
   await calm.goto('/');
   await calm.keyboard.press('j');
-  const moving = (await running(calm)).filter((a) => a.d > 20);
+  const moving = (await runningOf(calm)).filter((a) => a.d > 20);
   if (moving.length) problems.push(`reduced motion still animates: ${moving.map((a) => `${a.name} ${a.d}ms`).join(', ')}`);
   await still.close();
-
   expect(problems, problems.join('\n')).toEqual([]);
 });
 
-// Motion gate, part 2 (desktop-light): the interactions themselves. Hover lifts and press shrinks a
-// button; a decision flies the card out and, when saving fails (the fixture refuses POSTs), brings
-// it back and forgets the slide-in; counts tick; the other pages animate in and settle; and under
-// reduced motion a decision does not animate at all.
+// Motion gate, part 2 (desktop-light): the interactions. Hover and press respond; a refused decision
+// (the fixture refuses POSTs) is reported and leaves the job where it was; an accepted one marks the
+// progress strip and moves on; counts tick; other pages animate in and settle; reduced motion moves
+// on without animating.
 test('motion: press, decisions, failure recovery, counts, other pages', async ({ browser }, info) => {
   test.skip(info.project.name !== 'desktop-light', 'one project is enough');
   const base = info.project.use.baseURL;
@@ -137,68 +128,51 @@ test('motion: press, decisions, failure recovery, counts, other pages', async ({
   const page = await ctx.newPage();
   await page.goto('/');
   await page.waitForTimeout(900);
-  const matrix = (sel) => page.evaluate((s) => { const m = new DOMMatrixReadOnly(getComputedStyle(document.querySelector(s)).transform); return { a: m.a, f: m.f }; }, sel);
-  const save = 'section.job:not([hidden]) [data-act="saved"]';
-  const border = () => page.evaluate((s) => getComputedStyle(document.querySelector(s)).borderColor, save);
+  const save = '.pane:not([hidden]) button.save';
+  const border = () => page.evaluate((x) => getComputedStyle(document.querySelector(x)).borderColor, save);
   const rest = await border();
   await page.hover(save);
   await page.waitForTimeout(250);
   if ((await border()) === rest) problems.push('hover does not change the button');
-  const hovered = await matrix(save);
   await page.mouse.down();
   await page.waitForTimeout(150);
-  const pressed = await matrix(save);
-  if (!(pressed.a < 0.99 || pressed.f > hovered.f + 0.5)) problems.push(`press does not move the button (scale ${pressed.a}, y ${pressed.f})`);
-  await page.mouse.up();
-  await page.mouse.move(0, 0);
+  const pressed = await page.evaluate((x) => new DOMMatrixReadOnly(getComputedStyle(document.querySelector(x)).transform).a, save);
+  if (!(pressed < 0.99)) problems.push(`press does not move the button (scale ${pressed})`);
+  await page.mouse.move(0, 0); await page.mouse.up();
   await page.waitForTimeout(250);
 
-  // A decision: the card flies out; the fixture refuses the save, so it must come back.
-  // Start from a clean toast so a stale message cannot satisfy the failure check.
+  // Refused: reported, nothing marked, still on the same job.
   await page.evaluate(() => { document.getElementById('toast-msg').textContent = ''; document.getElementById('toast').hidden = true; });
-  await page.click('section.job:not([hidden]) [data-act="applied"]');
-  const flying = await page.evaluate(() => document.querySelector('section.job:not([hidden])').getAnimations({ subtree: false }).filter((a) => a.playState === 'running').length);
-  if (!flying) problems.push('a decision does not animate the card out');
-  await page.waitForTimeout(700);
-  const after = await page.evaluate(() => { const s = document.querySelector('section.job:not([hidden])'); return { opacity: getComputedStyle(s).opacity, anims: s.getAnimations({ subtree: false }).filter((a) => a.playState === 'running').length, toast: document.getElementById('toast-msg').textContent, enter: sessionStorage.getItem('clearlist.enter') }; });
-  if (after.opacity !== '1' || after.anims) problems.push(`after a failed save the card is not restored (opacity ${after.opacity}, ${after.anims} animations)`);
-  if (!/Could not save/.test(after.toast)) problems.push(`a failed save is not reported (toast "${after.toast}")`);
-  if (after.enter !== null) problems.push('a failed save leaves the slide-in flag behind');
+  const start = await page.evaluate(() => document.querySelector('.pane:not([hidden])').id);
+  await page.click('.pane:not([hidden]) button[data-act="applied"]');
+  await page.waitForTimeout(900);
+  const refused = await page.evaluate(() => ({ id: document.querySelector('.pane:not([hidden])').id, toast: document.getElementById('toast-msg').textContent, pressed: document.querySelector('.pane:not([hidden]) button[data-act="applied"]').getAttribute('aria-pressed'), marked: document.querySelectorAll('.dash.d-ap').length }));
+  if (!/Not saved/.test(refused.toast)) problems.push(`a failed save is not reported (toast "${refused.toast}")`);
+  if (refused.id !== start) problems.push('a failed save still moved on to the next job');
+  if (refused.pressed !== 'false' || refused.marked) problems.push('a failed save still marks the job as applied');
 
-  // Drag: a small nudge never decides; a long drag right does (the fixture then refuses the save).
-  const box = await page.locator('section.job:not([hidden]) .score').boundingBox();
-  const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
-  await page.evaluate(() => { document.getElementById('toast-msg').textContent = ''; document.getElementById('toast').hidden = true; });
-  await page.mouse.move(cx, cy); await page.mouse.down(); await page.mouse.move(cx + 14, cy, { steps: 1 }); await page.mouse.up();
-  await page.waitForTimeout(400);
-  const nudge = await page.evaluate(() => ({ toast: document.getElementById('toast-msg').textContent, tf: document.querySelector('section.job:not([hidden])').style.transform }));
-  if (nudge.toast) problems.push(`a 14 px nudge made a decision (toast "${nudge.toast}")`);
-  if (nudge.tf) problems.push(`the card did not settle after a nudge (${nudge.tf})`);
-  await page.mouse.move(cx, cy); await page.mouse.down(); await page.mouse.move(cx + 80, cy, { steps: 6 });
-  const dragging = await page.evaluate(() => { const s = document.querySelector('section.job:not([hidden])'); return { tf: s.style.transform, stamp: getComputedStyle(s.querySelector('.stamp')).opacity, sel: String(getSelection()) }; });
-  if (!/rotate/.test(dragging.tf)) problems.push('dragging does not move and tilt the card');
-  if (!(Number(dragging.stamp) > 0.3)) problems.push(`the stamp does not fade in while dragging (opacity ${dragging.stamp})`);
-  if (dragging.sel) problems.push(`dragging selects text ("${dragging.sel.slice(0, 30)}")`);
-  await page.mouse.move(cx + 170, cy, { steps: 6 }); await page.mouse.up();
-  await page.waitForTimeout(700);
-  const dropped = await page.evaluate(() => ({ toast: document.getElementById('toast-msg').textContent, op: getComputedStyle(document.querySelector('section.job:not([hidden])')).opacity }));
-  if (!/Could not save/.test(dropped.toast)) problems.push('a long drag right does not decide');
-  if (dropped.op !== '1') problems.push('after a refused drag decision the card is not restored');
+  // Accepted: marked on the strip, then on to the next job.
+  await page.route('**/api/action', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true,"id":1}' }));
+  await page.click('.pane:not([hidden]) button[data-act="applied"]');
+  await page.waitForTimeout(900);
+  const accepted = await page.evaluate(() => ({ id: document.querySelector('.pane:not([hidden])').id, marked: document.querySelectorAll('.dash.d-ap').length }));
+  if (!accepted.marked) problems.push('an accepted decision does not mark the progress strip');
+  if (accepted.id === start) problems.push('an accepted decision does not move on to the next job');
+  await page.unroute('**/api/action');
 
   // Counts tick up from what the tab last saw.
   await page.evaluate(() => sessionStorage.setItem('clearlist.counts', JSON.stringify({ today: 0, done: 0, hidden: 0 })));
   await page.reload();
-  const early = Number(await page.textContent('[data-count="hidden"]'));
+  const early = Number(await page.textContent('[data-count="today"]'));
   await page.waitForTimeout(700);
-  const final = Number(await page.textContent('[data-count="hidden"]'));
+  const final = Number(await page.textContent('[data-count="today"]'));
   if (!(final > 0 && early < final)) problems.push(`counts do not tick (${early} -> ${final})`);
 
   // The other pages animate in and settle.
-  for (const [path, own] of [['/done', '.ledger section'], ['/filtered', '.shred details.group'], ['/settings', '.sheet']]) {
+  for (const [path, sel] of [['/done', '.ledger section'], ['/filtered', '.shred details.group'], ['/settings', '.sheet']]) {
     await page.goto(path);
     const anims = await page.evaluate(() => document.getAnimations().map((a) => a.effect.getTiming()));
-    // The page's own content must animate in, not just the shared header and run card.
-    if (!(await page.evaluate((sel) => [...document.querySelectorAll(sel)].some((e) => e.getAnimations({ subtree: false }).filter((a) => a.playState === 'running').length), own))) problems.push(`${path}: ${own} has no entrance animation`);
+    if (!(await page.evaluate((x) => [...document.querySelectorAll(x)].some((e) => e.getAnimations({ subtree: false }).filter((a) => a.playState === 'running').length), sel))) problems.push(`${path}: ${sel} has no entrance animation`);
     for (const t of anims) if (t.duration + (t.delay || 0) > 560) problems.push(`${path}: entrance too long (${t.duration}+${t.delay}ms)`);
     await page.waitForTimeout(800);
     if (await page.evaluate(() => document.getAnimations().some((a) => a.playState === 'running'))) problems.push(`${path}: animations still running after 800 ms`);
@@ -207,10 +181,14 @@ test('motion: press, decisions, failure recovery, counts, other pages', async ({
 
   const still = await browser.newContext({ baseURL: base, viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
   const calm = await still.newPage();
+  await calm.route('**/api/action', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true,"id":1}' }));
   await calm.goto('/');
-  await calm.click('section.job:not([hidden]) [data-act="applied"]');
-  const calmAnims = await calm.evaluate(() => document.querySelector('section.job:not([hidden])').getAnimations({ subtree: false }).filter((a) => a.effect.getTiming().duration > 20).length);
-  if (calmAnims) problems.push('reduced motion: a decision still animates the card');
+  const before = await calm.evaluate(() => document.querySelector('.pane:not([hidden])').id);
+  await calm.click('.pane:not([hidden]) button[data-act="applied"]');
+  await calm.waitForTimeout(150);
+  const calmState = await calm.evaluate(() => { const p = document.querySelector('.pane:not([hidden])'); return { id: p.id, anims: p.getAnimations({ subtree: false }).filter((a) => a.effect.getTiming().duration > 20).length }; });
+  if (calmState.id === before) problems.push('reduced motion: a decision does not move on');
+  if (calmState.anims) problems.push('reduced motion: moving on still animates the job');
   await still.close();
   expect(problems, problems.join('\n')).toEqual([]);
 });
@@ -243,6 +221,30 @@ test('Jobs: picking a job shows it in the pane, keys move, and Save updates in p
   await save.click();
   await expect(save).toHaveAttribute('aria-pressed', 'false');
   if (await page.locator('[data-tag="2"]').isVisible()) problems.push('unsaving left the tag in the list');
+  await ctx.close();
+  expect(problems, problems.join('\n')).toEqual([]);
+});
+
+test('Jobs on a phone: tapping a job opens its detail as a sheet, and Back closes it', async ({ browser }, info) => {
+  test.skip(info.project.name !== 'phone-light', 'one phone project is enough');
+  const ctx = await browser.newContext({ baseURL: info.project.use.baseURL, viewport: { width: 390, height: 844 }, hasTouch: true, reducedMotion: 'no-preference', timezoneId: 'America/Chicago', locale: 'en-US' });
+  const page = await ctx.newPage();
+  const problems = [];
+  page.on('pageerror', (e) => problems.push(`script error: ${e.message}`));
+  await page.goto('/jobs');
+  if (await page.locator('.dcol').isVisible()) problems.push('the detail shows before a job is tapped');
+  await page.locator('a.jl').nth(1).click();
+  await expect(page.locator('#pane-1')).toBeVisible();
+  if (!/\/jobs/.test(page.url())) problems.push('tapping navigated away instead of opening the sheet');
+  // Measure once the slide-in has settled.
+  await page.waitForFunction(() => document.querySelector('.dcol').getAnimations().every((x) => x.playState !== 'running'));
+  const box = await page.locator('.dcol').boundingBox();
+  if (!box || box.width < 380 || box.y > 1) problems.push(`the sheet does not cover the screen (${JSON.stringify(box)})`);
+  const audit = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
+  if (audit) problems.push('the sheet scrolls sideways');
+  await page.locator('.sheetbar .back').click();
+  await expect(page.locator('.dcol')).toBeHidden();
+  await expect(page.locator('a.jl').nth(1)).toBeFocused();
   await ctx.close();
   expect(problems, problems.join('\n')).toEqual([]);
 });
