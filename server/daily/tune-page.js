@@ -169,7 +169,7 @@ export const TUNE_CSS = `
 .tpick { margin:0 0 12px; font-size:15px; color:var(--ink); } .tpick small { display:block; font-size:13px; color:var(--muted); margin-top:2px; }
 .tverdict { display:inline-block; font:600 11px var(--mono); letter-spacing:.06em; text-transform:uppercase; border-radius:6px; padding:2px 7px; margin-right:8px; background:#EEF0F3; color:#393D47; }
 .tverdict.apply { background:#E6F6EE; color:#0B5A3C; } .tverdict.apply-with-gaps { background:#F5EAD3; color:#6B4500; } .tverdict.skip, .tverdict.no-track { background:#FDE4E1; color:#8A2B1D; }
-.tinline { margin-bottom:4px; } .tpaste { margin-top:12px; }
+.tinline { margin-bottom:4px; } .tpaste { margin-top:12px; } #resume { scroll-margin-top:72px; }
 @media (max-width:600px) {
   .tunebox .card { padding:14px; border-radius:16px; }
   .tunebox select, .tunebox textarea, .tunebox .sm { min-height:44px; } .tunebox select { max-width:none; }
