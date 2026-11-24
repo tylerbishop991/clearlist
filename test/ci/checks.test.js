@@ -18,6 +18,9 @@ test('runtime dependencies fail unless allowed; dev dependencies are fine', () =
   assert.deepEqual(dependencyProblems({ devDependencies: { playwright: '1' } }), []);
   assert.equal(dependencyProblems({ dependencies: { express: '5' } }).length, 1);
   assert.deepEqual(dependencyProblems({ dependencies: { express: '5' } }, { allow: true }), []);
+  // The listed SDK passes on its own (a push to main carries no PR label); anything beside it still fails.
+  assert.deepEqual(dependencyProblems({ dependencies: { '@anthropic-ai/sdk': '1.7.0' } }), []);
+  assert.match(dependencyProblems({ dependencies: { '@anthropic-ai/sdk': '1.7.0', express: '5' } }).join(), /: express$/);
 });
 
 test('syntax check reports a broken file and passes a good one', () => {

@@ -21,9 +21,15 @@ export function prTitleProblems(title) {
     : [`PR title "${title}" is not a Conventional Commit, for example "feat: add reject rules" or "fix(store): close stale jobs"`];
 }
 
+// Runtime dependencies accepted on purpose, each with its reason. A PR label exists only on its PR,
+// so a dependency it let in would fail every later push to main; list it here instead.
+export const ALLOWED_DEPENDENCIES = Object.freeze({
+  '@anthropic-ai/sdk': 'the résumé agent (scripts/resume-agent.mjs) calls Claude; loaded only when a paid call is made',
+});
+
 /** Runtime dependencies that are not allowed. Dev dependencies are fine. */
 export function dependencyProblems(pkg, { allow = false } = {}) {
-  const deps = Object.keys(pkg.dependencies || {});
+  const deps = Object.keys(pkg.dependencies || {}).filter((d) => !Object.hasOwn(ALLOWED_DEPENDENCIES, d));
   if (!deps.length || allow) return [];
   return [`runtime dependencies are not allowed without the allow-dependency label and a written reason: ${deps.join(', ')}`];
 }
