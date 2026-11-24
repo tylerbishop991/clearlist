@@ -552,6 +552,19 @@ body.clean main:has(.today2) { padding-top:12px; padding-bottom:40px; }
 }
 @media (max-width:960px) { .today2 .fuq { margin-bottom:12px; } .fua .ob { min-height:44px; } }
 .today2 > .fuq { margin-bottom:12px; }
+/* Clearlist noticed (learned filters): atop the right column when wide, above the job when narrow. */
+.lnc { background:#FFFFFF; border:1px solid #C7DAFB; border-radius:18px; padding:14px 16px; min-width:0; box-shadow:0 18px 40px -30px rgba(29,79,176,.45); }
+.lnc .k { display:block; font:500 11px var(--mono); letter-spacing:.08em; text-transform:uppercase; color:#1D4FB0; margin:0 0 6px; }
+.lnc h2 { font:700 16px/1.35 var(--sans); margin:0 0 6px; color:#101114; } .lnc p { font-size:13px; color:#393D47; margin:0 0 10px; line-height:1.45; }
+.lnb { display:grid; gap:6px; } .lnb .cb, .lnb .ob { justify-content:flex-start; text-align:left; min-height:40px; white-space:normal; }
+.lnb .cb span { font-weight:500; font-size:12px; color:#D9DCE2; margin-left:6px; }
+.lnc button:focus-visible, .lnundo button:focus-visible, .lnundo a:focus-visible { outline:2px solid #101114; outline-offset:2px; }
+.lnc-top { display:none; margin:0 0 12px; }
+.lnundo { display:flex; align-items:center; gap:4px 10px; flex-wrap:wrap; margin:0 0 12px; padding:8px 12px; border-radius:12px; background:#F5F8FE; border:1px solid #C7DAFB; font-size:13.5px; color:#1C2E55; }
+.lnundo .ob { min-height:36px; } .lnundo a { color:#101114; padding:8px 2px; }
+@media (max-width:960px) { .lnc-rail { display:none; } .lnc-top { display:block; } .lnb .cb, .lnb .ob { min-height:44px; } .lnundo .ob { min-height:44px; } }
+.learned .lrow { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; }
+.learned .lacts { display:flex; gap:8px; flex-wrap:wrap; } .learned .lempty { margin:0; padding:14px 0 4px; font-size:14px; color:var(--muted); }
 .today2 .tdhead { align-items:center; }
 .today2 .tdhead > div:first-child { display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 16px; }
 .today2 .tdhead p { margin:0; }
@@ -876,7 +889,7 @@ export function reasonText(s) {
 
 // Filtered out: what never reached the desk, by reason, with struck-through slips.
 export function renderFiltered({ status, groups, total, now, nonce, nav }) {
-  const ruleOf = (g) => (g.id?.startsWith('rule:') ? `#rule-${esc(encodeURIComponent(g.id.slice(5)))}` : '');
+  const ruleOf = (g) => (g.id?.startsWith('rule:') ? `#rule-${esc(encodeURIComponent(g.id.slice(5)))}` : g.id === 'learned' ? '#lh' : '');
   const gid = (g) => `g-${esc(String(g.id || 'other').replace(/[^\w-]+/g, '-'))}`;
   const body = `${subtabs('/filtered', nav)}<div class="page-h"><p class="lede">${total ? `${plural(total, 'job')} never reached your desk.` : 'Nothing was filtered out.'}</p><p>Each with the reason, biggest groups first. If a group looks wrong, change it in Settings.</p></div>
 ${groups.length ? `<div class="shred">${groups.map((g) => `<details class="group" id="${gid(g)}"><summary>${bar(g.rows.length, total)}${esc(g.label)} <span class="pill num">${g.rows.length}</span>${ruleOf(g) ? `<a href="/settings${ruleOf(g)}">Change this rule →</a>` : ''}</summary>${g.rows.slice(0, 200).map((r) => `<div class="hrow"><div class="t"><a href="${esc(safeUrl(r.url))}" target="_blank" rel="noopener noreferrer">${esc(r.title)}</a><div>${esc(r.company)}${r.location ? ` · ${esc(places(r.location))}` : ''}</div></div><span class="reason" title="${esc(reasonText(r.reasons[0]))}">${esc(reasonText(r.reasons[0]))}</span></div>`).join('')}${g.rows.length > 200 ? `<p class="note more">and ${g.rows.length - 200} more</p>` : ''}</details>`).join('')}</div>` : ''}`;
@@ -891,8 +904,18 @@ const RULES = [
   ['mainframe', 'Mainframe', 'COBOL, JCL and z/OS roles.'],
 ];
 
+// Learned filters (matching/traits.js): what each does, a switch, how many jobs it kept off Today.
+function learnedSection(learned) {
+  if (!learned) return '';
+  const rows = learned.filters.map((f) => `<div class="rule lrow"><div><div class="n">${esc(f.label)}</div><div class="d">${f.mode === 'hide' ? 'Hidden from Today' : 'Shown less: they move down, great matches still appear'} · learned from your choices</div><div class="hides">${f.on ? (f.count ? `Keeping ${plural(f.count, 'job')} off Today` : 'Keeping none off Today right now') : 'Off'}</div></div>
+<div class="lacts"><button type="button" class="ob" data-learn="${f.on ? 'off' : 'on'}" data-trait="${esc(f.id)}" aria-pressed="${f.on}">${f.on ? 'Switch off' : 'Switch on'}</button><button type="button" class="ob quiet" data-learn="${f.mode === 'hide' ? 'lower' : 'hide'}" data-trait="${esc(f.id)}">${f.mode === 'hide' ? 'Show fewer instead' : 'Hide instead'}</button></div></div>`).join('');
+  return `<section class="sheet paper learned" aria-labelledby="lh"><div class="head"><span class="label" id="lh">Learned from your choices</span></div>
+${rows || `<p class="lempty">As you pass on jobs, Clearlist spots what they have in common and asks before changing anything. A suggestion appears after ${learned.minPasses} Not for me picks that share something.</p>`}
+${(learned.dismissed || []).length ? `<div class="rule lrow"><div><div class="n">Not asked about again</div><div class="d">You said to keep showing these: ${esc(learned.dismissed.map((d) => d.label).join(', '))}</div></div><div class="lacts">${learned.dismissed.map((d) => `<button type="button" class="ob quiet" data-learn="undismiss" data-trait="${esc(d.id)}">Ask about ${esc(d.label.toLowerCase())} again</button>`).join('')}</div></div>` : ''}</section>`;
+}
+
 // Settings: one paper sheet of ruled rows, and the show line as a ruler.
-export function renderSettings({ status, rules, showAt, levels, nonce, profileProblem, hiddenBy = {}, now, nav }) {
+export function renderSettings({ status, rules, showAt, levels, nonce, profileProblem, hiddenBy = {}, now, nav, learned = null }) {
   const extra = {
     seniority: `<div class="extra" role="group" aria-label="Levels to hide">${levels.map((l) => `<label class="tog"><input type="checkbox" name="seniority.level" value="${l}"${rules.seniority.levels.includes(l) ? ' checked' : ''}><span>${l[0].toUpperCase()}${l.slice(1)}</span></label>`).join('')}</div>`,
     yearsAbove: `<div class="extra"><span class="note" id="yrs-l">Hide when more than</span><span class="stepper"><button type="button" data-step="-1" aria-label="Fewer years">−</button><input type="number" name="yearsAbove.max" min="0" max="40" value="${esc(rules.yearsAbove.max)}" aria-labelledby="yrs-l yrs-r" class="num"><button type="button" data-step="1" aria-label="More years">+</button></span><span class="note" id="yrs-r">years are required</span></div>`,
@@ -905,8 +928,8 @@ ${profileProblem ? `<p class="err">${esc(profileProblem)}</p>` : ''}
 <div class="showline"><div class="row2"><div><div class="label" id="sa-l">Show jobs scoring at least</div><div class="d">Lower it to see more jobs; raise it to see fewer.</div></div><input type="number" class="showat num" name="showAt" min="0" max="100" value="${esc(showAt)}" aria-labelledby="sa-l"></div>
 <div class="range"><input type="range" id="showAt-range" min="0" max="100" value="${esc(showAt)}" aria-labelledby="sa-l"><svg viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><rect class="fair" x="0" width="65" height="6"/><rect class="good" x="65" width="15" height="6"/><rect class="strong" x="80" width="20" height="6"/></svg><div class="ends"><span>Fair · 0–64</span><span>Good</span><span>Strong · 80+</span></div></div></div>
 <div class="savebar"><button class="b primary" type="submit">Save and re-check</button><span id="msg" role="status" class="note"></span></div>
-</div></form>`;
-  return layout({ title: 'Settings', active: '/settings', status, nav, now, body, nonce, script: SETTINGS_JS, theme: 'clean' });
+</div></form>${learnedSection(learned)}`;
+  return layout({ title: 'Settings', active: '/settings', status, nav, now, body, nonce, script: `${SETTINGS_JS}\n${LEARN_JS}`, theme: 'clean' });
 }
 
 // Client script: JSON posts to our own origin, then reload so the page shows what was stored.
@@ -1198,6 +1221,20 @@ f.addEventListener('submit', async (e) => {
     msg.textContent = r.warning || ('Saved. ' + r.shown + ' job' + (r.shown === 1 ? '' : 's') + ' shown now.' + (levels.length ? '' : ' Seniority is off because no level is ticked.'));
   }
   catch (err) { msg.className = 'err'; msg.textContent = err.message; }
+});`;
+
+// Learned filters: the buttons on Today's "Clearlist noticed" card, its Undo, and Settings' switches.
+export const LEARN_JS = `document.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-learn]'); if (!b) return;
+  const action = b.dataset.learn, trait = b.dataset.trait;
+  const group = [...(b.closest('.lnc, .lacts, .lnundo') || b.parentElement).querySelectorAll('button')];
+  group.forEach((x) => { x.disabled = true; });
+  let r;
+  try { r = await post('/api/learned', { trait, action }); }
+  catch (err) { toast('Not saved: ' + err.message); group.forEach((x) => { x.disabled = false; }); return; }
+  const said = { lower: 'Showing fewer of these now.', hide: 'Hiding these from Today now.', dismiss: 'Got it: Clearlist keeps showing these.', undismiss: 'Clearlist may ask about these again.', off: 'Switched off.', on: 'Switched on.', undo: 'Undone.' };
+  store.set('clearlist.toast', { msg: r && r.warning ? r.warning : (said[action] || 'Saved.') });
+  location.reload();
 });`;
 
 export { layout as pageLayout, band, places, plural, daysAgo, shorten, scoreOf, ruler, LOC_SHORT, SVG, REASON_LABEL };

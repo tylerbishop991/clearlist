@@ -3,6 +3,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+
+// The fixture listens on 4399-4402 (playwright.config.mjs and fixture-server.mjs).
+function freeFixturePorts() {
+  if (process.platform !== 'win32') return;
+  spawnSync('powershell', ['-NoProfile', '-Command', 'Get-NetTCPConnection -State Listen -LocalPort 4399,4400,4401,4402 -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }'], { encoding: 'utf8' });
+}
 import { fileURLToPath } from 'node:url';
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const RENDER = path.join(root, 'server', 'daily', 'render.js');
@@ -43,6 +49,9 @@ const MUTANTS = [
   ['draft drops the evidence', SKILLS, (s) => s.replace('    if (ev.trim()) skills[id].evidence = ev;', ''), /the draft sent is/],
   ['save bar never shows', SKILLS, (s) => s.replace('  bar.hidden = !c.length;', '  bar.hidden = true;'), /does not say|toBeVisible/],
   ['effect shown as HTML', SKILLS, (s) => s.replace("if (text != null) n.textContent = text;", "if (text != null) n.innerHTML = text;"), /not shown as plain text/],
+  // Clearlist noticed: phones must see the card; "No, keep showing these" must send dismiss.
+  ['noticed card hidden on phones', RENDER, (s) => s.replace(' .lnc-top { display:block; }', ''), /visible noticed cards/, 'phone-light'],
+  ['keep showing sends the wrong choice', BOARD, (s) => s.replace('data-learn="dismiss"', 'data-learn="off"'), /No, keep showing these sent/],
   // Pixel-only: passes every strict check, so only the screenshot comparison can catch it (Linux).
   ['subtle colour shift', RENDER, (s) => s.replace('body.clean { --paper:#FFFFFF;', 'body.clean { --paper:#F3F4F6;'), /pixels \(ratio/, 'desktop-light', true],
   ['rounder corners', RENDER, (s) => s.replace('.tdcard { background:#FFFFFF; border:1px solid #E6E8ED; border-radius:22px;', '.tdcard { background:#FFFFFF; border:1px solid #E6E8ED; border-radius:6px;'), /pixels \(ratio/, 'desktop-light', true],
@@ -56,7 +65,12 @@ try {
     const m = mutate(original);
     if (m === original) { console.log(`MUTANT NOT APPLIED: ${name}`); ok = false; continue; }
     fs.writeFileSync(file, m);
-    const r = spawnSync('npx', ['playwright', 'test', '-c', 'test/visual/playwright.config.mjs', '--reporter=line', `--project=${project}`], { cwd: root, encoding: 'utf8', shell: true });
+    // A run that crashes (not a pass or a test failure) can leave the fixture server holding its
+    // ports, which would fail every later run: free them and try that mutant once more.
+    const run = () => spawnSync('npx', ['playwright', 'test', '-c', 'test/visual/playwright.config.mjs', '--reporter=line', `--project=${project}`], { cwd: root, encoding: 'utf8', shell: true });
+    let r = run();
+    if (r.status !== 0 && r.status !== 1) { freeFixturePorts(); r = run(); }
+    freeFixturePorts();
     fs.writeFileSync(file, original);
     const out = r.stdout + r.stderr;
     const caught = r.status !== 0 && expect.test(out);

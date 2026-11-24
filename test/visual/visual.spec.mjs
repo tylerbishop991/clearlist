@@ -10,6 +10,7 @@ import { audit, focusRing } from './audit.js';
 
 const EMPTY = 'http://127.0.0.1:4400';
 const NO_RUN = 'http://127.0.0.1:4401';
+const PATTERN = 'http://127.0.0.1:4402'; // sample decisions: 8 of 10 Not for me on jobs that don't list pay
 const PIXELS = process.platform === 'linux' || process.env.VISUAL_PIXELS === '1';
 
 const SCENES = [
@@ -24,6 +25,8 @@ const SCENES = [
   }) },
   // The daily run has a problem: the banner.
   { name: 'today-banner', url: `${NO_RUN}/`, act: async (page) => { await expect(page.locator('.banner')).toBeVisible(); } },
+  // Clearlist noticed: a pattern in your Not for me picks, offered as a filter.
+  { name: 'today-noticed', url: PATTERN + '/', act: async (page) => { await expect(page.locator('section.lnc').filter({ visible: true })).toHaveCount(1); } },
   { name: 'done', path: '/done' },
   { name: 'filtered', path: '/filtered', act: async (page) => { for (const d of await page.locator('details.group').all()) await d.evaluate((e) => { e.open = true; }); } },
   { name: 'settings', path: '/settings' },

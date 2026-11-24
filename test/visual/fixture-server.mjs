@@ -119,6 +119,16 @@ function sampleApplications(store) {
   apps.setOutcome(meridian, 'rejected', { at: on('2026-11-15') });
 }
 
+// SAMPLE decisions for the "Clearlist noticed" card (port + 3 only): Not for me, a day ago, on seven
+// more jobs that do not list pay. With this morning's three decisions that is 8 of 10 without pay.
+function samplePattern(store, at) {
+  for (const title of ['Senior Application Support Engineer', 'Help Desk Technician', 'QA Engineer', 'Data Quality Analyst', 'Application Support Specialist', 'Software Test Engineer', 'Technical Support Specialist']) {
+    const r = store.matchResults().find((x) => x.title === title);
+    if (!r) throw new Error(`fixture: no job "${title}" for the sample pattern`);
+    store.recordAction({ dedupeKey: r.dedupe_key, jobId: r.job_id, action: 'not_for_me', reason: 'pay', at: at(30) });
+  }
+}
+
 function makeDir(withLogs) {
   // withLogs false: the status banner says no run has finished.
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clearlist-visual-'));
@@ -140,7 +150,7 @@ function makeDir(withLogs) {
   return dir;
 }
 
-function serve(port, withData, withLogs = withData) {
+function serve(port, withData, withLogs = withData, { learn = false } = {}) {
   const dir = makeDir(withLogs);
   const store = openStore(':memory:');
   seed(store, withData);
@@ -154,6 +164,7 @@ function serve(port, withData, withLogs = withData) {
     if (shown[1]) store.recordAction({ dedupeKey: shown[1].dedupe_key, jobId: shown[1].job_id, action: 'applied', at: at(1) });
     if (shown[2]) store.recordAction({ dedupeKey: shown[2].dedupe_key, jobId: shown[2].job_id, action: 'saved', at: at(1) });
     sampleApplications(store);
+    if (learn) samplePattern(store, at);
   }
   const app = createApp({ store, dir, port, now: () => NOW, loadProfile: () => PROFILE });
   // Visual runs must not change the fixture: decisions and settings are refused.
@@ -169,4 +180,5 @@ const port = Number(process.argv[2] || 4399);
 await serve(port, true);
 await serve(port + 1, false);
 await serve(port + 2, true, false);
+await serve(port + 3, true, true, { learn: true });
 console.log(`visual fixture: http://127.0.0.1:${port} (data), :${port + 1} (empty), :${port + 2} (data, no run logs)`);

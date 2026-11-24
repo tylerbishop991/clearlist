@@ -559,3 +559,75 @@ test('profile editing: preview changes nothing, save keeps a version and rescore
     fs.rmSync(pdir, { recursive: true, force: true });
   }
 });
+
+test('learned filters: five Not for me picks on on-call jobs bring a card; Show fewer saves, rescores and can be undone', async () => {
+  const ldir = fs.mkdtempSync(path.join(os.tmpdir(), 'clearlist-learn-'));
+  fs.writeFileSync(path.join(ldir, 'profile.json'), JSON.stringify(PROFILE));
+  fs.writeFileSync(path.join(ldir, 'settings.json'), JSON.stringify({ profilePath: path.join(ldir, 'profile.json') }));
+  const prev = app;
+  app = createApp({ store, dir: ldir, port, now: () => NOW });
+  const emp = store.upsertEmployer({ slug: 'oncallco', name: 'Oncall Co' });
+  const oc = ['1', '2', '3', '4', '5', '6'].map((id) => job(`oc${id}`, { company: 'Oncall Co', boardKey: 'oncallco', title: `Support Analyst ${id}`, url: `https://jobs.example/oc${id}`, description: `${DESC}\n- Participate in the on-call rotation` }));
+  store.syncBoardJobs(emp, 'greenhouse', 'oncallco', oc);
+  const keys = store.db.prepare("SELECT dedupe_key, id FROM sourced_jobs WHERE title LIKE 'Support Analyst %' ORDER BY id").all();
+  try {
+    let page = await call('GET', '/');
+    assert.doesNotMatch(page.text, /<section class="lnc/, 'no card before a pattern');
+    for (const k of keys.slice(0, 4)) store.recordAction({ dedupeKey: k.dedupe_key, jobId: k.id, action: 'not_for_me', reason: 'hours', at: NOW });
+    assert.doesNotMatch((await call('GET', '/')).text, /<section class="lnc/, 'four is not yet a pattern');
+    store.recordAction({ dedupeKey: keys[4].dedupe_key, jobId: keys[4].id, action: 'not_for_me', at: NOW });
+    page = await call('GET', '/');
+    assert.match(page.text, /You said Not for me to 5 of 5 on-call jobs</);
+    assert.match(page.text, /data-learn="lower" data-trait="oncall"/);
+    for (const [body, msg] of [[{ trait: 'bogus', action: 'hide' }, /which pattern/], [{ trait: 'oncall', action: 'delete' }, /action is/], [{ trait: 'oncall', action: 'off' }, /no learned filter/], [{ trait: ['oncall'], action: 'hide' }, /which pattern/]]) {
+      const r = await post('/api/learned', body);
+      assert.equal(r.status, 400, r.text);
+      assert.match(r.json().error, msg);
+    }
+    let r = await post('/api/learned', { trait: 'oncall', action: 'lower' });
+    assert.equal(r.status, 200, r.text);
+    const saved = JSON.parse(fs.readFileSync(path.join(ldir, 'settings.json'), 'utf8'));
+    assert.equal(saved.learnedFilters.filters.oncall.mode, 'lower');
+    page = await call('GET', '/');
+    assert.doesNotMatch(page.text, /Not for me to \d+ of \d+ on-call jobs/, 'a learned pattern is not asked about again');
+    assert.match(page.text, /Showing fewer on-call jobs now/, 'a fresh filter offers Undo');
+    assert.match((await call('GET', '/settings')).text, /Learned from your choices[\s\S]*On-call duty[\s\S]*Switch off/);
+    r = await post('/api/learned', { trait: 'oncall', action: 'off' });
+    assert.equal(JSON.parse(fs.readFileSync(path.join(ldir, 'settings.json'), 'utf8')).learnedFilters.filters.oncall.on, false);
+    r = await post('/api/learned', { trait: 'oncall', action: 'undo' });
+    assert.equal(JSON.parse(fs.readFileSync(path.join(ldir, 'settings.json'), 'utf8')).learnedFilters.filters.oncall, undefined);
+    assert.match((await call('GET', '/')).text, /Not for me to 5 of 5 on-call jobs/, 'after Undo the question comes back');
+    r = await post('/api/learned', { trait: 'oncall', action: 'dismiss' });
+    assert.doesNotMatch((await call('GET', '/')).text, /Not for me to \d+ of \d+ on-call jobs/, 'No, keep showing these stops the question');
+    assert.match((await call('GET', '/settings')).text, /As you pass on jobs, Clearlist spots what they have in common/);
+    // Review: a dismissed pattern can be asked about again from Settings.
+    assert.match((await call('GET', '/settings')).text, /data-learn="undismiss" data-trait="oncall"/);
+    await post('/api/learned', { trait: 'oncall', action: 'undismiss' });
+    assert.match((await call('GET', '/')).text, /Not for me to 5 of 5 on-call jobs/);
+    // Review: the card counts only today's jobs still to decide (every on-call job here is decided or not on Today).
+    assert.match((await call('GET', '/')).text, /None of today's jobs are like that|1 of today's jobs is one/);
+    // Review: Undo only removes a filter learned minutes ago; a later mode switch keeps its learned time.
+    const set = (filters) => { const s = JSON.parse(fs.readFileSync(path.join(ldir, 'settings.json'), 'utf8')); s.learnedFilters = { filters, dismissed: [] }; fs.writeFileSync(path.join(ldir, 'settings.json'), JSON.stringify(s)); };
+    set({ oncall: { mode: 'lower', on: true, at: '2026-01-01T00:00:00.000Z' } });
+    assert.equal((await post('/api/learned', { trait: 'oncall', action: 'hide' })).status, 200);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(ldir, 'settings.json'), 'utf8')).learnedFilters.filters.oncall.at, '2026-01-01T00:00:00.000Z');
+    r = await post('/api/learned', { trait: 'oncall', action: 'undo' });
+    assert.equal(r.status, 400);
+    assert.match(r.json().error, /switch it off in Settings/);
+    assert.doesNotMatch((await call('GET', '/')).text, /class="lnundo"/, 'no Undo offered for an old filter');
+    // Review: a broken settings file is a 400 with the reason; a failed rescore says so.
+    const good = fs.readFileSync(path.join(ldir, 'settings.json'), 'utf8');
+    fs.writeFileSync(path.join(ldir, 'settings.json'), '{oops');
+    r = await post('/api/learned', { trait: 'oncall', action: 'off' });
+    assert.equal(r.status, 400);
+    fs.writeFileSync(path.join(ldir, 'settings.json'), good.replace(/"profilePath":\s*"[^"]*"/, '"profilePath": "C:/nowhere/profile.json"'));
+    r = await post('/api/learned', { trait: 'oncall', action: 'off' });
+    assert.equal(r.status, 200);
+    assert.match(r.json().warning, /not re-checked/);
+  } finally {
+    app = prev;
+    for (const k of keys) store.recordAction({ dedupeKey: k.dedupe_key, jobId: k.id, action: 'cleared', at: NOW });
+    rematch({ store, settings: loadSettings({ dir, env: {} }), profile: PROFILE, now: NOW });
+    fs.rmSync(ldir, { recursive: true, force: true });
+  }
+});
