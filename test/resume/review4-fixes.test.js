@@ -63,7 +63,8 @@ test('matching: a posting outside your field, or with no tools you know, is no t
   assert.equal(verdict(b, { title: 'Registered Nurse - ICU', text: 'Requirements:\nRN license, BLS, 2 years ICU.' }).verdict, 'no track');
   assert.equal(verdict(b, { title: 'Senior React Developer', text: 'Requirements:\nReact, Node.js, Kafka, GCP.' }).verdict, 'no track');
   assert.equal(verdict(b, { title: 'Financial Analyst', text: 'Requirements:\nExcel modeling, forecasting, SAP.' }).verdict, 'no track', '"analyst" alone is not a title match');
-  assert.match(verdict(b, { title: 'Chef', text: '' }).reasons.join(), /names no tools/);
+  assert.equal(verdict(b, { title: 'Chef', text: '' }).verdict, 'no track');
+  assert.match(verdict(b, { text: '' }).reasons.join(), /names no tools/, 'a matching title with no tools says so');
 });
 
 test('matching: sections are read by their headings, wherever they sit', () => {
@@ -146,7 +147,10 @@ test('lines: a rejected wording stays rejected anywhere; every cited fact must b
   b.roles.push({ id: 'other', employer: 'Other Co', title: 'Tester', start: '2019', end: '2020', location: '', kind: 'job', status: 'confirmed' });
   b.facts.push({ ...b.facts[5], id: 'F22', roleId: 'other', source: { ...b.facts[5].source } });
   assert.match(checkLine(b, { kind: 'bullet', roleId: 'qa', factIds: ['F6', 'F22'], text: b.facts[5].variants[0] }).errors.join(), /F22 belongs to other, not qa/);
-  assert.match(checkLine(b, { kind: 'headline', text: 'Senior Site Reliability Engineer | Terraform and on-call lead' }).errors.join(), /"Senior" is not in any job title/);
+  assert.match(checkLine(b, { kind: 'headline', text: 'Senior Site Reliability Engineer | Terraform and on-call lead' }).flags.join(), /"Senior" is not in a job title you held/);
+  assert.match(checkLine(b, { kind: 'headline', text: 'QA Analyst | Director of test strategy' }).flags.join(), /"Director"/, 'every seniority word is checked, not just the first');
+  assert.equal(checkLine(b, { kind: 'headline', text: 'QA Analyst | Business requirements testing' }).ok, true);
+  for (const h of ['Registered Nurse | ICU and on-call rapid response', 'Retail Associate | Customer-facing sales', 'Sales Development Rep | Building pipeline']) assert.equal(checkLine(b, { kind: 'headline', text: h }).ok, true, `${h} is a note at most`);
   assert.match(checkLine(b, { kind: 'headline', text: 'Senior Site Reliability Engineer | Terraform and on-call lead' }).errors.join(), /Terraform is not in any confirmed fact/);
   assert.throws(() => addLine(b, { kind: 'bullet', roleId: 'qa' }, NOW), /needs text/);
   assert.ok(usable(b).size > 0);

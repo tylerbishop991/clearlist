@@ -84,6 +84,7 @@ export async function draftTracks({ bank: previous, llm, now = new Date(), onSte
     const summaryIds = (d.summary || []).map((s) => use({ kind: 'summary', text: s.text, factIds: s.factIds })).filter(Boolean);
     const bulletIds = (d.bullets || []).map((b) => use({ kind: 'bullet', text: b.text, factIds: b.factIds, roleId: b.roleId, sectionId: b.sectionId })).filter(Boolean);
     const skillsIds = (d.skills || []).map((s) => use({ kind: 'skills', text: s })).filter(Boolean);
+    if (!headlineId && !summaryIds.length && !bulletIds.length && !skillsIds.length) { notes.push(`skipped "${d.name}": no usable lines`); continue; }
     let id = slug(d.name);
     for (let i = 2; bank.tracks.some((t) => t.id === id); i++) id = `${slug(d.name)}-${i}`;
     bank.tracks.push({ id, name: d.name, why: d.why || '', status: 'proposed', targets: d.targets || [], headlineId, summaryIds, bulletIds, skillsIds, page: null });

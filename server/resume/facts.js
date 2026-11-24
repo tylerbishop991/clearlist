@@ -204,6 +204,22 @@ export function setStatus(bank, id, status, sources) {
   return bank;
 }
 
+/**
+ * Adds a tool to a fact (after you add it to your tools). The tool must be named in the fact's quote.
+ * A confirmed fact changes, so lines citing it need approving again: that is on purpose.
+ */
+export function addFactTool(bank, id, tool) {
+  const f = (bank.facts || []).find((x) => x.id === id);
+  if (!f) throw Object.assign(new Error(`no fact ${id}`), { status: 400 });
+  const vocab = vocabFor(bank);
+  if (!vocab.aliases[tool]) throw Object.assign(new Error(`${tool} is not in your tools yet: add it with "tool" first`), { status: 400 });
+  const next = { ...f, tools: [...new Set([...(f.tools || []), tool])] };
+  const p = metadataProblems(next, vocab).problems[0];
+  if (p) throw Object.assign(new Error(p), { status: 400 });
+  f.tools = next.tools;
+  return f;
+}
+
 /** Roles you confirmed. Only these reach the page. */
 export const confirmedRoles = (bank) => (bank.roles || []).filter((r) => r.status === 'confirmed');
 

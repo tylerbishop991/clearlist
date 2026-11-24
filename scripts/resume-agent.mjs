@@ -7,20 +7,21 @@
 //              section role:<id> <section id> "<a label you wrote, e.g. Extra duties, 6 months>"
 //              swap "<specific words>" "<more general words>"
 //              tool "<name>" [--alias "<other name>"] [--broader "<category>"]   (a tool the shared list lacks)
+//              facttool F3 "<tool>"   (put that tool on a fact whose quote names it)
 //   Tracks     draft [--cap 2.5]   (one paid call: proposes tracks and their lines)
 //              lines [--all] · approve L3 L4 [--force] · reject L5 · swapline L3 <swap number>
 //              addline bullet|summary|headline|skills "text" [--role <id>] [--section <id>] [--facts F1,F2]   (your own wording)
 //              track <id> "<name>" --target "<title>" --use L1,L2,... [--replace]   (build a track; --replace to change its lines)
 //              track <id> ["<name>"] --target "<title>"   (rename or retarget; keeps the page approval)
 //              tracks · page <track> [--preview] · approve-page <track>
-//   Jobs       match --job <dedupe key> | --file <posting.txt>   (no model call) · gaps
+//   Jobs       match --job <dedupe key> | --file <posting.txt> [title words] [--company "..."]   (no model call) · gaps
 // propose and draft need ANTHROPIC_API_KEY (or a saved `ant` login); each run stops at its cap.
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { parseArgs } from 'node:util';
 import { dataDir } from '../server/config.js';
-import { loadBank, saveBank, setStatus, conflicts, quoteProblems, metadataProblems, shapeProblems } from '../server/resume/facts.js';
+import { loadBank, saveBank, setStatus, conflicts, quoteProblems, metadataProblems, shapeProblems, addFactTool } from '../server/resume/facts.js';
 import { proposeFacts } from '../server/resume/extract.js';
 import { draftTracks } from '../server/resume/agent.js';
 import { setLineStatus, approvalProblem, swapLine, addLine } from '../server/resume/lines.js';
@@ -100,7 +101,7 @@ async function main() {
     name: { type: 'string' }, headline: { type: 'string' }, contact: { type: 'string', multiple: true },
     role: { type: 'string', multiple: true }, notes: { type: 'string' }, section: { type: 'string' }, facts: { type: 'string' },
     target: { type: 'string', multiple: true }, use: { type: 'string' }, replace: { type: 'boolean', default: false },
-    'max-tracks': { type: 'string' }, alias: { type: 'string', multiple: true }, broader: { type: 'string', multiple: true },
+    'max-tracks': { type: 'string' }, company: { type: 'string' }, alias: { type: 'string', multiple: true }, broader: { type: 'string', multiple: true },
     force: { type: 'boolean', default: false }, preview: { type: 'boolean', default: false }, all: { type: 'boolean', default: false } } });
   const [cmd, ...rest] = positionals;
   const dir = dataDir();
@@ -225,6 +226,13 @@ async function main() {
       console.log(vocabFor(bank).aliases[name] ? `added ${name} to your tools` : `${name} (or one of its names) is already a shared tool name: nothing added`);
       return;
     }
+    if (cmd === 'facttool') {
+      const [id, tool] = rest;
+      if (!id || !tool) throw new Error('usage: facttool F3 "<tool>"   (the tool must be named in the fact\'s quote)');
+      change(() => { addFactTool(bank, id, tool); });
+      console.log(`${id} now names ${tool}; lines citing it need approving again`);
+      return;
+    }
     if (cmd === 'swapline') {
       let out;
       change(() => { out = swapLine(bank, rest[0], Number(rest[1])); });
@@ -309,7 +317,7 @@ async function main() {
     }
     if (cmd === 'match') {
       let job;
-      if (values.file) job = { title: rest.join(' '), text: fs.readFileSync(values.file, 'utf8') };
+      if (values.file) job = { title: rest.join(' '), company: values.company || '', text: fs.readFileSync(values.file, 'utf8') };
       else if (values.job) {
         const { openStore } = await import('../server/sourcing/store.js');
         const store = openStore(path.join(dir, 'sourcing.db'));
@@ -337,7 +345,7 @@ async function main() {
       console.log(g.length ? g.map((x) => `${x.term}: you have it, but ${x.postings} postings asked and the page didn't show it`).join('\n') : `no gap has come up in 5 or more of your ${log.length} matched postings`);
       return;
     }
-    throw new Error('commands: propose, facts, confirm, reject, identity, goals, section, swap, tool, draft, lines, approve, addline, swapline, track, tracks, page, approve-page, match, gaps');
+    throw new Error('commands: propose, facts, confirm, reject, identity, goals, section, swap, tool, facttool, draft, lines, approve, addline, swapline, track, tracks, page, approve-page, match, gaps');
   } finally {
     // Every paid run reports what it spent, even when it failed part-way.
     if (llm) console.log(`Cost ${usd(llm.spent)} of the ${usd(cap)} cap.`);

@@ -39,7 +39,9 @@ export function lineHash(bank, line, now = new Date()) {
 const SENIORITY = /\b(senior|sr\.?|lead|principal|staff|head|director|manager|chief|vp|vice president|architect)\b/i;
 
 /** Items of a skills line: "Label: a, b (c), d" -> ["a", "b (c)", "d"]. */
-const skillItems = (text) => String(text).replace(/^[^:]{1,40}:\s*/, '').split(/\s*[,;]\s*/).map((x) => x.trim()).filter(Boolean);
+const skillItems = (text) => String(text).replace(/^[^:]{1,40}:\s*/, '').split(/\s*(?:[,;|·•]|\s\/\s)\s*/).map((x) => x.trim()).filter(Boolean);
+// Words a skills line may hold that are not tools.
+const NOT_TOOLS = /^(english|spanish|french|german|mandarin|cantonese|portuguese|arabic|hindi|japanese|korean|vietnamese|tagalog|russian|italian|asl|sign language|bilingual.*|fluent.*|native.*)$/i;
 
 /** Code checks for one line, as advice for the person approving it. */
 export function checkLine(bank, line, now = new Date()) {
@@ -74,7 +76,13 @@ export function checkLine(bank, line, now = new Date()) {
     // An allowlist: every item must name a tool a confirmed fact names (or a broader name for one).
     for (const item of skillItems(text)) {
       const tools = findTools(item, vocab);
-      if (!tools.length) { errors.push(`"${item}" is not a tool any confirmed fact names (add it to your vocabulary with "tool" if it is one)`); continue; }
+      if (!tools.length) {
+        if (NOT_TOOLS.test(item)) continue;
+        // A capitalised name the vocabulary doesn't know is a tool claim nothing backs; a plain skill phrase is a note.
+        if (/(^|\s)[A-Z][A-Za-z0-9+#.]*[A-Z0-9+#]|^[A-Z][a-z]+[A-Z]|[A-Z][a-z]+\s[A-Z][a-z]+/.test(item) || /^[A-Z][a-z]+$/.test(item)) errors.push(`"${item}" is not a tool any confirmed fact names (add it to your tools with "tool", and to the fact with "facttool", if it is one)`);
+        else flags.push(`"${item}" is not a tool: check a fact backs it`);
+        continue;
+      }
       for (const t of tools) {
         if (ex.has(t.canon)) errors.push(`${t.surface} is excluded: you don't claim it`);
         else if (!have.has(t.canon)) errors.push(`${t.surface} is not in any confirmed fact`);
@@ -88,17 +96,23 @@ export function checkLine(bank, line, now = new Date()) {
       else if (!have.has(t.canon)) errors.push(`${t.surface} is not in any confirmed fact`);
     }
     const held = confirmedRoles(bank).map((r) => r.title).join(' ');
-    const senior = text.match(SENIORITY);
-    if (senior && !new RegExp(`\\b${senior[0].replace(/\./g, '\\.')}\\b`, 'i').test(held)) errors.push(`"${senior[0]}" is not in any job title you held`);
-    const r = checkBullet({ text, factIds: [...facts.keys()] }, facts, { ...base, summary: true, maxWords: LIMITS.headline });
-    for (const e of r.errors) if (/production|pipeline|exclu|rules out|uses "/.test(e)) errors.push(e);
+    const norm = (w) => w.toLowerCase().replace(/^sr\.?$/, 'senior');
+    const heldWords = new Set(held.split(/[^A-Za-z.]+/).map(norm));
+    for (const m of text.matchAll(new RegExp(SENIORITY.source, 'gi'))) {
+      if (!heldWords.has(norm(m[0]))) flags.push(`"${m[0]}" is not in a job title you held: check the header doesn't claim a level you haven't had`);
+    }
+    const r = checkBullet({ text, factIds: [...facts.keys()].filter((id) => facts.get(id).kind !== 'exclusion') }, facts, { ...base, summary: true, maxWords: LIMITS.headline });
+    for (const e of r.errors) {
+      if (/exclu|rules out|uses "/.test(e)) errors.push(e);
+      else if (/production|pipeline/.test(e)) flags.push(e);
+    }
   }
   for (const id of line.requires || []) if (!(bank.lines || []).some((l) => l.id === id)) errors.push(`requires a line ${id} that doesn't exist`);
   return { ok: errors.length === 0, errors, flags };
 }
 
 // Wording that differs only in case, spacing or end punctuation is the same wording.
-const norm = (t) => squash(t).replace(/[\s.;,!]+$/, '');
+const norm = (t) => squash(t).replace(/^[-*•\s]+/, '').replace(/[^a-z0-9#+%]+/g, ' ').trim();
 
 /**
  * Adds a proposed line (from the model, from you, or as a swap of another line). The same text for the
@@ -108,7 +122,7 @@ export function addLine(bank, { kind, text, factIds = [], roleId = null, section
   if (typeof text !== 'string' || !text.trim()) throw err('a line needs text');
   if (!LINE_KINDS.includes(kind)) throw err(`unknown kind ${kind} (use ${LINE_KINDS.join(', ')})`);
   bank.lines ||= [];
-  const rejected = bank.lines.find((l) => l.status === 'rejected' && l.kind === kind && norm(l.text) === norm(text));
+  const rejected = bank.lines.find((l) => l.status === 'rejected' && norm(l.text) === norm(text));
   if (rejected) return { line: rejected, added: false };
   const same = bank.lines.find((l) => l.kind === kind && norm(l.text) === norm(text) && (l.roleId || null) === (roleId || null) && (l.sectionId || null) === (sectionId || null));
   if (same) return { line: same, added: false };
@@ -130,6 +144,8 @@ export function setLineStatus(bank, id, status, { force = false, now = new Date(
   if (status === 'approved') {
     const c = checkLine(bank, line, now);
     line.checks = c;
+    // Nothing you excluded goes on a page, forced or not.
+    if (c.errors.some((e) => /excluded|exclusions rule out/.test(e))) throw err(`${id} names something you excluded: ${c.errors.find((e) => /exclu/.test(e))}`);
     if (!c.ok && !force) throw err(`${id} has problems: ${c.errors.join('; ')} (approve with --force if it is true as written)`);
     line.approval = { hash: lineHash(bank, line, now), at: now.toISOString(), accepted: c.errors };
   } else line.approval = null;

@@ -34,7 +34,9 @@ test('verbs: after a full stop or semicolon, after also/while/to, present tense,
     'Own the 4-stage Jenkins run validating about 1,000 network features.',
   ]) assert.match(errs(t, ['F1']), /claims more ownership/, t);
   assert.match(errs('Supported 3 pre-production AWS EKS clusters as the sole release owner.', ['F3']), /owner/);
-  assert.match(errs('Partook in validating about 1,000 network features in Jenkins.', ['F1']), /not a rated action verb/, 'a bullet must open with a rated verb');
+  const partook = checkBullet({ text: 'Partook in validating about 1,000 network features in Jenkins.', factIds: ['F1'] }, facts, opts);
+  assert.ok(partook.flags.some((f) => /verb list doesn't rate/.test(f)), 'an unrated opening verb is shown to you as a note (every field has its own verbs)');
+  for (const v of ['Taught', 'Sold', 'Served', 'Treated', 'Scheduled']) assert.doesNotMatch(errs(`${v} about 1,000 network features in Jenkins.`, ['F1']), /rated action verb/);
 });
 
 test('summary: a strong verb must come from a cited fact that supports it', () => {

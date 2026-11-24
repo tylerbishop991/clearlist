@@ -192,7 +192,11 @@ export function checkBullet(bullet, facts, { excluded = new Set(), excludedPhras
       if (flat(f).length >= 4 && flatText.includes(flat(f)) && !errors.some((e) => e.includes('excluded'))) errors.push(`"${f}" is excluded: you don't claim it`);
     }
   }
-  for (const p of excludedPhrases) if (p && flat(p).length >= 3 && flatText.includes(flat(p))) errors.push(`uses "${p}", which your exclusions rule out`);
+  for (const p of excludedPhrases) {
+    if (!p || flat(p).length < 3) continue;
+    const hit = flat(p).length >= 6 ? flatText.includes(flat(p)) : new RegExp(`(?<![A-Za-z0-9])${esc(p)}(?![A-Za-z0-9])`, 'i').test(text);
+    if (hit) errors.push(`uses "${p}", which your exclusions rule out`);
+  }
   for (const g of gapTerms) if (new RegExp(`(?<![\\w#+])${esc(g)}(?![\\w#+])`, 'i').test(text)) errors.push(`"${g}" is a gap: no fact backs it`);
   // Names: a capitalised word mid-sentence (a product, a tool, an employer) must come from a cited fact.
   const sentenceStart = (i) => { const before = text.slice(0, i).trimEnd(); return !before || /[.;:!?]$/.test(before); };
@@ -218,7 +222,7 @@ export function checkBullet(bullet, facts, { excluded = new Set(), excludedPhras
     return { w: word, slot, level };
   });
   const first = levels[0];
-  if (!summary && first && first.level == null) errors.push(`starts with "${first.w}", which is not a rated action verb`);
+  if (!summary && first && first.level == null) flags.push(`starts with "${first.w}", which the verb list doesn't rate: check it claims no more than the fact`);
   const roleClaims = [];
   if (/\bsign(?:ed|s|ing)?[\s-]+off\b/i.test(text)) roleClaims.push({ w: 'signed off', level: 3, slot: true });
   const asRole = text.match(/\b(?:as|the|a|an|sole|primary)\s+(?:[\w-]+\s+){0,3}?(lead|manager|owner|architect|head|point of contact|go-to|champion|approver|gatekeeper)\b/i);
