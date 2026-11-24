@@ -25,32 +25,67 @@ function readJson(file) {
 const READER = { greenhouse: 'Greenhouse', lever: 'Lever', ashby: 'Ashby', workday: 'Workday', oracle_hcm: 'Oracle', sitemap: 'company career sites',
   breezy: 'Breezy', workable: 'Workable', rippling: 'Rippling', adp: 'ADP', eightfold: 'Eightfold', jobvite: 'Jobvite', smartrecruiters: 'SmartRecruiters' };
 
+/** Per reader, from one run's board rows: boards checked (ok, empty or failed), failed, and jobs read. */
+function readerCounts(run) {
+  const out = {};
+  for (const e of run.employers || []) {
+    for (const b of e.boards || []) {
+      if (!['ok', 'empty', 'error'].includes(b.status)) continue; // deferred, unsupported: not checked
+      const r = (out[b.ats] ||= { checked: 0, failed: 0, jobs: 0 });
+      r.checked++;
+      if (b.status === 'error') r.failed++;
+      if (b.status === 'ok') r.jobs += b.total || 0;
+    }
+  }
+  return out;
+}
+
+// Finished run files are read once per change, not on every page view.
+const runCache = new Map();
+function readRun(file) {
+  const t = fs.statSync(file).mtimeMs;
+  const hit = runCache.get(file);
+  if (hit && hit.t === t) return hit.run;
+  const raw = readJson(file);
+  const run = raw?.totals ? { employers: raw.totals.employers || 0, fetched: raw.totals.fetched || 0, readers: readerCounts(raw) } : null;
+  runCache.set(file, { t, run });
+  return run;
+}
+
 /**
- * Problems in the finished collection runs (logs/sourcing-run-*.json, newest last): the last run
- * checked boards but found no jobs at all, or a reader that found jobs in each of the two runs
- * before it checked boards this time and found none (a site change usually breaks one reader).
+ * Problems in the finished collection runs (logs/sourcing-run-*.json): the last full run checked
+ * boards and read no jobs at all, or a reader that read jobs in an earlier run now reads none on a
+ * fair number of boards (a site change or a blocked site usually breaks one reader). Runs started
+ * by hand for a few employers (--only, --limit) are left out, so they neither raise nor hide an
+ * alert. The warning stays while the reader stays broken (the window is the last `keep` full runs).
  */
-export function collectionProblems(logs, keep = 3) {
+export function collectionProblems(logs, keep = 5) {
   if (!fs.existsSync(logs)) return [];
-  const runs = fs.readdirSync(logs).filter((n) => /^sourcing-run-.*\.json$/.test(n))
-    .map((n) => ({ n, t: fs.statSync(path.join(logs, n)).mtimeMs })).sort((a, b) => a.t - b.t).slice(-keep)
-    .map(({ n }) => readJson(path.join(logs, n))?.totals).filter(Boolean);
+  const all = fs.readdirSync(logs).filter((n) => /^sourcing-run-.*\.json$/.test(n))
+    .map((n) => path.join(logs, n)).map((f) => ({ f, t: fs.statSync(f).mtimeMs })).sort((a, b) => a.t - b.t)
+    .map(({ f }) => readRun(f)).filter(Boolean);
+  // A full run covers most employers; a hand run covers a few.
+  const biggest = Math.max(0, ...all.map((r) => r.employers));
+  const runs = all.filter((r) => r.employers >= biggest * 0.5).slice(-keep);
   const last = runs.at(-1);
   if (!last) return [];
   const out = [];
-  const checked = (last.boards?.ok || 0) + (last.boards?.empty || 0);
-  if (checked > 0 && !last.fetched) {
-    out.push(`The last job collection checked ${checked} job boards but brought back no jobs at all. Something outside Clearlist (the network, or the job sites) may have blocked it.`);
+  const totals = Object.values(last.readers).reduce((a, r) => ({ checked: a.checked + r.checked, failed: a.failed + r.failed }), { checked: 0, failed: 0 });
+  // A handful of boards (the rest deferred) can all be legitimately empty.
+  if (totals.checked >= 5 && !last.fetched) {
+    out.push(`The last job collection checked ${totals.checked} job boards (${totals.failed} failed) but brought back no jobs at all. The network or the job sites may have blocked it.`);
     return out;
   }
   const before = runs.slice(0, -1);
-  if (before.length < 2) return out;
-  for (const [ats, now] of Object.entries(last.byAts || {})) {
-    if (!(now.boards > 0) || now.fetched > 0) continue;
-    const usual = before.map((r) => r.byAts?.[ats]?.fetched || 0);
-    if (usual.every((n) => n > 0)) {
-      out.push(`No jobs came back from ${READER[ats] || ats} boards in the last collection (${now.boards} checked; usually about ${Math.round(usual.reduce((a, b) => a + b, 0) / usual.length)} jobs). That reader may need fixing.`);
-    }
+  for (const [ats, now] of Object.entries(last.readers)) {
+    if (now.jobs > 0) continue;
+    const good = before.map((r) => r.readers[ats]).filter((r) => r && r.jobs > 0);
+    if (!good.length) continue; // never read jobs here: nothing to compare
+    // A handful of boards read before the time budget ran out can all be legitimately empty.
+    const usualBoards = Math.max(...good.map((r) => r.checked));
+    if (now.checked < Math.min(3, usualBoards)) continue;
+    const usualJobs = Math.round(good.reduce((a, r) => a + r.jobs, 0) / good.length);
+    out.push(`No jobs came back from ${READER[ats] || ats} boards in the last collection (${now.checked} checked${now.failed ? `, ${now.failed} failed` : ''}; usually about ${usualJobs} jobs). That reader may need fixing.`);
   }
   return out;
 }
