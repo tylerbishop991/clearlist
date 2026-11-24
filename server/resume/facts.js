@@ -71,7 +71,8 @@ export function saveBank(dataDir, bank) {
 /** Problems with one role, or null. */
 export function roleProblem(r) {
   if (!r?.id || !r.employer || !r.title) return `role ${r?.id || '?'} needs an id, employer and title`;
-  if (!DATE_RE.test(r.start || '')) return `role ${r.id}: start must be YYYY-MM or YYYY`;
+  // A degree often has only an end ("expected December 2026"); a job needs its start.
+  if (r.kind === 'education' ? r.start != null && !DATE_RE.test(r.start) : !DATE_RE.test(r.start || '')) return `role ${r.id}: start must be YYYY-MM or YYYY`;
   if (r.end != null && !DATE_RE.test(r.end)) return `role ${r.id}: end must be YYYY-MM, YYYY, or empty for a current role`;
   return null;
 }
@@ -140,7 +141,9 @@ export function metadataProblems(f, vocab = vocabFor(null)) {
   return { problems, ceiling: f.kind === 'exclusion' ? f.verbCeiling : Math.min(f.verbCeiling || 1, strongest) };
 }
 
-const NEGATED = /\b(not|never|don't|do not|doesn't|does not|avoid|no hands-on|superseded|wrong|incorrect)\b/i;
+// A sentence that says not to claim something ("Docker: not verified. Do not claim."), not every
+// sentence with "not" in it ("an estimate, not benchmarked" or "combinations not represented").
+const NEGATED = /\b(do not claim|don't claim|never claim|not be claimed|should not be claimed|must not be claimed|avoid claiming|not verified|no hands-on|no (?:confirmed |direct )?(?:professional |hands-on )?(?:experience|use)|never used|has not been established|superseded|do not use|wrong|incorrect)\b/i;
 /**
  * Checks each fact's quote against the source texts ({ file: text }): a quote of at least four
  * words must appear in its file word for word (spacing, emphasis and dashes aside), and must not

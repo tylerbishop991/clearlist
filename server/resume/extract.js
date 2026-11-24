@@ -46,14 +46,14 @@ export async function proposeFacts({ sources, llm, previous }) {
   for (const r of value.roles || []) {
     const existing = bank.roles.find((x) => x.id === r.id);
     if (existing && sameRole(existing, r)) continue;
-    const p = roleProblem(r);
+    const p = roleProblem({ ...r, start: r.start || null, end: r.end || null });
     if (p) { dropped.push({ quote: `role ${r.employer || r.id}`, problem: p }); droppedRoles.add(r.id); continue; }
     const twin = bank.roles.find((x) => sameRole(x, r));
     if (twin) { remap.set(r.id, twin.id); continue; }
     let id = r.id;
     for (let i = 2; bank.roles.some((x) => x.id === id); i++) id = `${r.id}-${i}`;
     if (id !== r.id) remap.set(r.id, id);
-    bank.roles.push({ ...r, id, status: 'proposed' });
+    bank.roles.push({ ...r, id, start: r.start || null, end: r.end || null, status: 'proposed' });
   }
   const roleIds = new Set(bank.roles.map((r) => r.id));
   const keyOf = (file, quote) => `${String(file).toLowerCase()}\u0000${squash(quote)}`;
@@ -75,6 +75,10 @@ export async function proposeFacts({ sources, llm, previous }) {
     }
     const fact = { id: `F${n + 1}`, status: 'proposed', kind: f.kind, roleId, claim: f.claim, verbCeiling: f.verbCeiling,
       numbers: f.numbers || [], tools: f.tools || [], forbid: f.forbid || [], variants: f.variants || [], source: { file: f.file, quote: f.quote } };
+    // A tool the quote doesn't name is taken off the fact (the fact itself stays); a number the quote
+    // doesn't have still drops the fact, since its claim would rest on it.
+    const untold = (fact.tools || []).filter((t) => metadataProblems({ ...fact, numbers: [], tools: [t] }, vocab).problems.length);
+    if (untold.length) { fact.tools = fact.tools.filter((t) => !untold.includes(t)); dropped.push({ quote: f.quote, problem: `kept the fact, took off ${untold.join(', ')} (not named in its quote)` }); }
     const meta = metadataProblems(fact, vocab);
     const problem = factProblem(fact, roleIds, vocab) || quoteProblems({ facts: [fact] }, sources)[0]?.problem || meta.problems[0];
     if (problem) { dropped.push({ quote: f.quote, problem }); continue; }
