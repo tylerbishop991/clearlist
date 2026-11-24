@@ -244,15 +244,19 @@ export function applicationsApi(db, now = () => new Date().toISOString()) {
    * Set or clear (null) the follow-up date, a real calendar date YYYY-MM-DD, with what it is for.
    * Leave text out to keep the current note; null or blank clears it. Clearing the date clears both.
    */
-  function setFollowUp(id, date, { text, at = now() } = {}) {
+  function setFollowUp(id, date, { text, done = false, at = now() } = {}) {
     if (date !== null && !isDate(date)) throw bad('a follow-up date is YYYY-MM-DD');
+    if (done && date !== null) throw bad('a follow-up marked done has no new date');
     const note = text == null ? null : strictText(text, FOLLOW_UP_TEXT_MAX, 'a follow-up note');
     return inTransaction(db, () => {
       const cur = mustGet(id);
+      // Done (from Today) is history worth keeping: it says what was followed up, not just that it went away.
+      if (done && cur.follow_up_on == null) throw bad('there is no follow-up to mark done');
       const keep = date === null ? null : text === undefined ? (cur.follow_up_note ?? null) : note;
       if ((cur.follow_up_on ?? null) === date && (cur.follow_up_note ?? null) === keep) return row(cur.id);
       db.prepare('UPDATE applications SET follow_up_on = ?, follow_up_note = ?, updated_at = ? WHERE id = ?').run(date, keep, at, cur.id);
-      event(cur.id, 'follow_up', { detail: date === null ? 'cleared' : [date, keep].filter(Boolean).join(' · '), at });
+      const was = [cur.follow_up_on, cur.follow_up_note].filter(Boolean).join(' · ');
+      event(cur.id, 'follow_up', { detail: done ? `done: ${was}` : date === null ? 'cleared' : [date, keep].filter(Boolean).join(' · '), at });
       return row(cur.id);
     });
   }

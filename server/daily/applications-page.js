@@ -204,7 +204,8 @@ ${apps.length ? `<section class="card flowcard" aria-labelledby="flow-h"><h2 id=
 }
 
 const APPS_JS = `const OPEN_KEY = 'clearlist.apps.open';
-const again = store.get(OPEN_KEY);
+// Open one role's Update panel: after a save (remembered), or from a link such as Today's "Open" (#upd-12).
+const again = store.get(OPEN_KEY) || (location.hash.startsWith('#upd-') ? location.hash.slice(5) : null);
 if (again) { const d = document.getElementById('upd-' + again); if (d) { d.open = true; d.scrollIntoView({ block: 'center' }); } }
 async function sendNew(e, f, url, body, done) {
   e.preventDefault();
