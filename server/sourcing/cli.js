@@ -47,6 +47,17 @@ const lastChecked = new Map(
 employers.sort((a, b) => (lastChecked.get(a.slug) ?? '').localeCompare(lastChecked.get(b.slug) ?? ''));
 if (values.limit) employers = employers.slice(0, Number(values.limit));
 
+// A run can end halfway with little or no trace: a promise that never settles (Node exits 13), or
+// another early exit. Any exit before the summary is written is a failure the logs must name, so
+// the daily run log and the page say the collection did not finish.
+let finished = false;
+process.on('exit', (code) => {
+  if (finished) return;
+  logger.error('sourcing run ended before it finished', { runId: logger.runId, exitCode: code });
+  console.error(`sourcing run ended before it finished (no summary written, exit code ${code || 1})`);
+  if (!code) process.exitCode = 1;
+});
+
 const stats = await runPipeline({ employers, store, http, logger, runId: logger.runId, rediscover: values.rediscover, concurrency: Number(values.concurrency), deadline: Date.now() + Number(values['max-minutes']) * 60000 });
 store.close();
 
@@ -67,3 +78,4 @@ const lines = [
 console.log(lines.join('\n'));
 fs.mkdirSync(dataPath('logs'), { recursive: true });
 fs.writeFileSync(dataPath('logs', `sourcing-run-${stats.runId}.json`), JSON.stringify(stats, null, 2));
+finished = true;

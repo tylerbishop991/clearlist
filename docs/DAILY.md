@@ -24,6 +24,10 @@ The design goals, tokens and screen layout are in [DESIGN.md](DESIGN.md).
 A banner appears when:
 
 - the last run finished more than 26 hours ago;
+- this morning's job collection stopped before it finished (the collector also exits non-zero and logs "sourcing run ended before it finished");
+- a step of the last daily run did not finish;
+- the last collection checked job boards but brought back no jobs at all;
+- one job-board reader (Lever, Workday, and so on) found jobs in each of the two runs before and none in the last one, which usually means a site change broke it;
 - the last update failed;
 - updates have been deferred for more than 3 days.
 
