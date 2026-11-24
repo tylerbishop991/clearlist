@@ -1,0 +1,137 @@
+// The résumé on the job itself: which base résumé fits (the résumé agent's track matcher), and that
+// base tuned for the posting, on the job page; the Today card names it and links there.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import http from 'node:http';
+import { openStore } from '../../server/sourcing/store.js';
+import { makeJob } from '../../server/sourcing/normalize.js';
+import { createApp, rematch } from '../../server/daily/app.js';
+import { loadSettings } from '../../server/config.js';
+import { tuneService } from '../../server/tune/service.js';
+import { writeSampleBank, bankWithFinalTrack } from './sample-tracks.js';
+
+const NOW = '2026-11-21T14:00:00.000Z';
+const PROFILE = {
+  targetFamilies: ['app_support', 'qa_test'],
+  skills: { sql: { level: 'intermediate', years: 4, evidence: 'SQL every day' }, linux: { level: 'intermediate', years: 3 } },
+  gaps: [], totalYears: 4, hasDegree: true, hasClearance: false, eligibleLocations: ['dfw', 'remote_us'], dealBreakers: [], maxAgeDays: 45,
+};
+const DESC = 'Requirements\n- 3+ years supporting production applications with SQL\n- Experience with Linux\n- SQL query skills required\n- Jenkins\n- Amazon Web Services';
+const job = (id, title, description = DESC) => makeJob({ ats: 'greenhouse', boardKey: 'acme', externalId: id, company: 'Acme', title,
+  location: 'Dallas, TX', url: `https://jobs.example/${id}`, postedAt: NOW, description });
+
+const open = [];
+async function boot({ bank = true } = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clearlist-panel-'));
+  fs.writeFileSync(path.join(dir, 'profile.json'), JSON.stringify(PROFILE));
+  fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ profilePath: path.join(dir, 'profile.json') }));
+  if (bank) writeSampleBank(dir, new Date(NOW), { second: true });
+  const store = openStore(':memory:');
+  const emp = store.upsertEmployer({ slug: 'acme', name: 'Acme' });
+  store.syncBoardJobs(emp, 'greenhouse', 'acme', [job('1', 'Application Support Analyst'), job('2', 'QA Analyst'), job('3', 'Support Analyst', ''), job('4', 'Warehouse Forklift Operator')], NOW);
+  rematch({ store, settings: loadSettings({ dir, env: {} }), profile: PROFILE, now: NOW });
+  const key = (title) => store.db.prepare('SELECT dedupe_key FROM sourced_jobs WHERE title = ?').get(title).dedupe_key;
+  let app;
+  const server = http.createServer((req, res) => app(req, res));
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const port = server.address().port;
+  // No CLEARLIST_RESUME_DIR from the host, and no clearlist-resume folder beside a temp dir.
+  const saved = process.env.CLEARLIST_RESUME_DIR;
+  delete process.env.CLEARLIST_RESUME_DIR;
+  app = createApp({ store, dir, port, now: () => NOW });
+  if (saved !== undefined) process.env.CLEARLIST_RESUME_DIR = saved;
+  const get = (p) => new Promise((resolve, reject) => {
+    http.get({ host: '127.0.0.1', port, path: p, headers: { host: `127.0.0.1:${port}` } }, (res) => {
+      let text = '';
+      res.on('data', (c) => { text += c; });
+      res.on('end', () => resolve({ status: res.statusCode, text }));
+    }).on('error', reject);
+  });
+  const ctx = { dir, store, server, get, key };
+  open.push(ctx);
+  return ctx;
+}
+after(() => { for (const c of open) { c.server.close(); c.store.close(); fs.rmSync(c.dir, { recursive: true, force: true }); } });
+
+let A;
+before(async () => { A = await boot(); });
+
+test('job page: names the best-fitting résumé and shows it tuned for this posting', async () => {
+  const sup = await A.get(`/job/${encodeURIComponent(A.key('Application Support Analyst'))}`);
+  assert.equal(sup.status, 200);
+  assert.doesNotMatch(sup.text, /\sstyle="/, 'CSP: no style attributes');
+  assert.match(sup.text, /<section class="sec tunebox" id="resume">/);
+  assert.match(sup.text, /Use <b>App Support<\/b>/);
+  assert.match(sup.text, /<option value="support" data-name="App Support" selected>App Support \(best fit\)<\/option>/);
+  assert.match(sup.text, /<option value="qa" data-name="Backend QA">Backend QA<\/option>/);
+  assert.match(sup.text, /<form class="tform tinline" data-tune data-auto data-job="[^"]+" autocomplete="off">/);
+  assert.match(sup.text, /id="t-chg"/, 'the tuned result is on the page');
+  assert.match(sup.text, /Download tuned copy/);
+  assert.match(sup.text, /tform\.base\.addEventListener\('change'/, 'switching base re-tunes in place');
+  assert.match(sup.text, /href="\/tune\?job=[^"]+&amp;base=support" data-paste>Paste the full description/);
+
+  const qa = await A.get(`/job/${encodeURIComponent(A.key('QA Analyst'))}`);
+  assert.match(qa.text, /Use <b>Backend QA<\/b>/);
+  assert.match(qa.text, /<option value="qa" data-name="Backend QA" selected>/);
+});
+
+test('job page: a posting with no description still recommends, and points to pasting it', async () => {
+  const r = await A.get(`/job/${encodeURIComponent(A.key('Support Analyst'))}`);
+  assert.equal(r.status, 200);
+  assert.match(r.text, /Use <b>App Support<\/b>/);
+  assert.match(r.text, /has no description saved, so it can't be tuned here/);
+  assert.doesNotMatch(r.text, /id="t-chg"/);
+  assert.doesNotMatch(r.text, /<form[^>]*data-tune/, 'nothing to tune: no base switch that can only fail');
+});
+
+test('job page: a job none of the résumés fits says so and names the nearest, not a best fit', async () => {
+  const r = await A.get(`/job/${encodeURIComponent(A.key('Warehouse Forklift Operator'))}`);
+  assert.equal(r.status, 200);
+  assert.match(r.text, /None of your résumés is a close fit for this job; the nearest is <b>[^<]+<\/b>/);
+  assert.doesNotMatch(r.text, /\(best fit\)|Use <b>/);
+});
+
+test('Today: each card names the résumé to send and links to it on the job page', async () => {
+  const r = await A.get('/');
+  assert.equal(r.status, 200);
+  assert.match(r.text, /<p class="vres">Résumé to send: <a href="\/job\/[^"#]+#resume">(App Support|Backend QA)<\/a>, tuned for this job<\/p>/);
+});
+
+test('Tune page: opened from a job, the base defaults to the best fit, not the first', async () => {
+  const r = await A.get(`/tune?job=${encodeURIComponent(A.key('Application Support Analyst'))}`);
+  assert.match(r.text, /<option value="support" data-name="App Support" selected>/);
+});
+
+test('no résumé bank: the job page and Today still work, and say where résumés come from', async () => {
+  const B = await boot({ bank: false });
+  const j = await B.get(`/job/${encodeURIComponent(B.key('QA Analyst'))}`);
+  assert.equal(j.status, 200);
+  assert.match(j.text, /id="resume"[\s\S]*No résumé bank found/);
+  assert.doesNotMatch(j.text, /data-tune/);
+  const t = await B.get('/');
+  assert.equal(t.status, 200);
+  assert.doesNotMatch(t.text, /class="vres"/);
+});
+
+test('service: recommendations follow edits to the bank (cache keyed on the file)', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clearlist-panel-cache-'));
+  try {
+    writeSampleBank(dir, new Date(NOW), { second: true });
+    const svc = tuneService({ dir, store: A.store, now: () => NOW, env: {} });
+    const key = A.key('Application Support Analyst');
+    assert.equal(svc.recommend(key).best.id, 'support');
+    assert.deepEqual(svc.bases().bases.map((b) => b.id), ['qa', 'support']);
+    fs.writeFileSync(path.join(dir, 'resume', 'bank.json'), JSON.stringify(bankWithFinalTrack(new Date(NOW))));
+    assert.deepEqual(svc.bases().bases.map((b) => b.id), ['qa']);
+    assert.equal(svc.recommend(key).best.id, 'qa');
+    assert.equal(svc.recommend('no such job'), null);
+    const many = svc.recommendMany([{ dedupe_key: 'k', title: 'QA Analyst', company: 'Acme', description: DESC }]);
+    assert.equal(many.get('k').name, 'Backend QA');
+    fs.writeFileSync(path.join(dir, 'resume', 'bank.json'), '{ not json');
+    assert.equal(svc.recommend(key), null, 'a broken bank recommends nothing');
+    assert.equal(svc.recommendMany([{ dedupe_key: 'k', title: 'QA Analyst' }]).size, 0);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

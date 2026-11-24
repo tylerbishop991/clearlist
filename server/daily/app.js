@@ -445,7 +445,8 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
   function tuneModel(params) {
     const { bases, problem } = tuner.bases();
     const job = params.get('job') ? tuner.job(params.get('job')) : null;
-    const baseId = bases.some((b) => b.id === params.get('base')) ? params.get('base') : bases[0]?.id || null;
+    const rec = job ? tuner.recommend(job.key) : null;
+    const baseId = bases.some((b) => b.id === params.get('base')) ? params.get('base') : rec?.best?.id || bases[0]?.id || null;
     let result = null;
     let error = params.get('job') && !job ? 'That job is not in Clearlist; paste its description instead.'
       : job && !job.description.trim() ? 'This posting has no description saved; paste it below.' : null;
@@ -455,6 +456,25 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     let sent = [];
     try { sent = tuner.sent(); } catch { /* the list is optional */ }
     return { bases, problem, job, baseId, text: job?.description || '', result, error, sent };
+  }
+  // The job page's Résumé panel: the best-fitting base, tuned for this posting. Never throws:
+  // a résumé problem must not take the job page down.
+  function resumePanel(key) {
+    try {
+      const job = tuner.job(key);
+      if (!job) return null;
+      const { bases, problem } = tuner.bases();
+      const rec = bases.length ? tuner.recommend(key) : null;
+      const baseId = rec?.best?.id || bases[0]?.id || null;
+      let result = null;
+      let error = null;
+      if (baseId && job.description.trim()) {
+        try { const r = tuner.run({ baseId, text: job.description }); result = { base: r.base, report: r.report, job }; } catch (err) { error = err.message; }
+      }
+      return { rec, bases, baseId, job, result, error, problem };
+    } catch {
+      return null;
+    }
   }
   async function postTune(req, res, op) {
     const body = await readBody(req, op === 'run' || op === 'save' ? TUNE_BODY : MAX_BODY);
@@ -557,6 +577,9 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         const day = localDate(t);
         const due = (apps || []).filter((a) => (a.outcome == null || a.outcome === 'offer') && a.follow_up_on && a.follow_up_on <= day)
           .sort((x, y) => x.follow_up_on.localeCompare(y.follow_up_on) || x.id - y.id);
+        // Which base résumé fits each card (optional: a résumé problem shows no line). Matching reads
+        // each whole posting, so only the first 40 cards get one; Today rarely holds more.
+        try { const recs = tuner.recommendMany(rows.slice(0, 40)); for (const r of rows) r.resume = recs.get(r.dedupe_key) || null; } catch { /* optional */ }
         return html(renderTodayFocus({ ...page, rows, ctx: paneCtx(rows), counts: today.counts, due, learn: learnModel() }));
       }
       if (url.pathname === '/done') return html(renderDone({ ...page, done: today.done, saved: today.shown.filter((r) => r.action?.action === 'saved'), decidedEarlier: today.decidedEarlier }));
@@ -588,7 +611,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         const key = decodePath(url.pathname.slice(5));
         const m = key == null ? null : jobByKey(store.db, key);
         if (!m) return send(res, 404, 'text/plain', 'job not found');
-        return html(renderJob({ ...page, model: { ...m, summary: safeSummary(m.job) } }));
+        return html(renderJob({ ...page, model: { ...m, summary: safeSummary(m.job) }, resume: resumePanel(key) }));
       }
       if (url.pathname === '/jobs') {
         const query = boardQuery(url.searchParams);

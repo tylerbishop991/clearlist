@@ -146,7 +146,7 @@ function makeDir(withLogs) {
   copilot.close();
   fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ profilePath: path.join(dir, 'profile.json'), matching: { showAt: 55 } }));
   // SAMPLE résumé bank (one final page) and one approved pairing, for the hidden Tune résumé page.
-  writeSampleBank(dir);
+  writeSampleBank(dir, undefined, { second: true });
   fs.mkdirSync(path.join(dir, 'tune'));
   fs.writeFileSync(path.join(dir, 'tune', 'approvals.json'), JSON.stringify({ approved: [{ job: 'tickets', resume: 'Jira', date: '2026-11-20' }], declined: [] }));
   if (withLogs) {

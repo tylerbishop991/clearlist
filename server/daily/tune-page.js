@@ -49,7 +49,7 @@ ${report.already.length ? `<p class="tnote">Already in the job's words: ${esc(re
 
 export function renderTune({ status, nav, now, nonce, model }) {
   const { bases, problem, job, baseId, text, result, error, sent } = model;
-  const opts = bases.map((b) => `<option value="${esc(b.id)}"${b.id === baseId ? ' selected' : ''}>${esc(b.name)} · ${esc(b.sha.slice(0, 6))}</option>`).join('');
+  const opts = bases.map((b) => `<option value="${esc(b.id)}" data-name="${esc(b.name)}"${b.id === baseId ? ' selected' : ''}>${esc(b.name)} · ${esc(b.sha.slice(0, 6))}</option>`).join('');
   const lede = job ? `For <a href="/job/${esc(encodeURIComponent(job.key))}">${esc(job.title)}</a> at ${esc(job.company)}. Skills you already show, written the way this job writes them. Nothing new is ever added.`
     : 'Skills you already show, written the way a job writes them. Nothing new is ever added. Paste a job description, or open this from a job\'s page.';
   const form = bases.length ? `<form class="card tform" data-tune${job ? ` data-job="${esc(job.key)}"` : ''}>
@@ -57,7 +57,7 @@ export function renderTune({ status, nav, now, nonce, model }) {
 <label class="fld" for="t-text"><span>Job description${job ? ' (from the posting; edit or paste over it if it is cut short)' : ''}</span><textarea id="t-text" name="text" rows="${job ? 8 : 12}" maxlength="60000" required>${esc(text || '')}</textarea></label>
 <div class="tbtns"><button class="cb" type="submit">Tune</button></div></form>` : '';
   const sentList = sent.length ? `<section class="card tcard" aria-labelledby="t-sent"><h2 id="t-sent" class="cardh">Sent copies · ${sent.length}</h2><ul class="tlist">${sent.slice(0, 20).map((r) => `<li><div><b>${esc(r.label)}</b><small>${esc(shortDay(r.at))}${r.title ? ` · ${r.jobKey ? `<a href="/job/${esc(encodeURIComponent(r.jobKey))}">${esc(r.title)}</a>` : esc(r.title)}` : ''}${r.company ? ` at ${esc(r.company)}` : ''}</small></div><div class="tbtns"><a class="ob sm" href="/tune/rebuild/${esc(r.id)}">Rebuild copy</a></div></li>`).join('')}</ul></section>` : '';
-  const body = `<style nonce="${nonce}">${CSS}</style><div class="board tune">
+  const body = `<style nonce="${nonce}">${TUNE_CSS}</style><div class="board tune tunebox">
 <div class="bh1"><div><h1>Tune résumé</h1><p class="sub">${lede}</p></div></div>
 ${problem ? `<p class="tcheck bad" role="alert">${esc(problem)}</p>` : ''}${form}
 <div id="t-result" aria-live="polite">${error ? `<p class="tcheck bad" role="alert">${esc(error)}</p>` : ''}${result ? renderTuneResult(result) : ''}</div>
@@ -65,17 +65,54 @@ ${sentList}</div>`;
   return layout({ title: 'Tune résumé', active: '/tune', status, nav, now, body, nonce, theme: 'clean', script: TUNE_JS });
 }
 
-const TUNE_JS = `const tform = document.querySelector('form[data-tune]'), out = document.getElementById('t-result');
+const VERDICT = { apply: 'Good fit', 'apply with gaps': 'Fits, with gaps', skip: 'Probably a stretch', 'no track': 'No close fit' };
+
+/**
+ * The job page's Résumé panel: which base résumé fits (the résumé agent's track matcher), a switch
+ * to another base, and that base tuned for this posting inline: changes, approvals, gaps,
+ * download and Mark as used. Pasting a fuller description stays on /tune.
+ */
+export function renderResumePanel(panel) {
+  const head = '<div class="label">Résumé for this job</div>';
+  if (!panel) return `<section class="sec tunebox" id="resume">${head}<p class="muted">Résumés are not available right now. <a href="/resumes">See existing résumés</a>.</p></section>`;
+  const { rec, bases, baseId, job, result, error, problem } = panel;
+  if (!bases.length) return `<section class="sec tunebox" id="resume">${head}<p class="muted">${esc(problem || 'No final résumés yet.')} <a href="/resumes">See existing résumés</a>.</p></section>`;
+  // A recommendation only when the matcher says the job fits; otherwise the nearest base, said plainly.
+  const fits = /^apply/.test(rec?.verdict || '');
+  const best = fits ? rec.best : null;
+  const why = rec?.why?.length ? `<small>${esc(rec.why[0])}</small>` : '';
+  const pick = best ? `<p class="tpick"><span class="tverdict ${esc(rec.verdict.replace(/ /g, '-'))}">${esc(VERDICT[rec.verdict])}</span>Use <b>${esc(best.name)}</b>${why}</p>`
+    : `<p class="tpick">${rec?.verdict ? `<span class="tverdict ${esc(rec.verdict.replace(/ /g, '-'))}">${esc(VERDICT[rec.verdict] || rec.verdict)}</span>` : ''}None of your résumés is a close fit for this job${rec?.best ? `; the nearest is <b>${esc(rec.best.name)}</b>` : ''}.${why}</p>`;
+  const paste = `/tune?job=${encodeURIComponent(job.key)}&base=${encodeURIComponent(baseId || '')}`;
+  if (!job.description.trim()) return `<section class="sec tunebox" id="resume">${head}${pick}<p class="tnote">This posting has no description saved, so it can't be tuned here. <a href="${esc(paste)}">Paste the description</a>.</p></section>`;
+  const opts = bases.map((b) => `<option value="${esc(b.id)}" data-name="${esc(b.name)}"${b.id === baseId ? ' selected' : ''}>${esc(b.name)}${best && b.id === best.id ? ' (best fit)' : ''}</option>`).join('');
+  // autocomplete="off": a reload must not restore another base over the server-rendered result.
+  const form = `<form class="tform tinline" data-tune data-auto data-job="${esc(job.key)}" autocomplete="off"><label class="fld" for="t-base"><span>Base résumé</span><select id="t-base" name="base">${opts}</select></label><textarea name="text" hidden>${esc(job.description || '')}</textarea></form>`;
+  const body = `<div id="t-result" aria-live="polite">${error ? `<p class="tcheck bad" role="alert">${esc(error)}</p>` : ''}${result ? renderTuneResult(result) : ''}</div><p class="tnote tpaste">Posting cut short? <a href="${esc(paste)}" data-paste>Paste the full description</a>.</p>`;
+  return `<section class="sec tunebox" id="resume">${head}${pick}${form}${body}</section>`;
+}
+
+export const TUNE_JS = `const tform = document.querySelector('form[data-tune]'), out = document.getElementById('t-result');
 let copyId = null;
 const req = () => ({ base: tform.base.value, text: tform.text.value, job: tform.dataset.job || null });
+let tuning = false;
 async function retune(msg) {
-  const b = tform.querySelector('button[type=submit]'); b.disabled = true;
+  // The job page has no Tune button: guard re-entry instead of disabling the focused select.
+  if (tuning) return;
+  tuning = true;
+  const b = tform.querySelector('button[type=submit]'); if (b) b.disabled = true;
+  out.setAttribute('aria-busy', 'true');
   try { const r = await post('/api/tune', req()); out.innerHTML = r.html; copyId = null; if (msg) toast(msg); }
   catch (err) { toast('Not tuned: ' + err.message); }
-  finally { b.disabled = false; }
+  finally { tuning = false; if (b) b.disabled = false; out.removeAttribute('aria-busy'); }
 }
 if (tform) tform.addEventListener('submit', (e) => { e.preventDefault(); retune(); });
-out.addEventListener('click', async (e) => {
+if (tform && tform.dataset.auto != null) tform.base.addEventListener('change', () => {
+  const paste = document.querySelector('a[data-paste]');
+  if (paste) { const u = new URL(paste.href); u.searchParams.set('base', tform.base.value); paste.href = u.pathname + u.search; }
+  retune('Tuned with ' + tform.base.selectedOptions[0].dataset.name);
+});
+if (out) out.addEventListener('click', async (e) => {
   const pair = e.target.closest('[data-pair]');
   if (pair) {
     pair.disabled = true;
@@ -97,18 +134,18 @@ out.addEventListener('click', async (e) => {
   }
 });`;
 
-const CSS = `
+export const TUNE_CSS = `
 .tune { max-width:980px; }
-.tune .card { background:#FFFFFF; border:1px solid #E6E8ED; border-radius:20px; padding:18px 20px; margin-top:14px; color:#101114; }
-.tune .cardh { font:500 11px var(--mono); letter-spacing:.08em; text-transform:uppercase; color:#5A5F6B; margin:0 0 10px; }
+.tunebox .card { background:#FFFFFF; border:1px solid #E6E8ED; border-radius:20px; padding:18px 20px; margin-top:14px; color:#101114; }
+.tunebox .cardh { font:500 11px var(--mono); letter-spacing:.08em; text-transform:uppercase; color:#5A5F6B; margin:0 0 10px; }
 .tform { display:grid; gap:12px; }
-.tune .fld { display:grid; gap:4px; min-width:0; } .tune .fld span { font:500 12.5px var(--sans); color:#393D47; }
-.tune select, .tune textarea { width:100%; min-width:0; box-sizing:border-box; min-height:40px; padding:8px 10px; border:1px solid #C9CDD5; border-radius:10px; font:14px/1.45 var(--sans); color:#101114; background:#FFFFFF; }
-.tune select { max-width:360px; } .tune textarea { resize:vertical; }
-.tune select:focus, .tune textarea:focus, .tune a:focus-visible, .tune .cb:focus-visible, .tune .ob:focus-visible { outline:2px solid #101114; outline-offset:2px; }
+.tunebox .fld { display:grid; gap:4px; min-width:0; } .tunebox .fld span { font:500 12.5px var(--sans); color:#393D47; }
+.tunebox select, .tunebox textarea { width:100%; min-width:0; box-sizing:border-box; min-height:40px; padding:8px 10px; border:1px solid #C9CDD5; border-radius:10px; font:14px/1.45 var(--sans); color:#101114; background:#FFFFFF; }
+.tunebox select { max-width:360px; } .tunebox textarea { resize:vertical; }
+.tunebox select:focus, .tunebox textarea:focus, .tunebox a:focus-visible, .tunebox .cb:focus-visible, .tunebox .ob:focus-visible { outline:2px solid #101114; outline-offset:2px; }
 .tbtns { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
-.tune .sm { min-height:36px; padding:0 12px; font-size:13px; text-decoration:none; }
-.tune .cb[disabled], .tune .ob[disabled] { opacity:1; background:#E6E8ED; color:#4A4F5A; border-color:#E6E8ED; cursor:not-allowed; transform:none; }
+.tunebox .sm { min-height:36px; padding:0 12px; font-size:13px; text-decoration:none; }
+.tunebox .cb[disabled], .tunebox .ob[disabled] { opacity:1; background:#E6E8ED; color:#4A4F5A; border-color:#E6E8ED; cursor:not-allowed; transform:none; }
 .tcheck { margin:14px 0 0; padding:12px 16px; border-radius:14px; font-size:14px; }
 .tcheck.ok { background:#E6F6EE; color:#0B5A3C; border:1px solid #BFE6D2; } .tcheck.bad { background:#FDE4E1; color:#8A2B1D; border:1px solid #F3B4AC; }
 .tchanges { list-style:none; margin:0; padding:0; display:grid; gap:14px; }
@@ -129,8 +166,12 @@ const CSS = `
 .tchips { display:flex; gap:8px; flex-wrap:wrap; }
 .tgap { display:inline-flex; align-items:baseline; gap:6px; font:600 13px var(--sans); border-radius:8px; padding:4px 10px; background:#EEF0F3; color:#101114; overflow-wrap:anywhere; }
 .tgap small { font:500 11px var(--mono); color:#4A4F5A; } .tgap.required { background:#FFE6D0; } .tgap.required small { color:#7A3A06; }
+.tpick { margin:0 0 12px; font-size:15px; color:var(--ink); } .tpick small { display:block; font-size:13px; color:var(--muted); margin-top:2px; }
+.tverdict { display:inline-block; font:600 11px var(--mono); letter-spacing:.06em; text-transform:uppercase; border-radius:6px; padding:2px 7px; margin-right:8px; background:#EEF0F3; color:#393D47; }
+.tverdict.apply { background:#E6F6EE; color:#0B5A3C; } .tverdict.apply-with-gaps { background:#F5EAD3; color:#6B4500; } .tverdict.skip, .tverdict.no-track { background:#FDE4E1; color:#8A2B1D; }
+.tinline { margin-bottom:4px; } .tpaste { margin-top:12px; } #resume { scroll-margin-top:72px; }
 @media (max-width:600px) {
-  .tune .card { padding:14px; border-radius:16px; }
-  .tune select, .tune textarea, .tune .sm { min-height:44px; } .tune select { max-width:none; }
+  .tunebox .card { padding:14px; border-radius:16px; }
+  .tunebox select, .tunebox textarea, .tunebox .sm { min-height:44px; } .tunebox select { max-width:none; }
 }
 `;

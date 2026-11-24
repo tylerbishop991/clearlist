@@ -437,6 +437,7 @@ body.clean main { max-width:1440px; } body.clean .top .in { max-width:1392px; } 
 .verdict.v-off { background:#F3F4F6; border-color:#E6E8ED; color:#101114; }
 .verdict small { color:#0B6A47; } .verdict.v-mid small { color:#1D4FB0; } .verdict.v-lo small { color:#8A4306; } .verdict.v-off small { color:#5A5F6B; }
 .verdict .vt { font:600 26px/1.2 var(--sans); letter-spacing:-.02em; margin:0 0 12px; }
+.verdict .vres { margin:12px 0 0; font-size:14px; } .verdict .vres a { font-weight:600; color:inherit; text-underline-offset:3px; }
 .verdict .lchk { margin:0 0 12px; padding:10px 12px; border-radius:12px; background:#FFF4E5; border:1px solid #F5D0AC; color:#4A2A0A; font-size:14px; line-height:1.45; } .verdict .lchk b { color:#7A3A06; }
 .verdict ul { list-style:none; margin:0; padding:0; display:grid; gap:6px; font-size:14px; line-height:1.45; color:#1E3A30; }
 .verdict.v-mid ul { color:#1C2E55; } .verdict.v-lo ul { color:#4A2A10; } .verdict.v-off ul { color:#393D47; }
@@ -598,7 +599,7 @@ body.clean main:has(.today2) { padding-top:12px; padding-bottom:40px; }
   /* Very long titles and places stop at three lines on a phone (all of it is on the full posting). */
   .today2 .pt h2 a, .today2 .pco { display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
   /* On a phone the decision comes straight after the verdict line, so it is on the first screen. */
-  .today2 .verdict { display:flex; flex-direction:column; } .today2 .verdict .vb { order:1; margin:4px 0 12px; } .today2 .verdict ul, .today2 .verdict .lchk { order:2; }
+  .today2 .verdict { display:flex; flex-direction:column; } .today2 .verdict .vb { order:1; margin:4px 0 12px; } .today2 .verdict ul, .today2 .verdict .lchk { order:2; } .today2 .verdict .vres { order:3; }
 }
 .gapstamp { font:500 10.5px var(--mono); letter-spacing:.1em; text-transform:uppercase; color:var(--desk-amber); border:2px solid currentColor; border-radius:4px; padding:1px 5px; transform:rotate(-4deg); display:inline-block; }
 .paper .gapstamp { color:var(--amber); }

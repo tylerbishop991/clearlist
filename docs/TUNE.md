@@ -1,6 +1,6 @@
 # Tune résumé
 
-`/tune` (**Tune** in the main nav, for now), or **Tune résumé** on a job's page. It is a port of the ats-lab wording tuner (`lab/tailor.py`, `lab/jd.py`), with the same rules.
+A job's page shows it in its **Résumé for this job** panel: the base that fits best (the résumé agent's track matcher, `matchJob`), a switch to another base, and that base tuned for the posting, with download and Mark as used. Today names the résumé to send on each card and links there. `/tune` (**Tune** in the main nav, for now) is for pasting a fuller description. It is a port of the ats-lab wording tuner (`lab/tailor.py`, `lab/jd.py`), with the same rules.
 
 ## What it does
 
