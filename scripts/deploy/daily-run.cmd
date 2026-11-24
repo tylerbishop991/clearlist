@@ -10,7 +10,7 @@ if "%NODE%"=="" set "NODE=node"
 if "%RC_UPDATE%"=="" set "RC_UPDATE=skipped"
 
 REM Mark the run as started, so a run that dies before the end does not leave yesterday's "ok".
-"%NODE%" "%HERE%\scripts\daily-summary.mjs" --step update=%RC_UPDATE% --step sourcing=running --step backup=running --step match=running
+"%NODE%" "%HERE%\scripts\daily-summary.mjs" --step update=%RC_UPDATE% --step sourcing=running --step backup=running --step match=running --step verify=running
 
 echo [clearlist] %DATE% %TIME% sourcing
 "%NODE%" "%HERE%\server\sourcing\cli.js" --quiet --max-minutes 40
@@ -31,5 +31,10 @@ echo [clearlist] %DATE% %TIME% match
 "%NODE%" "%HERE%\scripts\match-run.mjs"
 set "RC_MATCH=%ERRORLEVEL%"
 
-"%NODE%" "%HERE%\scripts\daily-summary.mjs" --step update=%RC_UPDATE% --step sourcing=%RC_SOURCING% --step backup=%RC_BACKUP% --step match=%RC_MATCH%
+REM Check that the postings on the list are still up; dead ones drop off before anyone opens Today.
+echo [clearlist] %DATE% %TIME% verify
+"%NODE%" "%HERE%\scripts\verify-run.mjs"
+set "RC_VERIFY=%ERRORLEVEL%"
+
+"%NODE%" "%HERE%\scripts\daily-summary.mjs" --step update=%RC_UPDATE% --step sourcing=%RC_SOURCING% --step backup=%RC_BACKUP% --step match=%RC_MATCH% --step verify=%RC_VERIFY%
 endlocal

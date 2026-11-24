@@ -172,6 +172,14 @@ const RESUME_USED = `
   ALTER TABLE applications ADD COLUMN resume TEXT;
 `;
 
+// The last check of each posting's apply link (server/sourcing/liveness.js): when, what it found
+// ('live', 'dead' or 'unverified') and why. A dead posting is also closed, with closed_reason 'removed'.
+const POSTING_CHECKS = `
+  ALTER TABLE sourced_jobs ADD COLUMN checked_at TEXT;
+  ALTER TABLE sourced_jobs ADD COLUMN check_state TEXT;
+  ALTER TABLE sourced_jobs ADD COLUMN check_reason TEXT;
+`;
+
 /** Close nothing when this share or more of a board's open jobs would close in one read. */
 export const MAX_CLOSE_SHARE = 0.5;
 /** A read this much smaller than the board's last good read is treated as partial. */
@@ -187,6 +195,7 @@ export const MIGRATIONS = [
   { version: 3, name: 'applications', sql: APPLICATIONS_SQL },
   { version: 4, name: 'careful closing', sql: CAREFUL_CLOSING },
   { version: 5, name: 'resume used', sql: RESUME_USED },
+  { version: 6, name: 'posting checks', sql: POSTING_CHECKS },
 ];
 
 export function openStore(file) {
@@ -309,7 +318,9 @@ export function openStore(file) {
         const common = [j.company, j.title, j.roleFamily, j.seniority, j.location, j.locClass, j.isRemote ? 1 : 0, j.url, j.postedAt, j.description, j.department, j.employmentType, j.dedupeKey];
         if (row) {
           upd.run(...common, seenAt, row.id);
-          if (row.closed_at && row.closed_reason !== 'filtered') event.run(row.id, 'reopened', seenAt);
+          // A filtered or removed (our posting check) job listed again is not the employer reposting it.
+          // A removed one keeps check_state 'dead', so it stays off the pages until a check finds it live.
+          if (row.closed_at && row.closed_reason !== 'filtered' && row.closed_reason !== 'removed') event.run(row.id, 'reopened', seenAt);
           updated++;
         } else {
           const reposted = Boolean(closedTwin.get(j.dedupeKey));
@@ -357,6 +368,22 @@ export function openStore(file) {
       db.exec('ROLLBACK');
       throw err;
     }
+  }
+
+  /**
+   * Record one posting check (server/sourcing/liveness.js) on a job row. A dead posting closes
+   * (closed_reason 'removed', a 'closed' event) when it is open; an application to it stays, and its
+   * pages show it as closed. Live and unverified only record the check: they never reopen or close.
+   */
+  function recordCheck(jobId, { state, reason = null }, at = now()) {
+    if (!['live', 'dead', 'unverified'].includes(state)) throw new Error(`unknown check state "${state}"`);
+    return inTransaction(db, () => {
+      db.prepare('UPDATE sourced_jobs SET checked_at = ?, check_state = ?, check_reason = ? WHERE id = ?').run(at, state, reason, jobId);
+      if (state !== 'dead') return { closed: false };
+      const r = db.prepare("UPDATE sourced_jobs SET closed_at = ?, closed_reason = 'removed', missing_since = NULL WHERE id = ? AND closed_at IS NULL").run(at, jobId);
+      if (r.changes) db.prepare('INSERT INTO job_events (job_id, event, at) VALUES (?, ?, ?)').run(jobId, 'closed', at);
+      return { closed: r.changes > 0 };
+    });
   }
 
   /** Open, eligible jobs, one row per dedupe key (the earliest-seen copy wins). */
@@ -448,7 +475,8 @@ export function openStore(file) {
   function matchResults(runDate = latestRunDate()) {
     if (!runDate) return [];
     return db.prepare(`
-      SELECT m.*, j.title, j.company, j.location, j.loc_class, j.url, j.posted_at, j.first_seen_at, j.description, j.is_remote, j.closed_at
+      SELECT m.*, j.title, j.company, j.location, j.loc_class, j.url, j.posted_at, j.first_seen_at, j.description, j.is_remote, j.closed_at,
+        j.closed_reason, j.checked_at, j.check_state, j.check_reason
       FROM match_results m
       JOIN sourced_jobs j ON j.id = COALESCE(
         (SELECT MIN(o.id) FROM sourced_jobs o WHERE o.dedupe_key = m.dedupe_key AND o.closed_at IS NULL), m.job_id)
@@ -519,5 +547,5 @@ export function openStore(file) {
     db.prepare('UPDATE sourcing_runs SET finished_at = ?, stats = ? WHERE run_id = ?').run(now(), JSON.stringify(stats), runId);
   }
 
-  return { db, schema, upsertEmployer, upsertBoard, boardsFor, markBoard, recordDiscovery, lastDiscoveryAt, lastDiscoveryPages, retireBoard, syncBoardJobs, syncBoardRejections, postingHistory, postingHistoryMany, openJobs, jobsByDedupeKeys, saveMatchRun, latestRunDate, matchResults, recordAction, latestActions, actionHistory, applications, startRun, finishRun, close: () => db.close() };
+  return { db, schema, upsertEmployer, upsertBoard, boardsFor, markBoard, recordDiscovery, lastDiscoveryAt, lastDiscoveryPages, retireBoard, syncBoardJobs, recordCheck, syncBoardRejections, postingHistory, postingHistoryMany, openJobs, jobsByDedupeKeys, saveMatchRun, latestRunDate, matchResults, recordAction, latestActions, actionHistory, applications, startRun, finishRun, close: () => db.close() };
 }

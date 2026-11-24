@@ -38,7 +38,7 @@ test('later migrations upgrade a version-1 store with its data intact', () => {
   v1.prepare("INSERT INTO employers (slug, name, provenance, updated_at) VALUES ('acme', 'Acme', '{}', 'x')").run();
   v1.close();
   const store = openStore(file);
-  assert.deepEqual(store.schema.applied, ['2 decisions', '3 applications', '4 careful closing', '5 resume used']);
+  assert.deepEqual(store.schema.applied, ['2 decisions', '3 applications', '4 careful closing', '5 resume used', '6 posting checks']);
   assert.equal(store.db.prepare('SELECT count(*) n FROM employers').get().n, 1);
   store.close();
   fs.rmSync(dir, { recursive: true, force: true });

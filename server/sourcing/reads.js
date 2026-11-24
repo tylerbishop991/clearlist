@@ -194,7 +194,7 @@ export function jobBoard(db, runDate = null) {
     JOIN sourced_jobs j ON j.id = (SELECT c.id FROM sourced_jobs c WHERE c.dedupe_key = m.dedupe_key ORDER BY (c.closed_at IS NULL) DESC, c.id LIMIT 1)
     LEFT JOIN employers e ON e.id = j.employer_id
     LEFT JOIN user_actions a ON a.id = (SELECT MAX(id) FROM user_actions b WHERE b.dedupe_key = m.dedupe_key)
-    WHERE m.run_date = ? AND j.closed_at IS NULL
+    WHERE m.run_date = ? AND j.closed_at IS NULL AND j.check_state IS NOT 'dead'
     ORDER BY m.score DESC, m.dedupe_key`).all(run);
   return { runDate: run, rows: rows.map((r) => ({ ...r, reasons: parse(r.reasons, []), shown_because: parse(r.shown_because, []), watch_out: parse(r.watch_out, []), action: r.action === 'cleared' ? null : r.action })) };
 }
@@ -214,7 +214,7 @@ export function listingSignals(db, keys, asOf = new Date().toISOString()) {
       (SELECT COUNT(*) FROM job_events ev JOIN sourced_jobs c ON c.id = ev.job_id WHERE c.dedupe_key = k.value AND ev.event = 'reposted' AND ev.at >= ?) AS reposts,
       (SELECT COUNT(*) FROM job_events ev JOIN sourced_jobs c ON c.id = ev.job_id WHERE c.dedupe_key = k.value AND ev.event = 'reopened' AND ev.at >= ?
         AND julianday(ev.at) - julianday((SELECT MAX(p.at) FROM job_events p WHERE p.job_id = ev.job_id AND p.event = 'closed' AND p.at < ev.at)) >= 7) AS long_reopens,
-      j.last_seen_at, b.status AS board_status
+      j.last_seen_at, j.checked_at, j.check_state, j.check_reason, b.status AS board_status
     FROM json_each(?) k
     LEFT JOIN sourced_jobs j ON j.id = (SELECT c.id FROM sourced_jobs c WHERE c.dedupe_key = k.value ORDER BY (c.closed_at IS NULL) DESC, c.id LIMIT 1)
     LEFT JOIN employer_boards b ON b.ats = j.ats AND b.board_key = j.board_key AND b.employer_id = j.employer_id`).all(since, since, JSON.stringify(keys));

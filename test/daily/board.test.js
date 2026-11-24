@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { whyOf, listingCheck, boardModel, boardQuery, requirementsOf } from '../../server/daily/board.js';
+import { whyOf, listingCheck, boardModel, boardQuery, requirementsOf, checkedWithin, LISTING } from '../../server/daily/board.js';
 
 const NOW = '2026-11-21T14:00:00.000Z';
-const row = (over) => ({ dedupe_key: Math.random().toString(16).slice(2), title: 'Analyst', company: 'Acme', location: 'Dallas, TX', status: 'hidden', reasons: [], copies: 1, reopened: 0, posted_at: NOW, score: 60, ...over });
+const row = (over) => ({ dedupe_key: Math.random().toString(16).slice(2), title: 'Analyst', company: 'Acme', location: 'Dallas, TX', status: 'hidden', reasons: [], copies: 1, reopened: 0, posted_at: NOW, score: 60, check_state: 'live', checked_at: NOW, ...over });
 
 test('reasons: each hidden job maps to every reason that held it back', () => {
   assert.deepEqual(whyOf(row({ status: 'shown', reasons: ['x'] })), []);
@@ -30,6 +30,20 @@ test('listing check: a lone weak sign is only a fact; one strong or two weak sig
   assert.match(listingCheck(row({ board_status: 'error', last_seen_at: day(4) }), NOW).check[0], /^not confirmed since Nov 17: Clearlist could not read the employer's job board$/);
   assert.deepEqual(listingCheck(row({ board_status: 'error', last_seen_at: day(2) }), NOW).check, []);
   assert.deepEqual(listingCheck(row({ board_status: 'ok', last_seen_at: day(9) }), NOW).check, [], 'a board Clearlist skipped is its own lapse, not a sign');
+});
+
+test('listing check: an apply link not checked live recently says check before applying', () => {
+  const hours = (n) => new Date(Date.parse(NOW) - n * 3600000).toISOString();
+  assert.deepEqual(listingCheck(row({ check_state: null, checked_at: null }), NOW).check, ['the posting has not been checked yet']);
+  assert.deepEqual(listingCheck(row({ check_state: 'unverified', check_reason: "The employer's site blocked the check (HTTP 403)" }), NOW).check,
+    ["Clearlist could not confirm the posting is still up: the employer's site blocked the check (HTTP 403)"]);
+  // Jobs allows 4 days between checks; Today wants one from the daily run (36 hours).
+  assert.deepEqual(listingCheck(row({ checked_at: hours(48) }), NOW).check, []);
+  assert.deepEqual(listingCheck(row({ checked_at: hours(48) }), NOW, { freshHours: LISTING.todayCheckHours }).check, ['the posting has not been checked since Nov 19']);
+  assert.deepEqual(listingCheck(row({ checked_at: hours(100) }), NOW).check, ['the posting has not been checked since Nov 17']);
+  assert.equal(checkedWithin(row({ checked_at: hours(30) }), NOW), true);
+  assert.equal(checkedWithin(row({ checked_at: hours(40) }), NOW), false);
+  assert.equal(checkedWithin(row({ check_state: 'unverified' }), NOW), false);
 });
 
 test('the model counts every reason and the jobs held back by it alone, and filters the list', () => {

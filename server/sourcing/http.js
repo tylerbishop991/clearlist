@@ -155,11 +155,13 @@ export function createHttpClient({
    * Fetch a URL politely. Returns { status, url (final), headers, text }.
    * Throws HttpError for non-2xx after retries, RobotsDisallowedError when blocked.
    */
-  async function request(url, { method = 'GET', headers = {}, body, maxRedirects = 5 } = {}) {
+  async function request(url, { method = 'GET', headers = {}, body, maxRedirects = 5, allowUrl = null } = {}) {
     let current = url;
     let currentMethod = method;
     let currentBody = body;
     for (let hop = 0; hop <= maxRedirects; hop++) {
+      // allowUrl (posting checks): refuse a hop to an address that is not public, robots.txt included.
+      if (allowUrl && !(await allowUrl(current))) throw Object.assign(new Error(`refused address ${current}`), { code: 'ADDRESS_REFUSED', url: current });
       await assertAllowed(current);
       let res;
       for (let attempt = 0; ; attempt++) {

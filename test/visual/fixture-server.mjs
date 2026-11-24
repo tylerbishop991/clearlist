@@ -76,6 +76,10 @@ function seed(store, withData) {
     store.syncBoardJobs(emp, 'greenhouse', slug, [makeJob({ ats: 'greenhouse', boardKey: slug, externalId: String(i + 1), company, title, location,
       isRemote: /remote/i.test(location), url: `https://jobs.example/${slug}/${i + 1}`, postedAt: days(age), description })], NOW);
   }
+  // This morning's daily run checked every open posting and found it up (scripts/verify-run.mjs).
+  for (const { id } of store.db.prepare('SELECT id FROM sourced_jobs WHERE closed_at IS NULL').all()) {
+    store.recordCheck(id, { state: 'live', reason: 'The posting page shows the job' }, NOW);
+  }
 }
 
 // SAMPLE DATA for the Applications page: made-up applications to this fixture's made-up employers,
