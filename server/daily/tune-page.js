@@ -1,0 +1,136 @@
+// Tune résumé (hidden: not in the nav; /tune, or "Tune résumé" on a job's page). Signal style, like
+// Applications. Pick a base résumé, check the job description (prefilled from the job, or pasted),
+// see each change before and after, approve or refuse new pairings once, see the gaps (never added),
+// download the copy, then mark it used. Every value goes through esc(); no style attributes (CSP).
+import { esc, pageLayout as layout, plural } from './render.js';
+
+const IMPORTANCE = { required: 'Required', preferred: 'Preferred', mentioned: 'Mentioned' };
+const SECTION = { skills: 'Skills', 'technical skills': 'Skills', summary: 'Summary', profile: 'Summary', experience: 'Experience', 'work experience': 'Experience', 'professional experience': 'Experience', projects: 'Projects', certifications: 'Certifications' };
+const shortDay = (iso) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** The after line with the new words marked. */
+function marked(after, jobSays, youSay) {
+  const m = after.match(new RegExp(`${escRe(jobSays)} \\(${escRe(youSay)}\\)`, 'i'));
+  if (!m) return esc(after);
+  return `${esc(after.slice(0, m.index))}<mark>${esc(m[0])}</mark>${esc(after.slice(m.index + m[0].length))}`;
+}
+const pairBtns = (p, approve = true) => `<div class="tbtns">${approve ? `<button class="cb sm" type="button" data-pair="approved" data-job="${esc(p.jobSays)}" data-resume="${esc(p.youSay)}">Approve</button>` : ''}<button class="ob sm" type="button" data-pair="declined" data-job="${esc(p.jobSays)}" data-resume="${esc(p.youSay)}">Never use</button></div>`;
+const says = (p) => `Job says <b>${esc(p.jobSays)}</b>, you say <b>${esc(p.youSay)}</b>`;
+
+/** The results for one base and job text: changes, approvals waiting, gaps and the actions. */
+export function renderTuneResult({ base, report, job }) {
+  const c = report.checks;
+  const check = c.ok ? '<p class="tcheck ok"><b>Safety check passed.</b> Only the words below changed: no new hidden, white or tiny text, and no unexpected words.</p>'
+    : `<p class="tcheck bad" role="alert"><b>Safety check failed.</b> ${esc([...c.problems, ...c.unexpectedWords.map((w) => `unexpected word "${w}"`)].join('; '))}. Download is off.</p>`;
+  const changes = report.applied.length ? `<ol class="tchanges">${report.applied.map((a) => `<li><div class="tch"><span class="tsec">${esc(SECTION[a.section] || a.section)}</span>${says(a)} → <b>${esc(a.jobSays)} (${esc(a.youSay)})</b></div>
+<p class="tb"><small>Before</small>${esc(a.before)}</p><p class="ta"><small>After</small>${marked(a.after, a.jobSays, a.youSay)}</p>${pairBtns(a, false)}</li>`).join('')}</ol>`
+    : '<p class="tnone">No wording changes. The copy would be the same as your base résumé.</p>';
+  const pending = report.pending.length ? `<section class="card tcard" aria-labelledby="t-pend"><h2 id="t-pend" class="cardh">Waiting for your one-time approval · ${report.pending.length}</h2>
+<p class="tnote">Approve a pairing once and it is used for every job that asks for it. Nothing here is in the copy yet.</p>
+<ul class="tlist">${report.pending.map((p) => `<li><div><span class="tsec">${esc(IMPORTANCE[p.importance])}</span>${says(p)}<small>${p.kind === 'implied' ? `${esc(p.term)}: your résumé shows it through ${esc(p.youSay)}` : `${esc(p.term)}: the same skill under another name`}</small></div>${pairBtns(p)}</li>`).join('')}</ul></section>` : '';
+  const hand = report.needsHandEdit.length ? `<section class="card tcard" aria-labelledby="t-hand"><h2 id="t-hand" class="cardh">Approved but not placed · ${report.needsHandEdit.length}</h2>
+<ul class="tlist">${report.needsHandEdit.map((s) => `<li><div>${says(s)}<small>${esc(s.why)}</small></div></li>`).join('')}</ul></section>` : '';
+  const declined = report.declined.length ? `<section class="card tcard" aria-labelledby="t-dec"><h2 id="t-dec" class="cardh">Never used · ${report.declined.length}</h2>
+<ul class="tlist">${report.declined.map((p) => `<li><div>${says(p)}</div><div class="tbtns"><button class="ob sm" type="button" data-pair="approved" data-job="${esc(p.jobSays)}" data-resume="${esc(p.youSay)}">Approve instead</button></div></li>`).join('')}</ul></section>` : '';
+  const gaps = `<section class="card tcard" aria-labelledby="t-gaps"><h2 id="t-gaps" class="cardh">Gaps · not added · ${report.gaps.length}</h2>
+${report.gaps.length ? `<p class="tnote">Nothing on this résumé supports these, so they stay off it. Learn them, or speak to them in a cover note.</p><div class="tchips">${report.gaps.map((g) => `<span class="tgap ${esc(g.importance)}">${esc(g.jobSays)}<small>${esc(IMPORTANCE[g.importance])}</small></span>`).join('')}</div>` : '<p class="tnote">None: the résumé supports every skill this job names.</p>'}
+${report.already.length ? `<p class="tnote">Already in the job's words: ${esc(report.already.join(', '))}.</p>` : ''}</section>`;
+  const app = job?.application;
+  const usedNote = !job ? 'Pasted text: Mark as used keeps the record; copy its Résumé sent line into the application yourself.'
+    : app ? `Mark as used fills Résumé sent on your application${app.resume ? ` (now "${esc(app.resume)}")` : ''}.`
+      : 'No application for this job yet. Mark it Applied first, and Mark as used fills its Résumé sent; otherwise it keeps the record only.';
+  const actions = `<section class="card tcard tact" aria-labelledby="t-act"><h2 id="t-act" class="cardh">Your copy</h2>
+<p class="tnote">${esc(base.name)} [${esc(base.sha.slice(0, 6))}] + ${plural(report.applied.length, 'wording change')}. The base file never changes; the copy is kept for 7 days or until you mark it used.</p>
+<div class="tbtns"><button class="cb" type="button" data-download${c.ok ? '' : ' disabled'}>Download tuned copy</button><button class="ob" type="button" data-used disabled>Mark as used</button></div>
+<p class="tnote" data-usednote>${usedNote} Download first.</p></section>`;
+  return `${check}<section class="card tcard" aria-labelledby="t-chg"><h2 id="t-chg" class="cardh">Changes · ${report.applied.length}</h2>${changes}</section>${pending}${hand}${declined}${gaps}${actions}`;
+}
+
+export function renderTune({ status, nav, now, nonce, model }) {
+  const { bases, problem, job, baseId, text, result, error, sent } = model;
+  const opts = bases.map((b) => `<option value="${esc(b.id)}"${b.id === baseId ? ' selected' : ''}>${esc(b.name)} · ${esc(b.sha.slice(0, 6))}</option>`).join('');
+  const lede = job ? `For <a href="/job/${esc(encodeURIComponent(job.key))}">${esc(job.title)}</a> at ${esc(job.company)}. Skills you already show, written the way this job writes them. Nothing new is ever added.`
+    : 'Skills you already show, written the way a job writes them. Nothing new is ever added. Paste a job description, or open this from a job\'s page.';
+  const form = bases.length ? `<form class="card tform" data-tune${job ? ` data-job="${esc(job.key)}"` : ''}>
+<label class="fld" for="t-base"><span>Base résumé</span><select id="t-base" name="base">${opts}</select></label>
+<label class="fld" for="t-text"><span>Job description${job ? ' (from the posting; edit or paste over it if it is cut short)' : ''}</span><textarea id="t-text" name="text" rows="${job ? 8 : 12}" maxlength="60000" required>${esc(text || '')}</textarea></label>
+<div class="tbtns"><button class="cb" type="submit">Tune</button></div></form>` : '';
+  const sentList = sent.length ? `<section class="card tcard" aria-labelledby="t-sent"><h2 id="t-sent" class="cardh">Sent copies · ${sent.length}</h2><ul class="tlist">${sent.slice(0, 20).map((r) => `<li><div><b>${esc(r.label)}</b><small>${esc(shortDay(r.at))}${r.title ? ` · ${r.jobKey ? `<a href="/job/${esc(encodeURIComponent(r.jobKey))}">${esc(r.title)}</a>` : esc(r.title)}` : ''}${r.company ? ` at ${esc(r.company)}` : ''}</small></div><div class="tbtns"><a class="ob sm" href="/tune/rebuild/${esc(r.id)}">Rebuild copy</a></div></li>`).join('')}</ul></section>` : '';
+  const body = `<style nonce="${nonce}">${CSS}</style><div class="board tune">
+<div class="bh1"><div><h1>Tune résumé</h1><p class="sub">${lede}</p></div></div>
+${problem ? `<p class="tcheck bad" role="alert">${esc(problem)}</p>` : ''}${form}
+<div id="t-result" aria-live="polite">${error ? `<p class="tcheck bad" role="alert">${esc(error)}</p>` : ''}${result ? renderTuneResult(result) : ''}</div>
+${sentList}</div>`;
+  return layout({ title: 'Tune résumé', active: '/tune', status, nav, now, body, nonce, theme: 'clean', script: TUNE_JS });
+}
+
+const TUNE_JS = `const tform = document.querySelector('form[data-tune]'), out = document.getElementById('t-result');
+let copyId = null;
+const req = () => ({ base: tform.base.value, text: tform.text.value, job: tform.dataset.job || null });
+async function retune(msg) {
+  const b = tform.querySelector('button[type=submit]'); b.disabled = true;
+  try { const r = await post('/api/tune', req()); out.innerHTML = r.html; copyId = null; if (msg) toast(msg); }
+  catch (err) { toast('Not tuned: ' + err.message); }
+  finally { b.disabled = false; }
+}
+if (tform) tform.addEventListener('submit', (e) => { e.preventDefault(); retune(); });
+out.addEventListener('click', async (e) => {
+  const pair = e.target.closest('[data-pair]');
+  if (pair) {
+    pair.disabled = true;
+    try { await post('/api/tune/pairing', { job: pair.dataset.job, resume: pair.dataset.resume, decision: pair.dataset.pair }); }
+    catch (err) { toast('Not saved: ' + err.message); pair.disabled = false; return; }
+    return retune(pair.dataset.pair === 'approved' ? 'Approved: used from now on' : 'Never used again');
+  }
+  if (e.target.closest('[data-download]')) {
+    const b = e.target.closest('[data-download]'); b.disabled = true;
+    try { const r = await post('/api/tune/save', req()); copyId = r.id; location.href = '/tune/file/' + r.id; out.querySelector('[data-used]').disabled = false; toast('Downloaded ' + r.fileName); }
+    catch (err) { toast('Not saved: ' + err.message); }
+    finally { b.disabled = false; }
+    return;
+  }
+  if (e.target.closest('[data-used]') && copyId) {
+    const b = e.target.closest('[data-used]'); b.disabled = true;
+    try { const r = await post('/api/tune/used', { id: copyId }); store.set('clearlist.toast', { msg: r.filled ? 'Résumé sent: ' + r.label : 'Recorded: ' + r.label }); location.reload(); }
+    catch (err) { toast('Not saved: ' + err.message); b.disabled = false; }
+  }
+});`;
+
+const CSS = `
+.tune { max-width:980px; }
+.tune .card { background:#FFFFFF; border:1px solid #E6E8ED; border-radius:20px; padding:18px 20px; margin-top:14px; color:#101114; }
+.tune .cardh { font:500 11px var(--mono); letter-spacing:.08em; text-transform:uppercase; color:#5A5F6B; margin:0 0 10px; }
+.tform { display:grid; gap:12px; }
+.tune .fld { display:grid; gap:4px; min-width:0; } .tune .fld span { font:500 12.5px var(--sans); color:#393D47; }
+.tune select, .tune textarea { width:100%; min-width:0; box-sizing:border-box; min-height:40px; padding:8px 10px; border:1px solid #C9CDD5; border-radius:10px; font:14px/1.45 var(--sans); color:#101114; background:#FFFFFF; }
+.tune select { max-width:360px; } .tune textarea { resize:vertical; }
+.tune select:focus, .tune textarea:focus, .tune a:focus-visible, .tune .cb:focus-visible, .tune .ob:focus-visible { outline:2px solid #101114; outline-offset:2px; }
+.tbtns { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+.tune .sm { min-height:36px; padding:0 12px; font-size:13px; text-decoration:none; }
+.tune .cb[disabled], .tune .ob[disabled] { opacity:1; background:#E6E8ED; color:#4A4F5A; border-color:#E6E8ED; cursor:not-allowed; transform:none; }
+.tcheck { margin:14px 0 0; padding:12px 16px; border-radius:14px; font-size:14px; }
+.tcheck.ok { background:#E6F6EE; color:#0B5A3C; border:1px solid #BFE6D2; } .tcheck.bad { background:#FDE4E1; color:#8A2B1D; border:1px solid #F3B4AC; }
+.tchanges { list-style:none; margin:0; padding:0; display:grid; gap:14px; }
+.tchanges li { border-top:1px solid #EEF0F3; padding-top:12px; } .tchanges li:first-child { border-top:0; padding-top:0; }
+.tch { font-size:14px; color:#393D47; overflow-wrap:anywhere; } .tch b { color:#101114; }
+.tsec { display:inline-block; font:600 11px var(--mono); letter-spacing:.06em; text-transform:uppercase; background:#EEF0F3; color:#393D47; border-radius:6px; padding:2px 7px; margin-right:8px; }
+.tb, .ta { margin:8px 0 0; font-size:14px; line-height:1.5; overflow-wrap:anywhere; padding:8px 12px; border-radius:10px; }
+.tb { background:#F6F7F9; color:#393D47; } .ta { background:#F2F0FF; color:#101114; }
+.tb small, .ta small { display:block; font:500 11px var(--mono); letter-spacing:.06em; text-transform:uppercase; color:#5A5F6B; margin-bottom:2px; }
+.ta mark { background:#DCD3FF; color:#101114; border-radius:4px; padding:0 2px; }
+.tchanges .tbtns { margin-top:8px; }
+.tnone, .tnote { margin:0; font-size:14px; color:#393D47; } .tnote + .tchips, .tchips + .tnote, .tact .tbtns + .tnote, .tact .tnote + .tbtns { margin-top:10px; }
+.tlist { list-style:none; margin:0; padding:0; display:grid; gap:10px; }
+.tnote + .tlist { margin-top:10px; }
+.tlist li { display:flex; justify-content:space-between; align-items:center; gap:8px 16px; flex-wrap:wrap; font-size:14px; color:#393D47; min-width:0; }
+.tlist li > div:first-child { min-width:0; flex:1 1 320px; overflow-wrap:anywhere; } .tlist b { color:#101114; } .tlist small { display:block; color:#5A5F6B; font-size:12.5px; margin-top:2px; }
+.tlist a { color:#101114; }
+.tchips { display:flex; gap:8px; flex-wrap:wrap; }
+.tgap { display:inline-flex; align-items:baseline; gap:6px; font:600 13px var(--sans); border-radius:8px; padding:4px 10px; background:#EEF0F3; color:#101114; overflow-wrap:anywhere; }
+.tgap small { font:500 11px var(--mono); color:#4A4F5A; } .tgap.required { background:#FFE6D0; } .tgap.required small { color:#7A3A06; }
+@media (max-width:600px) {
+  .tune .card { padding:14px; border-radius:16px; }
+  .tune select, .tune textarea, .tune .sm { min-height:44px; } .tune select { max-width:none; }
+}
+`;
