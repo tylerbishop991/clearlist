@@ -428,11 +428,16 @@ test('application changes: validated like decisions, recorded as events, mistake
   await ok({ op: 'step', name: 'Take-home', date: '', time: '', parentId: r1.step });
   await ok({ op: 'follow_up', date: '2026-11-24', text: 'Ask about the panel' });
   await ok({ op: 'note', text: 'Same recruiter as the cloud role' });
-  await ok({ op: 'people', recruiter: 'Dana Lee', referral: 'a former colleague' });
+  await ok({ op: 'people', recruiter: 'Dana Lee', referral: 'a former colleague', resume: 'Backend QA track' });
   await ok({ op: 'outcome', outcome: 'offer' });
   const got = store.applications.get(id);
   assert.deepEqual(got.steps.map((s) => [s.name, s.on_date, s.on_time, s.parent_id]), [['Round 1 · technical', '2026-11-26', '14:00', null], ['Take-home', null, null, r1.step]]);
   assert.deepEqual([got.follow_up_on, got.follow_up_note, got.recruiter, got.referral, got.outcome], ['2026-11-24', 'Ask about the panel', 'Dana Lee', 'a former colleague', 'offer']);
+  assert.equal(got.resume, 'Backend QA track', 'the résumé sent is saved through the same route');
+  const page = (await call('GET', '/applications')).text;
+  assert.match(page, /Résumé: Backend QA track/, 'and shown on the application');
+  assert.match(page, /name="resume"[^>]*value="Backend QA track"/, 'and filled in the Details form');
+  assert.match(page, /<datalist id="resumenames"><option value="Backend QA track">/, 'offered again for the next application');
   assert.deepEqual(got.events.map((e) => e.kind), ['created', 'step', 'step', 'follow_up', 'note', 'people', 'outcome']);
   await ok({ op: 'follow_up', date: '' });
   assert.equal(store.applications.get(id).follow_up_on, null, 'a blank date clears the follow-up');
@@ -454,7 +459,7 @@ test('application changes: validated like decisions, recorded as events, mistake
   await no({ id, op: 'note' }, /needs text/);
   await no({ id, op: 'outcome', outcome: 'hired' }, /an outcome is one of/);
   await no({ id, op: 'outcome', outcome: 'undone' }, /an outcome is one of/);
-  await no({ id, op: 'people' }, /say who/);
+  await no({ id, op: 'people' }, /say what to save/);
   await no({ id, op: 'people', recruiter: 5 }, /must be text/);
   const before = store.applications.get(id).events.length;
   // The same checks as every other write: our page's origin, JSON, small.

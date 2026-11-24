@@ -261,14 +261,17 @@ export function applicationsApi(db, now = () => new Date().toISOString()) {
     });
   }
 
-  /** Who you deal with: the recruiter and the referral. Leave one out to keep it; null or '' clears it. */
-  function setPeople(id, { recruiter, referral, at = now() } = {}) {
+  /**
+   * The application's details: the recruiter, the referral and the résumé you sent. Leave one out to
+   * keep it; null or '' clears it.
+   */
+  function setPeople(id, { recruiter, referral, resume, at = now() } = {}) {
     const next = [];
-    for (const [k, v] of [['recruiter', recruiter], ['referral', referral]]) {
+    for (const [k, v] of [['recruiter', recruiter], ['referral', referral], ['resume', resume]]) {
       if (v === undefined) continue;
-      next.push([k, v === null ? null : strictText(v, PERSON_MAX, `the ${k}`)]);
+      next.push([k, v === null ? null : strictText(v, PERSON_MAX, k === 'resume' ? 'the résumé sent' : `the ${k}`)]);
     }
-    if (!next.length) throw bad('say who: a recruiter, a referral, or both');
+    if (!next.length) throw bad('say what to save: a recruiter, a referral or the résumé sent');
     return inTransaction(db, () => {
       const cur = mustGet(id);
       const changed = next.filter(([k, v]) => (cur[k] ?? null) !== v);

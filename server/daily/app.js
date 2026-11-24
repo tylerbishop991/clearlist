@@ -285,7 +285,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     if (op === 'follow_up') apps.setFollowUp(id, optional(body.date), { text: body.text === undefined ? undefined : optional(body.text), done: body.done === true, at });
     else if (op === 'note') apps.addNote(id, body.text, { at });
     else if (op === 'outcome') apps.setOutcome(id, optional(body.outcome), { at });
-    else apps.setPeople(id, { recruiter: body.recruiter, referral: body.referral, at });
+    else apps.setPeople(id, { recruiter: body.recruiter, referral: body.referral, resume: body.resume, at });
     return json(res, 200, { ok: true });
   }
 
