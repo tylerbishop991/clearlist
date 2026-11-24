@@ -10,7 +10,7 @@ const BOARD = path.join(root, 'server', 'daily', 'board.js');
 const originals = new Map([RENDER, BOARD].map((f) => [f, fs.readFileSync(f, 'utf8')]));
 // [name, file, mutate, expected failure, project, pixel-only]
 const MUTANTS = [
-  ['faint muted text', RENDER, (s) => s.replace('--muted:#5E574C;', '--muted:#B5AFA6;'), /contrast/],
+  ['faint muted text', RENDER, (s) => s.replace('--ink:#101114; --muted:#5A5F6B;', '--ink:#101114; --muted:#B4BAC5;'), /contrast/],
   ['too-wide element', RENDER, (s) => s.replace('.today2 .tdhead { display:flex;', '.today2 .tdhead { width:3000px; display:flex;'), /horizontal scroll/],
   ['focus ring removed', RENDER, (s) => s.replace(':focus-visible { outline:2px solid var(--focus); outline-offset:2px; }', ':focus-visible { outline:none; }'), /focus: no visible focus ring/],
   ['tiny phone buttons', RENDER, (s) => s.replace('  .b.sm, button.status { min-height:44px; }', ''), /touch target/, 'phone-light'],
@@ -21,7 +21,7 @@ const MUTANTS = [
   ['ledger does not animate in', RENDER, (s) => s.replace('.ledger section, .shred details.group, .sheet {', '.shred details.group, .sheet {'), /done: .ledger section has no entrance animation/],
   ['toast over the decision buttons', RENDER, (s) => s.replace('  body.clean .toast { top:76px; bottom:auto; }', '  body.clean .toast { top:auto; bottom:96px; }'), /the toast covers the/, 'phone-light'],
   // Pixel-only: passes every strict check, so only the screenshot comparison can catch it (Linux).
-  ['subtle colour shift', RENDER, (s) => s.replace('--paper:#FBF8F2;', '--paper:#F1EEE8;'), /pixels \(ratio/, 'desktop-light', true],
+  ['subtle colour shift', RENDER, (s) => s.replace('body.clean { --paper:#FFFFFF;', 'body.clean { --paper:#F3F4F6;'), /pixels \(ratio/, 'desktop-light', true],
   ['rounder corners', RENDER, (s) => s.replace('.tdcard { background:#FFFFFF; border:1px solid #E6E8ED; border-radius:22px;', '.tdcard { background:#FFFFFF; border:1px solid #E6E8ED; border-radius:6px;'), /pixels \(ratio/, 'desktop-light', true],
 ];
 const pixels = process.platform === 'linux' || process.env.VISUAL_PIXELS === '1';

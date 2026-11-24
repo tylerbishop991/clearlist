@@ -59,7 +59,7 @@ ${summary.skills.length ? `<section class="sec skills"><div class="label">Skills
 ${copies.length > 1 ? `<p class="note">${plural(copies.length, 'copy')} of this posting seen.</p>` : ''}${matches.length > 1 ? `<p class="note">Scored ${plural(matches.length, 'time')}; first ${esc(matches[matches.length - 1].run_date)}.</p>` : ''}</section>
 <section class="sec"><div class="label">Résumé</div><p class="muted">Tailoring per job arrives with the Resume Copilot step. <a href="/resumes">See existing résumés</a>.</p></section>
 </aside></div></article>`;
-  return layout({ title: job.title, active: '/jobs', status, nav, now, body, nonce });
+  return layout({ title: job.title, active: '/jobs', status, nav, now, body, nonce, theme: 'clean' });
 }
 
 // ---------- Jobs (search) ----------
@@ -79,7 +79,7 @@ ${rows.length ? `<div class="regwrap"><table class="register"><thead><tr><th sco
 ${rows.map((r) => `<tr><td>${scoreCell(r.score)}</td><td><a href="/job/${esc(encodeURIComponent(r.dedupe_key))}">${esc(r.title)}</a>${r.match_status === 'hidden' ? `<div class="sub">${esc(reasonText(r.reasons[0]))}</div>` : ''}</td><td>${r.employer_slug ? `<a class="quiet" href="/company/${esc(encodeURIComponent(r.employer_slug))}">${esc(r.company)}</a>` : esc(r.company)}</td><td>${esc(LOC_SHORT[r.loc_class] || LOC_NAME[r.loc_class] || '')}</td><td class="num">${esc(when(r.first_seen_at, now))}</td><td>${stateTag(r.action)}</td></tr>`).join('')}
 </tbody></table></div>
 <nav class="pager" aria-label="Pages">${page > 0 ? `<a class="b sm" href="/jobs?${qs({ ...query, offset: (page - 1) * 50 })}">← Newer</a>` : ''}<span class="note">Page ${page + 1} of ${Math.max(1, Math.ceil(total / 50))}</span>${(page + 1) * 50 < total ? `<a class="b sm" href="/jobs?${qs({ ...query, offset: (page + 1) * 50 })}">More →</a>` : ''}</nav>` : '<p class="empty">No jobs match. Try fewer filters.</p>'}`;
-  return layout({ title: 'Jobs', active: '/jobs', status, nav, now, body, nonce });
+  return layout({ title: 'Jobs', active: '/jobs', status, nav, now, body, nonce, theme: 'clean' });
 }
 
 // ---------- Companies ----------
@@ -89,7 +89,7 @@ export function renderCompanies({ status, nav, now, nonce, model }) {
 <div class="regwrap"><table class="register"><thead><tr><th scope="col">Company</th><th scope="col">Open</th><th scope="col">Ever posted</th><th scope="col">Where</th><th scope="col">Boards</th></tr></thead><tbody>
 ${model.slice(0, 300).map((c) => `<tr><td><a href="/company/${esc(encodeURIComponent(c.slug))}">${esc(c.name)}</a></td><td class="num">${c.open_jobs ? `<b>${c.open_jobs}</b>` : '<span class="muted">0</span>'}</td><td class="num">${c.all_jobs}</td><td>${esc([c.city, c.state].filter(Boolean).join(', '))}</td><td class="num">${c.boards_ok}/${c.boards} ok</td></tr>`).join('')}
 </tbody></table></div>${model.length > 300 ? `<p class="note">Showing 300 of ${model.length}, most open roles first.</p>` : ''}`;
-  return layout({ title: 'Companies', active: '/companies', status, nav, now, body, nonce });
+  return layout({ title: 'Companies', active: '/companies', status, nav, now, body, nonce, theme: 'clean' });
 }
 
 export function renderCompany({ status, nav, now, nonce, model }) {
@@ -107,7 +107,7 @@ ${closed.length ? `<section class="sec"><div class="label">Closed</div><ul class
 <section class="sec"><div class="label">Timeline</div>${events.length ? `<ol class="timeline">${events.map((e) => `<li><span class="when num">${esc(when(e.at, now))}</span><span>${esc(e.event)} · ${esc(e.title)}</span></li>`).join('')}</ol>` : '<p class="muted">No openings or closings recorded yet.</p>'}</section>
 <section class="sec"><div class="label">Job boards</div><ul class="plain">${boards.map((b) => `<li><span class="mono">${esc(b.ats)}</span> ${b.board_url ? `<a class="quiet" href="${esc(safeUrl(b.board_url))}" target="_blank" rel="noopener noreferrer">${esc(b.board_key || 'board')}</a>` : esc(b.board_key)} · <span class="${b.status === 'ok' ? 'ok' : 'muted'}">${esc(b.status)}</span></li>`).join('') || '<li class="muted">None found.</li>'}</ul></section>
 </aside></div></article>`;
-  return layout({ title: employer.name, active: '/companies', status, nav, now, body, nonce });
+  return layout({ title: employer.name, active: '/companies', status, nav, now, body, nonce, theme: 'clean' });
 }
 
 // ---------- Profile ----------
@@ -115,7 +115,7 @@ export function renderProfile({ status, nav, now, nonce, model }) {
   const { profile, problem, gaps, names } = model;
   if (!profile) {
     const body = `<div class="page-h"><h1>Profile</h1></div><p class="err">${esc(problem || 'No profile found.')}</p><p class="note">Set "profilePath" in Settings, or create one with the welcome steps: <a href="/welcome">start here</a>.</p>`;
-    return layout({ title: 'Profile', active: '/profile', status, nav, now, body, nonce });
+    return layout({ title: 'Profile', active: '/profile', status, nav, now, body, nonce, theme: 'clean' });
   }
   const list = (v) => (Array.isArray(v) ? v : []);
   const skills = Object.entries(profile.skills && typeof profile.skills === 'object' ? profile.skills : {}).map(([id, s]) => [id, s && typeof s === 'object' ? s : {}]).sort((a, b) => (b[1].years || 0) - (a[1].years || 0));
@@ -132,7 +132,7 @@ ${list(profile.dealBreakers).length ? `<div class="label">Deal-breakers</div><p>
 </article>
 <aside class="gapcol"><div class="label">Asked for, not on your sheet</div><p class="note">Skills open DFW postings ask for most that your profile does not list. Adding real evidence for one rescores your desk.</p>
 ${gaps.length ? `<ol class="gaps">${gaps.map((g) => `<li><span class="gapstamp">Gap</span><span><b>${esc(g.name)}</b><span class="gapn num">in ${g.count} postings</span></span></li>`).join('')}</ol>` : '<p class="muted">No gaps found in today\'s postings.</p>'}</aside></div>`;
-  return layout({ title: 'Profile', active: '/profile', status, nav, now, body, nonce });
+  return layout({ title: 'Profile', active: '/profile', status, nav, now, body, nonce, theme: 'clean' });
 }
 
 // ---------- Insights ----------
@@ -155,7 +155,7 @@ ${target ? `<circle cx="${x(target)}" cy="8" r="6" class="pin"/><line x1="${x(ta
 <section class="paper panel"><div class="label">Today's funnel</div><dl class="funnel"><div><dt>Checked</dt><dd class="num">${(f.shown || 0) + (f.hidden || 0)}</dd></div><div><dt>On your desk</dt><dd class="num">${f.shown || 0}</dd></div><div><dt>Applied (all time)</dt><dd class="num">${f.applied || 0}</dd></div><div><dt>Passed</dt><dd class="num">${f.not_for_me || 0}</dd></div></dl></section>
 <section class="paper panel"><div class="label">Source health</div><dl class="funnel">${boards.map((b) => `<div><dt>${esc(b.status)}</dt><dd class="num">${b.n}</dd></div>`).join('')}</dl><p class="note onp">${runs.length ? `Last run ${esc(when(runs[0].finished_at || runs[0].started_at, now))}.` : 'No runs yet.'}</p></section>
 </div>`;
-  return layout({ title: 'Insights', active: '/insights', status, nav, now, body, nonce });
+  return layout({ title: 'Insights', active: '/insights', status, nav, now, body, nonce, theme: 'clean' });
 }
 
 // ---------- Applications (wave 1: from Applied decisions) ----------
@@ -167,7 +167,7 @@ export function renderApplications({ status, nav, now, nonce, model }) {
 ${applied.length ? `<div class="folders">${applied.map((a) => `<article class="folder paper"><div class="tab mono">${esc(when(a.at, now))}</div>
 <div class="fhead"><div><div class="kicker">${a.employer_slug ? `<a href="/company/${esc(encodeURIComponent(a.employer_slug))}">${esc(a.company)}</a>` : esc(a.company)}</div><h2 class="ftitle"><a href="/job/${esc(encodeURIComponent(a.dedupe_key))}">${esc(a.title)}</a></h2></div>${a.score != null ? `<span class="sc ${band(a.score)[0]}">${a.score}</span>` : ''}</div>
 ${slip('Applied')}<p class="fnote muted">No follow-up set.</p></article>`).join('')}</div>` : '<div class="caught"><h2>No applications yet.</h2><p>Stamp a job Applied on Today and it lands here.</p><a href="/">Go to today\'s desk</a></div>'}`;
-  return layout({ title: 'Applications', active: '/applications', status, nav, now, body, nonce });
+  return layout({ title: 'Applications', active: '/applications', status, nav, now, body, nonce, theme: 'clean' });
 }
 
 // ---------- Résumés (read-only view of Resume Copilot) ----------
@@ -178,7 +178,7 @@ ${problem ? `<p class="err">${esc(problem)}</p>` : ''}
 ${rows.length ? `<div class="regwrap"><table class="register"><thead><tr><th scope="col">Made</th><th scope="col">Role</th><th scope="col">Company</th><th scope="col">ATS score</th><th scope="col">Status</th></tr></thead><tbody>
 ${rows.map((r) => `<tr><td class="num">${esc(when(r.created_at, now))}</td><td>${r.url ? `<a href="${esc(safeUrl(r.url))}" target="_blank" rel="noopener noreferrer">${esc(r.title)}</a>` : esc(r.title)}</td><td>${esc(r.company)}</td><td>${scoreCell(r.ats_score)}</td><td><span class="status ${r.status === 'applied' ? 'ap' : r.status === 'rejected' ? 'no' : 'sv'}">${esc(r.status)}</span></td></tr>`).join('')}
 </tbody></table></div>` : (problem ? '' : '<p class="empty">No tailored résumés found.</p>')}`;
-  return layout({ title: 'Résumés', active: '/resumes', status, nav, now, body, nonce });
+  return layout({ title: 'Résumés', active: '/resumes', status, nav, now, body, nonce, theme: 'clean' });
 }
 
 // ---------- Welcome ----------
@@ -191,5 +191,5 @@ ${step(1, profileOk, 'Your profile', profileOk ? 'Found and readable: matching s
 ${step(2, jobs > 0, 'Jobs collected', jobs > 0 ? `<span class="num">${jobs}</span> postings stored from DFW employers' own job boards.` : 'The daily run has not collected any jobs yet.', '<a href="/companies">See the employers</a>')}
 ${step(3, shown > 0, 'Your first desk', shown > 0 ? `<span class="num">${shown}</span> jobs are waiting on today's desk.` : `No desk yet. ${runs ? 'The next daily run fills it.' : 'It fills after the first daily run.'}`, '<a href="/">Go to today\'s desk</a>')}
 </ol>`;
-  return layout({ title: 'Welcome', active: '/welcome', status, nav, now, body, nonce });
+  return layout({ title: 'Welcome', active: '/welcome', status, nav, now, body, nonce, theme: 'clean' });
 }

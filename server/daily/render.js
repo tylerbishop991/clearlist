@@ -382,6 +382,12 @@ body.clean { --desk:#FFFFFF; --desk-2:#F4F4F1; --desk-ink:#141413; --desk-muted:
 }
 /* Jobs bento, Signal palette: neutral cool-white chrome; mint, sky and apricot appear only where they mean something. */
 body.clean { --desk:#F6F7F9; --desk-2:#EEF0F3; --desk-ink:#101114; --desk-muted:#5A5F6B; --desk-line:#E6E8ED; background:#F6F7F9; }
+/* Signal everywhere: the paper sheets become white cards, one sans family, cool neutrals, meaning-only colour. */
+body.clean { --paper:#FFFFFF; --paper-2:#F6F7F9; --ink:#101114; --muted:#5A5F6B; --rule:#E6E8ED; --green:#0B6A47; --blue:#1D4FB0; --amber:#8A4306; --verm:#B42318; --green-soft:#D9F5E7; --amber-soft:#FFE6D0; --verm-soft:#FDE4E1; --serif:"Geist","Segoe UI Variable Text","Segoe UI",system-ui,sans-serif; --card-shadow:0 1px 2px rgba(16,24,40,.04), 0 18px 40px -28px rgba(16,24,40,.25); --slip-shadow:0 1px 2px rgba(16,24,40,.05); --desk-green:#0B6A47; --desk-blue:#1D4FB0; --desk-amber:#8A4306; --desk-verm:#B42318; --tick-ap:#1FA873; --tick-no:#B4BAC5; }
+body.clean .paper::after { display:none; }
+body.clean .paper { border:1px solid #E6E8ED; }
+body.clean h1, body.clean h2.title, body.clean h1.title, body.clean .lede { letter-spacing:-.02em; font-weight:700; }
+
 body.clean .top { background:#FFFFFF; }
 body.clean main { max-width:1440px; } body.clean .top .in { max-width:1392px; } .board { max-width:1400px; }
 .board .md { grid-template-columns:minmax(320px, 430px) minmax(0,1fr); gap:24px; }
@@ -799,7 +805,7 @@ export function renderDone({ status, done, saved, decidedEarlier, now, nonce, na
   const body = `${subtabs('/done', nav)}<div class="page-h"><h1>Done</h1><p>What you stamped today, and what you saved. Undo puts a job back on the desk; click a "Not for me" stamp to change the reason.</p></div>
 ${applied.length || nfm.length || keep.length ? `<div class="ledger">${part('Applied', applied)}${part('Passed', nfm)}${part('Saved', keep)}</div>` : '<div class="page-h"><p class="empty">Nothing decided yet today.</p></div>'}
 ${decidedEarlier ? `<div class="page-h"><p class="note">${decidedEarlier} you decided on before today ${decidedEarlier === 1 ? 'is' : 'are'} not listed.</p></div>` : ''}${REASON_POP}`;
-  return layout({ title: 'Done', active: '/done', status, nav, now, body, nonce, script: DONE_JS });
+  return layout({ title: 'Done', active: '/done', status, nav, now, body, nonce, script: DONE_JS, theme: 'clean' });
 }
 
 // Stored reasons carry location class ids ("location: Toronto (non_us)"); show them in words.
@@ -814,7 +820,7 @@ export function renderFiltered({ status, groups, total, now, nonce, nav }) {
   const gid = (g) => `g-${esc(String(g.id || 'other').replace(/[^\w-]+/g, '-'))}`;
   const body = `${subtabs('/filtered', nav)}<div class="page-h"><p class="lede">${total ? `${plural(total, 'job')} never reached your desk.` : 'Nothing was filtered out.'}</p><p>Each with the reason, biggest groups first. If a group looks wrong, change it in Settings.</p></div>
 ${groups.length ? `<div class="shred">${groups.map((g) => `<details class="group" id="${gid(g)}"><summary>${bar(g.rows.length, total)}${esc(g.label)} <span class="pill num">${g.rows.length}</span>${ruleOf(g) ? `<a href="/settings${ruleOf(g)}">Change this rule →</a>` : ''}</summary>${g.rows.slice(0, 200).map((r) => `<div class="hrow"><div class="t"><a href="${esc(safeUrl(r.url))}" target="_blank" rel="noopener noreferrer">${esc(r.title)}</a><div>${esc(r.company)}${r.location ? ` · ${esc(places(r.location))}` : ''}</div></div><span class="reason" title="${esc(reasonText(r.reasons[0]))}">${esc(reasonText(r.reasons[0]))}</span></div>`).join('')}${g.rows.length > 200 ? `<p class="note more">and ${g.rows.length - 200} more</p>` : ''}</details>`).join('')}</div>` : ''}`;
-  return layout({ title: 'Filtered out', active: '/filtered', status, nav, now, body, nonce, script: FILTERED_JS });
+  return layout({ title: 'Filtered out', active: '/filtered', status, nav, now, body, nonce, script: FILTERED_JS, theme: 'clean' });
 }
 
 const RULES = [
@@ -840,7 +846,7 @@ ${profileProblem ? `<p class="err">${esc(profileProblem)}</p>` : ''}
 <div class="range"><input type="range" id="showAt-range" min="0" max="100" value="${esc(showAt)}" aria-labelledby="sa-l"><svg viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><rect class="fair" x="0" width="65" height="6"/><rect class="good" x="65" width="15" height="6"/><rect class="strong" x="80" width="20" height="6"/></svg><div class="ends"><span>Fair · 0–64</span><span>Good</span><span>Strong · 80+</span></div></div></div>
 <div class="savebar"><button class="b primary" type="submit">Save and re-check</button><span id="msg" role="status" class="note"></span></div>
 </div></form>`;
-  return layout({ title: 'Settings', active: '/settings', status, nav, now, body, nonce, script: SETTINGS_JS });
+  return layout({ title: 'Settings', active: '/settings', status, nav, now, body, nonce, script: SETTINGS_JS, theme: 'clean' });
 }
 
 // Client script: JSON posts to our own origin, then reload so the page shows what was stored.
