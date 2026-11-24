@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { whyOf, ghostSigns, boardModel, boardQuery, requirementsOf } from '../../server/daily/board.js';
+import { whyOf, listingCheck, boardModel, boardQuery, requirementsOf } from '../../server/daily/board.js';
 
 const NOW = '2026-11-21T14:00:00.000Z';
 const row = (over) => ({ dedupe_key: Math.random().toString(16).slice(2), title: 'Analyst', company: 'Acme', location: 'Dallas, TX', status: 'hidden', reasons: [], copies: 1, reopened: 0, posted_at: NOW, score: 60, ...over });
@@ -15,10 +15,21 @@ test('reasons: each hidden job maps to every reason that held it back', () => {
   assert.deepEqual(whyOf(row({ reasons: [] })), ['other']);
 });
 
-test('ghost signs: long-open, reposted or reopened; a fresh single posting is not', () => {
-  assert.deepEqual(ghostSigns(row({}), NOW), []);
-  assert.deepEqual(ghostSigns(row({ posted_at: '2026-09-01T00:00:00Z' }), NOW), ['posted 81 days ago']);
-  assert.deepEqual(ghostSigns(row({ copies: 3, reopened: 1, posted_at: null }), NOW), ['reposted 2×', 'closed, then reopened']);
+test('listing check: a lone weak sign is only a fact; one strong or two weak signs say check before applying', () => {
+  const day = (n) => new Date(Date.parse(NOW) - n * 86400000).toISOString();
+  assert.deepEqual(listingCheck(row({}), NOW), { check: [], note: null });
+  assert.deepEqual(listingCheck(row({ posted_at: day(35) }), NOW), { check: [], note: 'posted 35 days ago' });
+  assert.deepEqual(listingCheck(row({ posted_at: day(50) }), NOW).check, ['posted 50 days ago']);
+  assert.deepEqual(listingCheck(row({ reposts: 1 }), NOW), { check: [], note: 'reposted once in 90 days' });
+  assert.deepEqual(listingCheck(row({ posted_at: day(35), reposts: 1 }), NOW).check, ['posted 35 days ago', 'reposted once in 90 days']);
+  assert.deepEqual(listingCheck(row({ reposts: 2 }), NOW).check, ['reposted 2 times in 90 days']);
+  assert.deepEqual(listingCheck(row({ long_reopens: 1 }), NOW).check, ['taken down for a week or more, then put back up']);
+  // Several copies open at once are several openings, not a sign.
+  assert.deepEqual(listingCheck(row({ copies: 5, reopened: 3 }), NOW).check, []);
+  // Not confirmed: only when the employer's board is failing, for 3 days or more.
+  assert.match(listingCheck(row({ board_status: 'error', last_seen_at: day(4) }), NOW).check[0], /^not confirmed since Nov 17: Clearlist could not read the employer's job board$/);
+  assert.deepEqual(listingCheck(row({ board_status: 'error', last_seen_at: day(2) }), NOW).check, []);
+  assert.deepEqual(listingCheck(row({ board_status: 'ok', last_seen_at: day(9) }), NOW).check, [], 'a board Clearlist skipped is its own lapse, not a sign');
 });
 
 test('the model counts every reason and the jobs held back by it alone, and filters the list', () => {
@@ -26,7 +37,7 @@ test('the model counts every reason and the jobs held back by it alone, and filt
     row({ status: 'shown', title: 'Support Analyst' }),
     row({ reasons: ['location: Seattle (us_other)'] }),
     row({ reasons: ['location: Seattle (us_other)', 'Years asked: 8 years required, your limit is 5'] }),
-    row({ reasons: ['Years asked: 8 years required, your limit is 5'], copies: 2 }),
+    row({ reasons: ['Years asked: 8 years required, your limit is 5'], reposts: 2 }),
   ];
   const m = boardModel(rows, boardQuery(new URLSearchParams('')), NOW);
   assert.equal(m.total, 4); assert.equal(m.shownN, 1); assert.equal(m.hiddenN, 3);

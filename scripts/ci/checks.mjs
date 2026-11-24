@@ -3,6 +3,7 @@
 //   node scripts/ci/checks.mjs deps                fail if package.json has runtime dependencies
 //                                                  (ALLOW_DEPENDENCY=1 skips, set from the PR label)
 //   node scripts/ci/checks.mjs pr-title "<title>"  Conventional Commit form
+import { isMain } from '../../server/is-main.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -62,4 +63,4 @@ function main([cmd, arg]) {
   process.exit(problems.length ? 1 : 0);
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main(process.argv.slice(2));
+if (isMain(import.meta.url)) main(process.argv.slice(2));

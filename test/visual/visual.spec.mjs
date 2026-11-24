@@ -23,6 +23,10 @@ const SCENES = [
     const t = document.getElementById('toast').getBoundingClientRect();
     return [...document.querySelectorAll('.pane:not([hidden]) .vb > *, .tdnav button')].filter((b) => { const r = b.getBoundingClientRect(); return r.height && r.left < t.right && r.right > t.left && r.top < t.bottom && r.bottom > t.top; }).map((b) => 'the toast covers the "' + b.textContent.trim() + '" button');
   }) },
+  // A job to check before applying (the reposted Lakeshore role), so its box is audited too.
+  { name: 'today-check', path: '/', act: async (page) => { for (let i = 0; i < 20 && !(await page.locator('.pane:not([hidden]) .lchk').count()); i += 1) await page.locator('[data-move="1"]').click(); await expect(page.locator('.pane:not([hidden]) .lchk')).toBeVisible(); await page.evaluate(() => scrollTo(0, 0)); } },
+  // Companies: the employers Clearlist can't read, searchable, by reason.
+  { name: 'companies-unread', path: '/companies?view=unread' },
   // The daily run has a problem: the banner.
   { name: 'today-banner', url: `${NO_RUN}/`, act: async (page) => { await expect(page.locator('.banner')).toBeVisible(); } },
   // Clearlist noticed: a pattern in your Not for me picks, offered as a filter.
@@ -46,7 +50,9 @@ const SCENES = [
   { name: 'insights-skill', path: '/insights#skill-sql', act: async (page) => { await expect(page.locator('#skill-sql')).toBeVisible(); await page.locator('[data-f="grow"]').click(); } },
   { name: 'applications', path: '/applications' },
   // The first role's Update panel open: add a step (with Branches from), follow-up, outcome, people, note.
-  { name: 'applications-update', path: '/applications', act: async (page) => { await page.locator('details.upd > summary').first().click(); await expect(page.locator('details.upd[open] form[data-op="step"]')).toBeVisible(); } },
+  { name: 'applications-update', path: '/applications', act: async (page) => { await page.locator('details.upd > summary').first().click(); await expect(page.locator('details.upd[open] form[data-op="step"]')).toBeVisible();
+    // Opening the panel scrolls it into view; the full-page shot is taken from the top so the sticky bar sits where it always does.
+    await page.evaluate(() => window.scrollTo(0, 0)); await page.waitForFunction(() => window.scrollY === 0); } },
   { name: 'applications-empty', url: `${EMPTY}/applications` },
   // Add an application by hand, open over the page.
   { name: 'applications-add', path: '/applications', act: async (page) => { await page.locator('details.addapp > summary').click(); await expect(page.locator('#new-co')).toBeVisible(); } },
@@ -419,4 +425,26 @@ test('Profile editing: the draft follows the form, preview and save send it, a r
   if (!sent[1] || !sent[1].u.endsWith('/save') || sent[1].body.draft.skills.sql.level !== 'advanced') problems.push('save did not send the draft');
   await ctx.close();
   expect(problems, problems.join('\n')).toEqual([]);
+});
+
+// Listing check: a job reposted twice says "Check before applying" in its Fit box, next to the
+// decision (on a phone, right under the buttons); a job with no signs says nothing extra.
+test('Today: a job to check before applying says so beside the decision, and the others stay quiet', async ({ page }, info) => {
+  await page.goto('/');
+  const n = await page.locator('.pane').count();
+  const seen = [];
+  for (let i = 0; i < n; i += 1) {
+    const r = await page.evaluate(() => {
+      const p = document.querySelector('.pane:not([hidden])');
+      const c = p.querySelector('.verdict .lchk');
+      const vb = p.querySelector('.vb').getBoundingClientRect();
+      return { title: p.querySelector('h2').textContent, check: c && c.getBoundingClientRect().height ? c.textContent : null, gap: c ? Math.round(Math.min(Math.abs(c.getBoundingClientRect().top - vb.bottom), Math.abs(vb.top - c.getBoundingClientRect().bottom))) : null };
+    });
+    seen.push(r);
+    if (i < n - 1) await page.locator('[data-move="1"]').click();
+  }
+  const flagged = seen.filter((r) => r.check);
+  expect(flagged.map((r) => r.title), 'only the reposted Lakeshore role is flagged').toEqual(['Application Support Analyst']);
+  expect(flagged[0].check).toMatch(/^Check before applying: reposted 2 times in 90 days\. Open the posting/);
+  expect(flagged[0].gap, 'the check sits right beside the decision buttons').toBeLessThan(info.project.name.startsWith('phone') ? 24 : 200);
 });

@@ -1,9 +1,8 @@
 // Record how each step of the daily run ended, for the daily page's banner.
 //   node scripts/daily-summary.mjs --step update=0 --step sourcing=0 --step backup=0 --step match=0
 // Writes <data>/logs/daily-run-<local date>.json: { at, steps: [{ name, exit, ok, note }] }.
+import { isMain } from '../server/is-main.js';
 import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { dataPath } from '../server/config.js';
 import { localDate } from '../server/matching/run.js';
@@ -41,4 +40,4 @@ function main() {
   console.log(failed.length ? `[clearlist] daily run finished with problems: ${failed.join(', ')}` : '[clearlist] daily run finished ok');
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
+if (isMain(import.meta.url)) main();

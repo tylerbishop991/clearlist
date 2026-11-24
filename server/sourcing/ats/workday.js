@@ -47,11 +47,27 @@ export function parsePostedOn(text, now = new Date()) {
   return d.toISOString().slice(0, 10);
 }
 
+// Workday names one posting differently by source: the detail's jobReqId ("REQ_25_27687"), the
+// search's first bullet field (sometimes a location, not an id), and the URL slug's tail ("27687",
+// or "R-2026-50530-1" when the slug was made unique). Only id-looking values are used, and every
+// form a posting can take is listed as an alias so a later read finds the stored row.
+const looksId = (v) => typeof v === 'string' && v.length <= 40 && /\d/.test(v) && !/[\s,()]/.test(v);
+export function idAliases(externalPath, ...ids) {
+  const out = new Set(ids.filter(looksId));
+  const tail = String(externalPath || '').split('/').pop() || '';
+  const parts = tail.split('_');
+  for (let i = 1; i < parts.length; i++) {
+    const id = parts.slice(i).join('_');
+    if (looksId(id)) { out.add(id); out.add(id.replace(/-\d{1,2}$/, '')); }
+  }
+  return [...out].filter(looksId);
+}
+
 /** Parse a list page into lightweight stubs (no description yet). */
 export function parseList(raw) {
   return (raw?.jobPostings || [])
     .filter((p) => p?.title && p?.externalPath)
-    .map((p) => ({ title: p.title, externalPath: p.externalPath, locationsText: p.locationsText || '', postedOn: p.postedOn || '', reqId: p.bulletFields?.[0] || null }));
+    .map((p) => ({ title: p.title, externalPath: p.externalPath, locationsText: p.locationsText || '', postedOn: p.postedOn || '', reqId: (p.bulletFields || []).find(looksId) || idAliases(p.externalPath).at(-1) || null }));
 }
 
 /** Turn a stub plus (optional) detail response into a normalized job. */
@@ -65,7 +81,7 @@ export function parseDetail(stub, detailRaw, { boardKey, company, now }) {
   return makeJob({
     ats,
     boardKey,
-    externalId: info.jobReqId || stub.reqId || stub.externalPath,
+    externalId: (looksId(info.jobReqId) && info.jobReqId) || stub.reqId || stub.externalPath,
     company,
     title: info.title || stub.title,
     location: locs.join('; '),
@@ -105,7 +121,7 @@ export function parseSitemapStubs(xml, boardKey) {
       externalPath,
       locationsText: words(locSlug || ''),
       postedOn: '',
-      reqId: us > 0 ? titleSlug.slice(us + 1) : null,
+      reqId: us > 0 && looksId(titleSlug.slice(us + 1)) ? titleSlug.slice(us + 1) : null,
     });
   }
   return out;
@@ -152,10 +168,13 @@ export async function fetchJobs(boardKey, { http, company, logger, queries, page
         logger?.warn('workday detail fetch failed, keeping list data only', { boardKey, path: s.externalPath, err });
       }
     }
-    jobs.push(parseDetail(s, detail, { boardKey, company, now }));
+    const job = parseDetail(s, detail, { boardKey, company, now });
+    job.aliases = idAliases(s.externalPath, detail?.jobPostingInfo?.jobReqId, s.reqId, job.externalId);
+    jobs.push(job);
   }
   if (details >= maxDetails) logger?.warn('workday detail cap reached', { boardKey, relevant: relevant.length, maxDetails });
   const rejected = [...stubs.values()].filter((s) => classifyRole(s.title).excluded)
-    .map((s) => toRejection({ externalId: s.reqId || s.externalPath, title: s.title, location: s.locationsText, url: publicUrl(boardKey, s.externalPath) }));
-  return { jobs, total: stubs.size, searched, rejected };
+    .map((s) => ({ ...toRejection({ externalId: s.reqId || s.externalPath, title: s.title, location: s.locationsText, url: publicUrl(boardKey, s.externalPath) }), aliases: idAliases(s.externalPath, s.reqId) }));
+  // Searches return only their top results, so only a sitemap read lists the whole board.
+  return { jobs, total: stubs.size, searched, rejected, complete: fromSitemap > 0 };
 }

@@ -15,6 +15,13 @@ REM Mark the run as started, so a run that dies before the end does not leave ye
 echo [clearlist] %DATE% %TIME% sourcing
 "%NODE%" "%HERE%\server\sourcing\cli.js" --quiet --max-minutes 40
 set "RC_SOURCING=%ERRORLEVEL%"
+REM A collection that stops early (a crash leaves no message) is tried once more; the time budget
+REM keeps both within the morning. Its exit code is in the log either way.
+if not "%RC_SOURCING%"=="0" (
+  echo [clearlist] %DATE% %TIME% sourcing stopped with exit code %RC_SOURCING%, trying once more
+  "%NODE%" "%HERE%\server\sourcing\cli.js" --quiet --max-minutes 30
+)
+if not "%RC_SOURCING%"=="0" set "RC_SOURCING=%ERRORLEVEL%"
 
 echo [clearlist] %DATE% %TIME% backup
 "%NODE%" "%HERE%\scripts\backup.mjs"

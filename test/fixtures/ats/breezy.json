@@ -1,0 +1,100 @@
+[
+ {
+  "id": "aa11",
+  "name": "IT Support Analyst",
+  "url": "https://acme.breezy.hr/p/aa11-it-support-analyst",
+  "published_date": "2026-11-10T12:00:00.000Z",
+  "type": {
+   "id": "fullTime",
+   "name": "Full-Time"
+  },
+  "location": {
+   "country": {
+    "name": "United States",
+    "id": "US"
+   },
+   "state": {
+    "id": "TX",
+    "name": "Texas"
+   },
+   "city": "Dallas",
+   "is_remote": false,
+   "name": "Dallas, TX"
+  },
+  "department": "IT",
+  "locations": [
+   {
+    "country": {
+     "name": "United States",
+     "id": "US"
+    },
+    "state": {
+     "id": "TX",
+     "name": "Texas"
+    },
+    "city": "Dallas",
+    "is_remote": false,
+    "name": "Dallas, TX"
+   }
+  ]
+ },
+ {
+  "id": "bb22",
+  "name": "Senior Marketing Manager",
+  "url": "https://acme.breezy.hr/p/bb22-senior-marketing-manager",
+  "published_date": "2026-11-01T12:00:00.000Z",
+  "type": {
+   "id": "fullTime",
+   "name": "Full-Time"
+  },
+  "location": {
+   "country": {
+    "name": "United States",
+    "id": "US"
+   },
+   "city": "",
+   "is_remote": true,
+   "name": "Remote"
+  },
+  "department": "Marketing",
+  "locations": []
+ },
+ {
+  "id": "cc33",
+  "name": "Technical Support Specialist",
+  "url": "https://acme.breezy.hr/p/cc33-technical-support-specialist",
+  "published_date": "2026-11-12T12:00:00.000Z",
+  "type": {
+   "name": "Full-Time"
+  },
+  "location": {
+   "country": {
+    "name": "Canada",
+    "id": "CA"
+   },
+   "state": {
+    "id": "ON",
+    "name": "Ontario"
+   },
+   "city": "Mississauga",
+   "is_remote": true,
+   "name": "Mississauga, ON"
+  },
+  "department": "Support",
+  "locations": [
+   {
+    "country": {
+     "name": "Canada",
+     "id": "CA"
+    },
+    "state": {
+     "id": "ON",
+     "name": "Ontario"
+    },
+    "city": "Mississauga",
+    "is_remote": true,
+    "name": "Mississauga, ON"
+   }
+  ]
+ }
+]

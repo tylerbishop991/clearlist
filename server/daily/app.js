@@ -13,8 +13,8 @@ import { summarize } from '../matching/summary.js';
 import { ACTIONS } from '../sourcing/store.js';
 import { runStatus } from './status.js';
 import { renderToday, renderDone, renderFiltered, renderSettings, NOT_FOR_ME_REASONS } from './render.js';
-import { renderJob, renderJobs, renderCompanies, renderCompany, renderResumes, renderWelcome } from './pages.js';
-import { jobBoard, jobTexts, jobByKey, searchJobs, companies, companyBySlug, insightsInputs } from '../sourcing/reads.js';
+import { renderJob, renderJobs, renderCompanies, coverageQuery, renderCompany, renderResumes, renderWelcome } from './pages.js';
+import { jobBoard, listingSignals, jobTexts, jobByKey, searchJobs, companies, coverage, companyBySlug, insightsInputs } from '../sourcing/reads.js';
 import { SKILL_NAMES } from '../matching/summary.js';
 import { DatabaseSync } from 'node:sqlite';
 import { annualPay } from './pay.js';
@@ -24,7 +24,7 @@ import { skillsModel } from './skills-model.js';
 import { profileStore } from '../profile-store.js';
 import { copilotApplied, copilotPending, importCopilot } from '../sourcing/copilot-import.js';
 import { isDate } from '../sourcing/applications.js';
-import { boardQuery, boardModel, renderJobsBoard, renderTodayFocus, ghostSigns } from './board.js';
+import { boardQuery, boardModel, renderJobsBoard, renderTodayFocus, listingCheck } from './board.js';
 
 const ALL_LOCATIONS = ['dfw', 'remote_us', 'texas', 'us_other', 'remote_other', 'non_us', 'unknown'];
 const LEVELS = ['senior', 'lead', 'staff', 'principal'];
@@ -224,12 +224,15 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     const openByCo = new Map(store.db.prepare('SELECT company, COUNT(DISTINCT dedupe_key) AS n FROM sourced_jobs WHERE closed_at IS NULL GROUP BY company').all().map((x) => [x.company, x.n]));
     return { mine: profileNames(profile), years: Number.isFinite(Number(profile?.totalYears)) ? Number(profile.totalYears) : null, rank: new Map(ranked.map((x, k) => [x.dedupe_key, k + 1])), shownN: ranked.length, market, openByCo };
   }
+  // The listing check for one job, from its signals (see listingSignals).
+  const checkOf = (r, sig) => { const c = listingCheck({ ...r, ...sig }, now()); return { ghost: c.check, listingNote: c.note }; };
   // Today's shown jobs shaped like board rows (undecided first, then saved).
   function todayRows(today) {
     const keys = today.shown.map((r) => r.dedupe_key);
     const slugs = new Map(keys.length ? store.db.prepare('SELECT j.dedupe_key k, e.slug FROM sourced_jobs j JOIN employers e ON e.id = j.employer_id WHERE j.dedupe_key IN (SELECT value FROM json_each(?))').all(JSON.stringify(keys)).map((x) => [x.k, x.slug]) : []);
+    const signals = listingSignals(store.db, keys, now());
     const rows = today.shown.map((r) => ({ ...r, action: r.action?.action || null, why: [], employer_slug: slugs.get(r.dedupe_key) || null,
-      ghost: ghostSigns({ posted_at: r.posted_at, copies: 1 + (r.reposts || 0), reopened: 0 }, now()) }));
+      ...checkOf(r, signals.get(r.dedupe_key)) }));
     postingFacts(rows, new Map());
     return rows;
   }
@@ -538,14 +541,16 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
       }
       if (url.pathname === '/jobs') {
         const query = boardQuery(url.searchParams);
-        const model = boardModel(jobBoard(store.db).rows, query, t);
+        const { rows: jobRows } = jobBoard(store.db);
+        const signals = listingSignals(store.db, jobRows.map((r) => r.dedupe_key), t);
+        const model = boardModel(jobRows.map((r) => ({ ...r, ...signals.get(r.dedupe_key) })), query, t);
         // Pay for the rows on screen only (summaries read the whole posting).
         const texts = jobTexts(store.db, model.list.map((r) => r.job_id));
         postingFacts(model.list, texts);
         model.ctx = paneCtx(model.all.filter((r) => r.status === 'shown'));
         return html(renderJobsBoard({ ...page, query, model }));
       }
-      if (url.pathname === '/companies') return html(renderCompanies({ ...page, model: companies(store.db) }));
+      if (url.pathname === '/companies') return html(renderCompanies({ ...page, model: companies(store.db), coverage: coverage(store.db), query: coverageQuery(url.searchParams) }));
       if (url.pathname.startsWith('/company/')) {
         const slug = decodePath(url.pathname.slice(9));
         const m = slug == null ? null : companyBySlug(store.db, slug);

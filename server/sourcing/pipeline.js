@@ -5,6 +5,23 @@ import { getAdapter, UNSUPPORTED_REASON } from './ats/index.js';
 import { ELIGIBLE_LOCATIONS } from './classify.js';
 import { toRejection } from './normalize.js';
 import { silentLogger } from './log.js';
+import { SHORT_READ } from './store.js';
+
+// One request returns the whole board. Other adapters search or page with caps, so their reads
+// count as complete only when they say so (`complete: true`).
+const FULL_FEED_ATS = new Set(['greenhouse', 'lever', 'ashby']);
+
+/**
+ * Whether a read lists the whole board, so a job missing from it has really gone. A read much
+ * smaller than the board's last complete read (20+ postings) counts as partial too: boards rarely
+ * lose 30% overnight, but a throttled or broken read often does. When the smaller size repeats on
+ * the next read (within 10%), the board really did shrink and it becomes the new baseline.
+ */
+export function readIsComplete(ats, { complete, total = 0 }, goodTotal, lastTotal = null) {
+  if (!(complete ?? FULL_FEED_ATS.has(ats))) return false;
+  if (!(goodTotal >= 20 && total < SHORT_READ * goodTotal)) return true;
+  return lastTotal != null && lastTotal < SHORT_READ * goodTotal && Math.abs(total - lastTotal) <= 0.1 * Math.max(total, lastTotal);
+}
 
 async function pool(items, limit, fn) {
   const results = new Array(items.length);
@@ -66,8 +83,15 @@ export async function runPipeline({ employers, store, http, logger = silentLogge
       for (const h of seed.boardHints || []) {
         store.upsertBoard(employerId, { ats: h.ats, boardKey: h.boardKey, url: h.url, supported: Boolean(getAdapter(h.ats)), discoveredVia: 'seed-hint' });
       }
+      // A board from a seed hint the seed list no longer has, whose address answers 404, is retired:
+      // never fetched again (discovery finding it again brings it back). A board that failed for any
+      // other reason (a 503, a timeout) is only a hiccup and stays.
+      const hinted = new Set((seed.boardHints || []).map((h) => `${h.ats}|${h.boardKey}`));
+      for (const b of store.boardsFor(employerId)) {
+        if (b.discovered_via === 'seed-hint' && b.status === 'error' && /HTTP 404\b/.test(b.last_error || '') && !hinted.has(`${b.ats}|${b.board_key}`)) store.retireBoard(b);
+      }
 
-      const hasWorking = () => store.boardsFor(employerId).some((b) => b.supported && b.board_key && b.status !== 'error');
+      const hasWorking = () => store.boardsFor(employerId).some((b) => b.supported && b.board_key && b.status !== 'error' && b.status !== 'retired');
       let discovered = false;
       const runDiscovery = async () => {
         discovered = true;
@@ -83,7 +107,9 @@ export async function runPipeline({ employers, store, http, logger = silentLogge
       // Discovery costs several page loads, so an employer with no readable board is re-checked
       // only every rediscoverAfterDays (careers sites rarely change ATS).
       const last = store.lastDiscoveryAt(employerId);
-      const discoveryDue = !last || Date.parse(now()) - Date.parse(last) > rediscoverAfterDays * 86400000;
+      // An employer that has since been given a website is due at once: its last try had nowhere to start.
+      const startedBlind = Boolean(seed.domain) && store.lastDiscoveryPages?.(employerId) === 0;
+      const discoveryDue = !last || startedBlind || Date.parse(now()) - Date.parse(last) > rediscoverAfterDays * 86400000;
       if (rediscover || (!hasWorking() && discoveryDue)) await runDiscovery();
       else if (!hasWorking()) row.discovery = 'cooldown';
 
@@ -91,7 +117,7 @@ export async function runPipeline({ employers, store, http, logger = silentLogge
       const fetchPending = async () => {
         let ok = 0;
         for (const board of store.boardsFor(employerId)) {
-          if (attempted.has(board.id)) continue;
+          if (attempted.has(board.id) || board.status === 'retired') continue;
           attempted.add(board.id);
           if (LANE_ATS.has(board.ats) && board.supported && board.board_key) {
             // Rate-limited ATSs run in their own single lane so they never hold the shared workers.
@@ -129,15 +155,18 @@ export async function runPipeline({ employers, store, http, logger = silentLogge
         const blog = log.child({ ats: board.ats, board: board.board_key });
         const started = Date.now();
         try {
-          const { jobs, total, rejected = [] } = await adapter.fetchJobs(board.board_key, { http, company: seed.name, logger: blog });
+          const fetched = await adapter.fetchJobs(board.board_key, { http, company: seed.name, logger: blog });
+          const { jobs, total, rejected = [] } = fetched;
           const relevant = jobs.filter((j) => j.roleFamily);
           const eligible = relevant.filter((j) => ELIGIBLE_LOCATIONS.has(j.locClass));
           // Full-feed adapters return every posting; the others report their title rejects separately.
           const rejects = [...jobs.filter((j) => !j.roleFamily).map(toRejection), ...rejected];
-          const sync = store.syncBoardJobs(employerId, board.ats, board.board_key, relevant, now());
+          const complete = readIsComplete(board.ats, fetched, board.good_total, board.last_job_count);
+          const seen = [...jobs, ...rejected].flatMap((j) => [j.externalId, ...(j.aliases || [])]);
+          const sync = store.syncBoardJobs(employerId, board.ats, board.board_key, relevant, now(), { seen, complete });
           store.syncBoardRejections(employerId, board.ats, board.board_key, rejects, now());
           totals.rejected = (totals.rejected || 0) + rejects.length;
-          store.markBoard(board.id, { status: 'ok', jobCount: total });
+          store.markBoard(board.id, { status: 'ok', jobCount: total, goodTotal: complete ? total : null });
           const b = { ats: board.ats, boardKey: board.board_key, status: 'ok', total, relevant: relevant.length, eligible: eligible.length, ...sync, ms: Date.now() - started };
           row.boards.push(b);
           totals.boards.ok++;
@@ -147,6 +176,10 @@ export async function runPipeline({ employers, store, http, logger = silentLogge
           totals.inserted += sync.inserted;
           totals.updated += sync.updated;
           totals.closed += sync.closed;
+          totals.filtered = (totals.filtered || 0) + sync.filtered;
+          totals.missing = (totals.missing || 0) + sync.missing;
+          if (sync.held) totals.held = (totals.held || 0) + 1;
+          if (!complete) totals.partial = (totals.partial || 0) + 1;
           const a = (totals.byAts[board.ats] ||= { boards: 0, fetched: 0, relevant: 0, eligible: 0 });
           a.boards++;
           a.fetched += total;

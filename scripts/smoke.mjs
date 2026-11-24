@@ -7,11 +7,11 @@
 //   node scripts/smoke.mjs --verify-live <sourcing.db>
 //     read-only integrity check of the live store after a switch.
 // Prints one JSON line; exit code 1 on any failure.
+import { isMain } from '../server/is-main.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { parseArgs } from 'node:util';
-import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { openStore } from '../server/sourcing/store.js';
 import { schemaShape, schemaChanges } from '../server/db/migrations.js';
@@ -124,4 +124,4 @@ function main() {
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
+if (isMain(import.meta.url)) main();

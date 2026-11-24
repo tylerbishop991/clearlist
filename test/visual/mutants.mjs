@@ -52,6 +52,9 @@ const MUTANTS = [
   // Clearlist noticed: phones must see the card; "No, keep showing these" must send dismiss.
   ['noticed card hidden on phones', RENDER, (s) => s.replace(' .lnc-top { display:block; }', ''), /visible noticed cards/, 'phone-light'],
   ['keep showing sends the wrong choice', BOARD, (s) => s.replace('data-learn="dismiss"', 'data-learn="off"'), /No, keep showing these sent/],
+  // Listing check: a job to check must say so beside the decision, legibly.
+  ['listing check never shown', BOARD, (s) => s.replace('<p class="lchk">', '<p class="lchk" hidden>'), /only the reposted Lakeshore role is flagged/],
+  ['faint listing check', RENDER, (s) => s.replace('border:1px solid #F5D0AC; color:#4A2A0A;', 'border:1px solid #F5D0AC; color:#E0B48A;'), /contrast/],
   // Pixel-only: passes every strict check, so only the screenshot comparison can catch it (Linux).
   ['subtle colour shift', RENDER, (s) => s.replace('body.clean { --paper:#FFFFFF;', 'body.clean { --paper:#F3F4F6;'), /pixels \(ratio/, 'desktop-light', true],
   ['rounder corners', RENDER, (s) => s.replace('.tdcard { background:#FFFFFF; border:1px solid #E6E8ED; border-radius:22px;', '.tdcard { background:#FFFFFF; border:1px solid #E6E8ED; border-radius:6px;'), /pixels \(ratio/, 'desktop-light', true],

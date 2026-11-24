@@ -62,7 +62,8 @@ test('jobsByDedupeKeys returns closed jobs too, one per key, in key order', () =
     location: 'Dallas, TX', url: `https://x/${id}`, postedAt: '2026-11-01T00:00:00Z' });
   const [one, two] = [job('1', 'QA Analyst'), job('2', 'SRE')];
   store.syncBoardJobs(emp, 'greenhouse', 'acme', [one, two], '2026-11-10T00:00:00Z');
-  store.syncBoardJobs(emp, 'greenhouse', 'acme', [two], '2026-11-11T00:00:00Z'); // closes the QA job
+  store.syncBoardJobs(emp, 'greenhouse', 'acme', [two], '2026-11-11T00:00:00Z'); // the QA job goes missing
+  store.syncBoardJobs(emp, 'greenhouse', 'acme', [two], '2026-11-12T00:00:00Z'); // and closes
   const rows = store.jobsByDedupeKeys([two.dedupeKey, 'missing', one.dedupeKey]);
   assert.deepEqual(rows.map((r) => r.title), ['SRE', 'QA Analyst']);
   assert.ok(rows[1].closed_at);

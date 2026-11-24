@@ -86,7 +86,8 @@ jobs:
     # package.json, so approved screenshots cannot drift when the runner image updates.
     container:
       image: mcr.microsoft.com/playwright:v1.65.1-noble
-    timeout-minutes: 20
+    # The screenshots take ~5 min; the planted-defect run grows with every page (~15 min by #44).
+    timeout-minutes: 35
     defaults:
       run:
         shell: bash

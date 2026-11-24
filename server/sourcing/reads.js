@@ -61,6 +61,90 @@ export function companies(db) {
     FROM employers e ORDER BY open_jobs DESC, e.name`).all();
 }
 
+// Why Clearlist is not reading an employer, in plain words. The first that fits wins: a known job
+// system Clearlist cannot read outranks the site-wide fallback that found nothing, and so on.
+export const NOT_READ = [
+  ['blocked', 'Their site or job board blocks automated reading'],
+  ['refused', 'Their job board refused or timed out'],
+  ['address', 'Clearlist has the wrong job board address'],
+  ['unsupported', 'Uses a job system Clearlist can\'t read yet'],
+  ['ownsite', 'Lists jobs on its own careers page, which Clearlist can\'t read yet'],
+  ['nocareers', 'No careers page found on their website'],
+  ['none', 'Not checked yet'],
+];
+// Did careers discovery reach a careers or jobs page on the employer's site (its last attempt)?
+// What the last careers discovery saw on the employer's own site: a careers page that loaded (its
+// URL), or one Clearlist was refused (403, robots), or neither. Only pages on the employer's domain
+// count, and only by their path or by the link that led there ("Careers"), never a word in a host.
+const CAREERS_PATH = /(^|\/)(careers?|jobs?|join-us|join-our-team|work-with-us|work-for-us|employment|opportunities)(\/|$|[-_.])/i;
+const CAREERS_LINK = /^link:.*\b(careers?|jobs?|join|work with us|work for us|employment|opportunities)\b/i;
+function careersSeen(detail, domain, status = null) {
+  let d;
+  try { d = JSON.parse(detail || '{}'); } catch { return { status: null }; }
+  const root = String(domain || '').replace(/^www\./, '').toLowerCase();
+  const own = (u) => { try { const h = new URL(u).hostname.toLowerCase(); return Boolean(root) && (h === root || h.endsWith(`.${root}`)); } catch { return false; } };
+  const careers = (d.visited || []).filter((v) => { const u = v.finalUrl || v.url || ''; return own(u) && (CAREERS_PATH.test(new URL(u).pathname) || CAREERS_LINK.test(v.via || '')); });
+  const ok = careers.find((v) => v.status >= 200 && v.status < 300);
+  const refused = careers.some((v) => v.status === 401 || v.status === 403 || /ROBOTS/.test(v.error || ''));
+  return { status: status || d.status || null, page: ok ? (ok.finalUrl || ok.url) : null, refused };
+}
+function notReadReason(boards, seen) {
+  const errs = boards.filter((b) => b.status === 'error').map((b) => String(b.last_error || ''));
+  if (errs.some((e) => /HTTP 40[13]\b/.test(e))) return 'blocked';
+  if (errs.some((e) => /HTTP (408|429|5\d\d)\b|timeout|ETIMEDOUT|ECONNRESET/i.test(e))) return 'refused';
+  if (errs.length) return 'address';
+  if (boards.some((b) => b.status === 'unsupported')) return 'unsupported';
+  if (seen.page) return 'ownsite';
+  if (seen.refused || seen.status === 'blocked') return 'blocked';
+  if (seen.status || boards.some((b) => b.status === 'empty')) return 'nocareers';
+  return 'none';
+}
+// Where to look yourself: the job system's own page Clearlist found, else the board address that
+// failed (its real careers page), else their website. `careers` says whether it is a jobs page.
+function lookAt(boards, domain, careersPage = null) {
+  const pick = (st) => boards.find((b) => b.board_url && b.status === st && b.ats !== 'sitemap')?.board_url;
+  const jobs = pick('unsupported') || pick('error') || careersPage;
+  if (jobs) return { url: jobs, careers: true };
+  return domain ? { url: `https://${domain}`, careers: false } : { url: null, careers: false };
+}
+const SUFFIX = /\b(inc|incorporated|llc|ltd|corp|corporation|co|company|the|na|n\.a|plc)\b\.?/g;
+const nameKey = (n) => String(n || '').toLowerCase().replace(/&/g, ' and ').replace(SUFFIX, ' ').replace(/[^a-z0-9]+/g, ' ').trim();
+
+/**
+ * Every employer, counted once: read (at least one board read cleanly) or not, and for those not
+ * read, why and where to look yourself (a careers page Clearlist found, else their website).
+ */
+export function coverage(db) {
+  const boards = db.prepare("SELECT employer_id, ats, board_key, status, last_error, board_url FROM employer_boards WHERE status <> 'retired'").all();
+  const by = new Map();
+  for (const b of boards) (by.get(b.employer_id) || by.set(b.employer_id, []).get(b.employer_id)).push(b);
+  // Only employers still in the seed list: every run refreshes updated_at, so one not refreshed for
+  // 3 days past the newest was dropped or merged into another entry.
+  const employers = db.prepare(`SELECT id, slug, name, domain, city, state,
+      (SELECT detail FROM discovery_attempts a WHERE a.employer_id = employers.id ORDER BY created_at DESC, id DESC LIMIT 1) AS detail,
+      (SELECT status FROM discovery_attempts a WHERE a.employer_id = employers.id ORDER BY created_at DESC, id DESC LIMIT 1) AS dstatus
+    FROM employers WHERE updated_at >= strftime('%Y-%m-%dT%H:%M:%fZ', (SELECT MAX(updated_at) FROM employers), '-3 days')
+    ORDER BY name COLLATE NOCASE`).all();
+  // The seed list has some employers twice (a national and a local entry, or two spellings): an
+  // employer whose board or name matches one that is read counts as read, and the rest once each.
+  const okBoards = new Set(boards.filter((b) => b.status === 'ok').map((b) => `${b.ats}|${b.board_key}`));
+  const readNames = new Set(employers.filter((e) => (by.get(e.id) || []).some((b) => b.status === 'ok')).map((e) => nameKey(e.name)));
+  const seen = new Set();
+  const notRead = [];
+  let read = 0;
+  let total = 0;
+  for (const e of employers) {
+    const bs = by.get(e.id) || [];
+    const key = nameKey(e.name);
+    if (bs.some((b) => b.status === 'ok')) { if (!seen.has(key)) { seen.add(key); read++; total++; } continue; }
+    if (readNames.has(key) || bs.some((b) => okBoards.has(`${b.ats}|${b.board_key}`)) || seen.has(key)) continue;
+    seen.add(key);
+    total++;
+    notRead.push({ slug: e.slug, name: e.name, city: e.city, state: e.state, ...((seen) => ({ reason: notReadReason(bs, seen), ...lookAt(bs, e.domain, seen.page) }))(careersSeen(e.detail, e.domain, e.dstatus)) });
+  }
+  return { total, read, notRead };
+}
+
 /** One employer: its boards, every job it has posted, the events on them, and your decisions. */
 export function companyBySlug(db, slug) {
   const employer = db.prepare('SELECT * FROM employers WHERE slug = ?').get(slug);
@@ -113,6 +197,29 @@ export function jobBoard(db, runDate = null) {
     WHERE m.run_date = ? AND j.closed_at IS NULL
     ORDER BY m.score DESC, m.dedupe_key`).all(run);
   return { runDate: run, rows: rows.map((r) => ({ ...r, reasons: parse(r.reasons, []), shown_because: parse(r.shown_because, []), watch_out: parse(r.watch_out, []), action: r.action === 'cleared' ? null : r.action })) };
+}
+
+/**
+ * What can tell a live listing from a stale one, per dedupe key: reposts (a new ID after an earlier
+ * copy was closed) in the last 90 days, reopenings after a closure of a week or more (a shorter gap
+ * is usually a bad read), when the open copy was last seen, and whether its employer's board is
+ * failing. Copies open at the same time are not a sign: they are usually several openings.
+ */
+export function listingSignals(db, keys, asOf = new Date().toISOString()) {
+  const out = new Map();
+  if (!keys.length) return out;
+  const since = new Date(Date.parse(asOf) - 90 * 86400000).toISOString();
+  const rows = db.prepare(`
+    SELECT k.value AS dedupe_key,
+      (SELECT COUNT(*) FROM job_events ev JOIN sourced_jobs c ON c.id = ev.job_id WHERE c.dedupe_key = k.value AND ev.event = 'reposted' AND ev.at >= ?) AS reposts,
+      (SELECT COUNT(*) FROM job_events ev JOIN sourced_jobs c ON c.id = ev.job_id WHERE c.dedupe_key = k.value AND ev.event = 'reopened' AND ev.at >= ?
+        AND julianday(ev.at) - julianday((SELECT MAX(p.at) FROM job_events p WHERE p.job_id = ev.job_id AND p.event = 'closed' AND p.at < ev.at)) >= 7) AS long_reopens,
+      j.last_seen_at, b.status AS board_status
+    FROM json_each(?) k
+    LEFT JOIN sourced_jobs j ON j.id = (SELECT c.id FROM sourced_jobs c WHERE c.dedupe_key = k.value ORDER BY (c.closed_at IS NULL) DESC, c.id LIMIT 1)
+    LEFT JOIN employer_boards b ON b.ats = j.ats AND b.board_key = j.board_key AND b.employer_id = j.employer_id`).all(since, since, JSON.stringify(keys));
+  for (const r of rows) out.set(r.dedupe_key, r);
+  return out;
 }
 
 /** Descriptions for a few jobs by id (for pay and setup on the visible page only). */
