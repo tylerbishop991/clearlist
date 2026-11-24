@@ -11,6 +11,7 @@ import { runStatus } from '../../server/daily/status.js';
 import { esc, safeUrl, evidence, reasonText, when, monogram, pageLayout } from '../../server/daily/render.js';
 const renderLayoutFor = (status, now) => pageLayout({ title: 't', active: '/', status, now, body: '', nonce: 'n' });
 import { loadSettings } from '../../server/config.js';
+import { localDate } from '../../server/matching/run.js';
 
 const PROFILE = {
   targetFamilies: ['app_support', 'qa_test', 'tech_support'],
@@ -531,7 +532,8 @@ test('applications by hand and from Resume Copilot: validated, idempotent, and C
 });
 
 test('Today lists follow-ups due today or earlier on open applications, overdue first, and Done records it', async () => {
-  const day = (n) => new Date(Date.parse(NOW) + n * 86400000).toISOString().slice(0, 10);
+  // The app counts days in your local time zone (a 6 PM run is still "today"), so the test must too.
+  const day = (n) => localDate(new Date(Date.parse(NOW) + n * 86400000).toISOString());
   const mk = (key, title, fu, extra) => { const { id } = store.applications.start({ dedupeKey: key, source: 'manual', title, company: 'Initech', at: NOW }); store.applications.setFollowUp(id, fu, { text: `Note ${title}`, at: NOW }); if (extra) extra(id); return id; };
   const late = mk('fu-late', 'Late role', day(-3));
   const due = mk('fu-today', 'Due role', day(0));
