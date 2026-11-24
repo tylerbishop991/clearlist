@@ -59,6 +59,8 @@ const SCENES = [
   { name: 'resumes', path: '/resumes' },
   // The hidden Tune résumé page, opened from a job: one approved change, one waiting, the gaps.
   { name: 'tune', path: '/jobs', act: async (page) => { const href = await page.locator('.jlist a.jl').filter({ hasText: 'Redbud Insurance' }).first().getAttribute('href'); await page.goto(`/tune?job=${href.slice(5)}`); await expect(page.locator('#t-chg')).toBeVisible(); } },
+  // The résumé on the job itself: the best-fitting base, tuned for this posting.
+  { name: 'job-resume', path: '/jobs', act: async (page) => { const href = await page.locator('.jlist a.jl').filter({ hasText: 'Redbud Insurance' }).first().getAttribute('href'); await page.goto(`${href}#resume`); await expect(page.locator('#resume #t-chg')).toBeVisible(); } },
   { name: 'welcome', path: '/welcome' },
 ];
 

@@ -4,6 +4,7 @@
 // the pipeline, profile editing and résumé tailoring arrive as separate reviewed steps.
 import { esc, safeUrl, when, evidence, reasonText, pageLayout as layout, band, places, plural, daysAgo, shorten, scoreOf, ruler, LOC_SHORT, SVG } from './render.js';
 import { NOT_READ } from '../sourcing/reads.js';
+import { renderResumePanel, TUNE_CSS, TUNE_JS } from './tune-page.js';
 
 // Job events in plain words; 'filtered' is your title rules setting a still-listed job aside.
 const EVENT_LABEL = { opened: 'opened', closed: 'closed', reopened: 'reopened', reposted: 'reposted', filtered: 'set aside by your title rules' };
@@ -33,7 +34,7 @@ export function postingHtml(text) {
 }
 
 // ---------- Job detail ----------
-export function renderJob({ status, nav, now, nonce, model }) {
+export function renderJob({ status, nav, now, nonce, model, resume = null }) {
   const { job, copies, events, matches, actions, summary } = model;
   const m = matches[0] || null;
   const n = m ? scoreOf(m) : null;
@@ -44,7 +45,7 @@ export function renderJob({ status, nav, now, nonce, model }) {
   const facts = [summary.pay ? `<span class="pay">${esc(summary.pay)}</span>` : '<span>Pay not listed</span>', `<span>${esc(summary.setup || LOC_NAME[job.loc_class] || 'Setup not listed')}</span>`,
     summary.years ? `<span><b>${esc(summary.years)}+</b> yrs</span>` : '', summary.degree ? `<span>Degree ${esc(summary.degree)}</span>` : '', age != null ? `<span>Posted ${age === 0 ? 'today' : `${plural(age, 'day')} ago`}</span>` : ''].filter(Boolean).join('');
   const history = [...events.map((e) => ({ at: e.at, what: EVENT_LABEL[e.event] || e.event })), ...actions.map((a) => ({ at: a.at, what: a.action === 'not_for_me' ? `passed${a.reason ? ` (${a.reason})` : ''}` : a.action }))].sort((a, b) => (a.at < b.at ? -1 : 1));
-  const body = `<p class="crumbs"><a href="/">Today</a> / <a href="/jobs">Jobs</a> / <span>${esc(job.title)}</span></p>
+  const body = `<style nonce="${nonce}">${TUNE_CSS}</style><p class="crumbs"><a href="/">Today</a> / <a href="/jobs">Jobs</a> / <span>${esc(job.title)}</span></p>
 <article class="sheet paper wide">
 <div class="sheethead"><div><div class="kicker">${job.employer_slug ? `<a href="/company/${esc(encodeURIComponent(job.employer_slug))}">${esc(job.company)}</a>` : esc(job.company)} · ${esc(places(job.location))}</div>
 <h1 class="title">${esc(job.title)}</h1><div class="facts num">${facts}</div>
@@ -53,6 +54,7 @@ export function renderJob({ status, nav, now, nonce, model }) {
 <div class="cols">
 <div class="main">
 <section class="sec"><div class="label">The posting</div><div class="posting">${postingHtml(job.description)}</div></section>
+${renderResumePanel(resume)}
 </div>
 <aside class="side">
 <section class="sec why"><div class="label">Asked for · what you have</div>${evs.length ? evs.map((e) => `<div class="ledgerline"><div class="ask">${esc(e.label || shorten(e.ask, 80))}</div><div class="have">${SVG.check}<span>${esc(e.ev)}</span></div></div>`).join('') : '<p class="muted">No matched requirements recorded.</p>'}</section>
@@ -61,9 +63,8 @@ ${m && m.status === 'hidden' ? `<section class="sec"><div class="label">Filtered
 ${summary.skills.length ? `<section class="sec skills"><div class="label">Skills named</div><div class="chips">${summary.skills.map((k) => `<span class="chip">${esc(k)}</span>`).join('')}</div></section>` : ''}
 <section class="sec"><div class="label">History</div>${history.length ? `<ol class="timeline">${history.map((h) => `<li><span class="when num">${esc(when(h.at, now))}</span><span>${esc(h.what)}</span></li>`).join('')}</ol>` : '<p class="muted">No events yet.</p>'}
 ${copies.length > 1 ? `<p class="note">${plural(copies.length, 'copy')} of this posting seen.</p>` : ''}${matches.length > 1 ? `<p class="note">Scored ${plural(matches.length, 'time')}; first ${esc(matches[matches.length - 1].run_date)}.</p>` : ''}</section>
-<section class="sec"><div class="label">Résumé</div><p class="muted">Write the skills you already show the way this posting does; nothing new is added. <a href="/resumes">See existing résumés</a>.</p><a class="b" href="/tune?job=${esc(encodeURIComponent(job.dedupe_key))}">Tune résumé</a></section>
 </aside></div></article>`;
-  return layout({ title: job.title, active: '/jobs', status, nav, now, body, nonce, theme: 'clean' });
+  return layout({ title: job.title, active: '/jobs', status, nav, now, body, nonce, theme: 'clean', script: resume?.bases?.length ? TUNE_JS : '' });
 }
 
 // ---------- Jobs (search) ----------

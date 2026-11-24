@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadBank } from '../resume/facts.js';
-import { trackPage } from '../resume/tracks.js';
+import { trackPage, matchJob } from '../resume/tracks.js';
 import { buildDocx } from './build.js';
 import { tune } from './tuner.js';
 import { tuneFiles, sha256 } from './store.js';
@@ -38,13 +38,21 @@ export function bankDir({ dir, settings = {}, env = process.env }) {
 export function tuneService({ dir, store, now = () => new Date().toISOString(), settings = () => ({}), env = process.env }) {
   const files = tuneFiles(dir, now);
 
-  /** Final résumé-agent pages as .docx bases: [{ id, name, track, bytes, sha }], or a problem. */
-  function bases() {
+  // The bank and its final pages, cached on bank.json's size and mtime plus the day (trackPage
+  // takes the date). Every job page and Today load reads them, and each base builds a .docx.
+  let cache = null;
+  function loaded() {
     let where;
     try { where = bankDir({ dir, settings: settings(), env }); } catch { where = null; }
-    if (!where) return { bases: [], problem: 'No résumé bank found. Clearlist looks for the résumé agent\'s resume/bank.json in settings.resumeDir, CLEARLIST_RESUME_DIR, the data folder, or clearlist-resume beside it.' };
+    if (!where) return { bank: null, bases: [], problem: 'No résumé bank found. Clearlist looks for the résumé agent\'s resume/bank.json in settings.resumeDir, CLEARLIST_RESUME_DIR, the data folder, or clearlist-resume beside it.' };
+    let key;
+    try {
+      const st = fs.statSync(path.join(where, 'resume', 'bank.json'));
+      key = `${path.resolve(where)}|${st.size}|${st.mtimeMs}|${String(now()).slice(0, 10)}`;
+    } catch (err) { return { bank: null, bases: [], problem: err.message }; }
+    if (cache?.key === key) return cache.value;
     let bank;
-    try { bank = loadBank(where); } catch (err) { return { bases: [], problem: err.message }; }
+    try { bank = loadBank(where); } catch (err) { return { bank: null, bases: [], problem: err.message }; }
     const out = [];
     for (const t of bank.tracks || []) {
       let page;
@@ -53,7 +61,46 @@ export function tuneService({ dir, store, now = () => new Date().toISOString(), 
       const bytes = buildDocx(page.model);
       out.push({ id: t.id, name: SHORT[t.id] || t.name, track: t.name, bytes, sha: sha256(bytes) });
     }
-    return { bases: out, problem: out.length ? null : 'The résumé bank has no final pages yet (approve a track\'s lines, then the page).' };
+    const value = { bank, bases: out, problem: out.length ? null : 'The résumé bank has no final pages yet (approve a track\'s lines, then the page).' };
+    cache = { key, value };
+    return value;
+  }
+
+  /** Final résumé-agent pages as .docx bases: [{ id, name, track, bytes, sha }], or a problem. */
+  function bases() {
+    const { bases: out, problem } = loaded();
+    return { bases: out, problem };
+  }
+
+  /**
+   * Which base résumé fits a job, from the résumé agent's track matcher: only final pages are
+   * ranked. Returns { verdict, why, best: { id, name }, ranking } or null; never throws.
+   */
+  function recommendFor(row, l = loaded()) {
+    if (!row || !l.bank || !l.bases.length) return null;
+    try {
+      const ready = new Set(l.bases.map((b) => b.id));
+      const m = matchJob(l.bank, { title: row.title || '', company: row.company || '', text: row.description || '' }, { now: new Date(now()), ready });
+      const name = (id) => l.bases.find((b) => b.id === id)?.name || id;
+      const ranking = m.ranking.map((r) => ({ id: r.trackId, name: name(r.trackId), score: r.score, dontHave: r.dontHave }));
+      const best = m.best ? { id: m.best.trackId, name: name(m.best.trackId) } : null;
+      return { verdict: m.verdict, why: m.reasons || [], best, ranking };
+    } catch {
+      return null;
+    }
+  }
+  /** recommendFor a stored job by its key. */
+  const recommend = (key) => recommendFor(job(key));
+  /** Today: one bank load for many rows ({ dedupe_key, title, company, description }). */
+  function recommendMany(rows) {
+    const l = loaded();
+    const out = new Map();
+    if (!l.bank || !l.bases.length) return out;
+    for (const r of rows) {
+      const rec = recommendFor(r, l);
+      if (rec?.best) out.set(r.dedupe_key, { id: rec.best.id, name: rec.best.name, verdict: rec.verdict });
+    }
+    return out;
   }
   const baseById = (id) => {
     const { bases: all, problem } = bases();
@@ -137,5 +184,5 @@ export function tuneService({ dir, store, now = () => new Date().toISOString(), 
   /** Records, newest first, without the job text. */
   const sent = () => files.records().reverse().map(({ jobText, ...r }) => r);
 
-  return { bases, job, run, save, markUsed, rebuild, sent, temp: files.temp, setPairing: files.setPairing, approvals: files.approvals, cleanup: files.cleanup };
+  return { bases, recommend, recommendMany, job, run, save, markUsed, rebuild, sent, temp: files.temp, setPairing: files.setPairing, approvals: files.approvals, cleanup: files.cleanup };
 }

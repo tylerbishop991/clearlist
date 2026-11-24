@@ -117,7 +117,7 @@ test('page and API: in the nav, reached from a job, approve, download, mark used
   app = createApp({ store, dir, port, now: () => NOW, loadProfile: () => { throw new Error('no profile'); } });
   try {
     const jobPage = await call('GET', `/job/${encodeURIComponent(jobKey)}`);
-    assert.ok(jobPage.text.includes(`href="/tune?job=${encodeURIComponent(jobKey)}">Tune résumé</a>`), 'the job page links to the tuner');
+    assert.match(jobPage.text, /id="resume"[\s\S]*Use <b>Backend QA<\/b>[\s\S]*id="t-chg"/, 'the job page shows the résumé, tuned');
     assert.match((await call('GET', '/')).text, /<nav class="tabs"[^]*?href="\/tune"[^]*?<\/nav>/, 'in the main nav while testing');
 
     const page = await call('GET', `/tune?job=${encodeURIComponent(jobKey)}`);
