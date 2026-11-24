@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
+import { DatabaseSync } from 'node:sqlite';
 
 // Freeze time before the app loads: every "now", age and date on the page is the same on every run.
 export const FIXED = Date.parse('2026-11-21T14:00:00Z');
@@ -70,10 +71,62 @@ function seed(store, withData) {
   }
 }
 
+// SAMPLE DATA for the Applications page: made-up applications to this fixture's made-up employers,
+// covering a branch (take-home beside Round 1), every follow-up colour, the same recruiter on two
+// roles, a referral, an offer, a rejection, no reply, a step still waiting for a date, and a very
+// long company and title. It exists only in this fixture (the owner has no applications yet).
+function sampleApplications(store) {
+  const apps = store.applications;
+  const keyOf = (title) => { const r = store.db.prepare('SELECT dedupe_key, id FROM sourced_jobs WHERE title = ? ORDER BY id LIMIT 1').get(title); if (!r) throw new Error(`fixture: no job "${title}"`); return r; };
+  const on = (ymd, hh = 15) => `${ymd}T${String(hh).padStart(2, '0')}:00:00.000Z`;
+  const open = (title, applied, extra = {}) => { const j = keyOf(title); return apps.start({ dedupeKey: j.dedupe_key, jobId: j.id, source: 'manual', appliedAt: on(applied), at: on(applied), ...extra }).id; };
+  const manual = (key, title, company, applied) => apps.start({ dedupeKey: key, source: 'manual', title, company, url: `https://jobs.example/${key}`, appliedAt: on(applied), at: on(applied) }).id;
+  const step = (id, name, date, more = {}) => apps.addStep(id, { name, date, at: on(date || '2026-11-20'), ...more });
+
+  const lake = open('Application Support Analyst', '2026-11-12');
+  step(lake, 'Recruiter screen', '2026-11-17');
+  const r1 = step(lake, 'Round 1 · technical', '2026-11-24', { time: '14:00', at: on('2026-11-18') });
+  step(lake, 'Take-home', '2026-11-27', { parentId: r1.id, at: on('2026-11-18') });
+  apps.setPeople(lake, { recruiter: 'Dana Lee', referral: 'a former telecom colleague', at: on('2026-11-17') });
+  apps.setFollowUp(lake, '2026-11-22', { text: 'Prep: SQL troubleshooting story', at: on('2026-11-18') });
+  const lake2 = manual('sample-lakeshore-data', 'Data Support Analyst', 'Lakeshore Bank', '2026-11-18');
+  apps.setPeople(lake2, { recruiter: 'dana lee', at: on('2026-11-19') });
+  apps.setFollowUp(lake2, '2026-11-25', { text: 'Ask Dana about this one too', at: on('2026-11-19') });
+  const lake3 = manual('sample-lakeshore-prod', 'Production Support Engineer', 'Lakeshore Bank', '2026-11-02');
+  step(lake3, 'Recruiter screen', '2026-11-06');
+  apps.setOutcome(lake3, 'rejected', { at: on('2026-11-13') });
+
+  const red = open('Production Support Analyst', '2026-11-03');
+  step(red, 'Recruiter screen', '2026-11-06'); step(red, 'Round 1 · technical', '2026-11-10'); step(red, 'Round 2 · panel', '2026-11-14');
+  apps.setOutcome(red, 'offer', { at: on('2026-11-19') });
+  apps.setFollowUp(red, '2026-11-21', { text: 'Decide on the offer', at: on('2026-11-19') });
+  apps.addNote(red, 'Offer is $88k, hybrid. They asked for an answer by Monday.', { at: on('2026-11-19') });
+
+  const prairie = open('Technical Support Analyst', '2026-11-10');
+  step(prairie, 'Recruiter screen', '2026-11-14');
+  step(prairie, 'Hiring manager', null, { at: on('2026-11-14') });
+  apps.setFollowUp(prairie, '2026-11-19', { text: 'Chase interview times with the recruiter', at: on('2026-11-14') });
+
+  const trinity = open('Technical Support Engineer', '2026-11-05');
+  apps.setOutcome(trinity, 'no_reply', { at: on('2026-11-20') });
+
+  const long = open('Application Production Support Analyst II for Scheduling and Customer Portal Systems, Northern Region (Hybrid)', '2026-11-12');
+  step(long, 'Recruiter screen', '2026-11-18');
+  step(long, 'Round 1 · technical', null, { at: on('2026-11-18') });
+  apps.addNote(long, 'The recruiter said the team is split between Dallas and Fort Worth and the hiring manager is out until after Thanksgiving, so the first round may slip into December.', { at: on('2026-11-18') });
+
+  const meridian = open('Data Quality Analyst', '2026-11-01');
+  apps.setOutcome(meridian, 'rejected', { at: on('2026-11-15') });
+}
+
 function makeDir(withLogs) {
   // withLogs false: the status banner says no run has finished.
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clearlist-visual-'));
   fs.writeFileSync(path.join(dir, 'profile.json'), JSON.stringify(PROFILE));
+  // SAMPLE Resume Copilot database next to the profile: two applied jobs not yet brought in, one tailored.
+  const copilot = new DatabaseSync(path.join(dir, 'copilot.db'));
+  copilot.exec("CREATE TABLE jobs (id INTEGER PRIMARY KEY, created_at TEXT, company TEXT, title TEXT, url TEXT, ats_score INTEGER, status TEXT); INSERT INTO jobs VALUES (11, '2026-11-08T16:00:00.000Z', 'Bluebonnet Energy', 'IT Support Specialist', 'https://jobs.example/bluebonnet-energy/12', 70, 'applied'), (12, '2026-11-09T16:00:00.000Z', 'Sample Freight Co', 'Support Analyst', 'https://jobs.example/sample-freight/1', 66, 'applied'), (13, '2026-11-10T16:00:00.000Z', 'Sample Freight Co', 'QA Analyst', null, 61, 'tailored');");
+  copilot.close();
   fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ profilePath: path.join(dir, 'profile.json'), matching: { showAt: 55 } }));
   if (withLogs) {
     fs.mkdirSync(path.join(dir, 'logs'));
@@ -100,11 +153,13 @@ function serve(port, withData, withLogs = withData) {
     if (shown[0]) store.recordAction({ dedupeKey: shown[0].dedupe_key, jobId: shown[0].job_id, action: 'not_for_me', reason: 'pay', at: at(2) });
     if (shown[1]) store.recordAction({ dedupeKey: shown[1].dedupe_key, jobId: shown[1].job_id, action: 'applied', at: at(1) });
     if (shown[2]) store.recordAction({ dedupeKey: shown[2].dedupe_key, jobId: shown[2].job_id, action: 'saved', at: at(1) });
+    sampleApplications(store);
   }
   const app = createApp({ store, dir, port, now: () => NOW, loadProfile: () => PROFILE });
   // Visual runs must not change the fixture: decisions and settings are refused.
   const server = http.createServer((req, res) => {
-    if (req.method === 'POST') { res.writeHead(403, { 'content-type': 'text/plain' }); return res.end('read-only fixture'); }
+    // VISUAL_WRITABLE=1 (owner walk-through videos only) lets the sample be changed in memory.
+    if (req.method === 'POST' && process.env.VISUAL_WRITABLE !== '1') { res.writeHead(403, { 'content-type': 'text/plain' }); return res.end('read-only fixture'); }
     return app(req, res);
   });
   return new Promise((resolve) => server.listen(port, '127.0.0.1', () => resolve(server)));

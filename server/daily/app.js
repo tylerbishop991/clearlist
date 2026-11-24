@@ -12,11 +12,14 @@ import { summarize } from '../matching/summary.js';
 import { ACTIONS } from '../sourcing/store.js';
 import { runStatus } from './status.js';
 import { renderToday, renderDone, renderFiltered, renderSettings, NOT_FOR_ME_REASONS } from './render.js';
-import { renderJob, renderJobs, renderCompanies, renderCompany, renderProfile, renderInsights, renderApplications, renderResumes, renderWelcome } from './pages.js';
-import { jobBoard, jobTexts, jobByKey, searchJobs, companies, companyBySlug, insightsInputs, appliedJobs } from '../sourcing/reads.js';
+import { renderJob, renderJobs, renderCompanies, renderCompany, renderProfile, renderInsights, renderResumes, renderWelcome } from './pages.js';
+import { jobBoard, jobTexts, jobByKey, searchJobs, companies, companyBySlug, insightsInputs } from '../sourcing/reads.js';
 import { SKILL_NAMES } from '../matching/summary.js';
 import { DatabaseSync } from 'node:sqlite';
 import { annualPay } from './pay.js';
+import { renderApplications } from './applications-page.js';
+import { copilotApplied, copilotPending, importCopilot } from '../sourcing/copilot-import.js';
+import { isDate } from '../sourcing/applications.js';
 import { boardQuery, boardModel, renderJobsBoard, renderTodayFocus, ghostSigns } from './board.js';
 
 const ALL_LOCATIONS = ['dfw', 'remote_us', 'texas', 'us_other', 'remote_other', 'non_us', 'unknown'];
@@ -161,10 +164,13 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     return { pay: m.pay, skills, gaps: m.demand.filter((d) => !have.has(d.name.toLowerCase())).slice(0, 8), funnel, boards: m.raw.boards, runs: m.raw.runs, jobs: m.raw.jobs.length, target: Number(profile?.payTarget) || null };
   }
   // Résumés: Resume Copilot's database next to the profile file, opened read-only.
+  // Resume Copilot's database: settings.copilotDb, or copilot.db next to the profile.
+  function copilotFile() {
+    try { const settings = loadSettings({ dir }); return settings.copilotDb || (settings.profilePath ? path.join(path.dirname(settings.profilePath), 'copilot.db') : null); } catch { return null; }
+  }
   function resumesModel() {
     const { profile, problem } = currentProfile();
-    let file = null;
-    try { const settings = loadSettings({ dir }); file = settings.copilotDb || (settings.profilePath ? path.join(path.dirname(settings.profilePath), 'copilot.db') : null); } catch { /* settings problem shown on Settings */ }
+    const file = copilotFile();
     if (!file || !fs.existsSync(file)) return { rows: [], counts: null, problem: profile ? 'Resume Copilot\'s database was not found next to your profile.' : problem };
     let db = null;
     try {
@@ -238,6 +244,63 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     return json(res, 200, { ok: true, id });
   }
 
+  // Work on an application: add a step, set the follow-up, the outcome or who you deal with, or
+  // add a note. The store validates each field and answers mistakes with a 400 and its reason.
+  const APP_OPS = ['step', 'follow_up', 'note', 'outcome', 'people'];
+  const optional = (v) => (v === '' || v === undefined ? null : v);
+  async function postApplication(req, res) {
+    const body = await readBody(req);
+    const { id, op } = body;
+    if (!APP_OPS.includes(op)) return json(res, 400, { error: typeof op === 'string' ? `unknown change "${op.slice(0, 40)}"` : 'say what to change (op)' });
+    if (!Number.isSafeInteger(id) || id < 1) return json(res, 400, { error: 'which application? (id)' });
+    const apps = store.applications;
+    const at = now();
+    if (op === 'step') {
+      const step = apps.addStep(id, { name: body.name, date: optional(body.date), time: optional(body.time), parentId: optional(body.parentId), at });
+      return json(res, 200, { ok: true, step: step.id });
+    }
+    // A missing field is a mistake, not "clear it": clearing is an explicit null or blank.
+    if (op === 'follow_up' && !('date' in body)) return json(res, 400, { error: 'a follow-up needs a date (blank clears it)' });
+    if (op === 'outcome' && !('outcome' in body)) return json(res, 400, { error: 'say the outcome (blank is waiting)' });
+    if (op === 'follow_up') apps.setFollowUp(id, optional(body.date), { text: body.text === undefined ? undefined : optional(body.text), at });
+    else if (op === 'note') apps.addNote(id, body.text, { at });
+    else if (op === 'outcome') apps.setOutcome(id, optional(body.outcome), { at });
+    else apps.setPeople(id, { recruiter: body.recruiter, referral: body.referral, at });
+    return json(res, 200, { ok: true });
+  }
+
+  // Bring in what you marked Applied in Resume Copilot (read-only there; idempotent here).
+  async function postImport(req, res) {
+    await readBody(req);
+    const { rows, problem } = copilotApplied(copilotFile());
+    if (problem) return json(res, 400, { error: problem });
+    return json(res, 200, { ok: true, ...importCopilot(store, rows, { at: now() }) });
+  }
+
+  // An application you made somewhere Clearlist never saw: company, role, an optional link and the day.
+  async function postNewApplication(req, res) {
+    const body = await readBody(req);
+    const text = (v, max, what, required) => {
+      if (v == null || v === '') { if (required) throw Object.assign(new Error(`say the ${what}`), { status: 400 }); return null; }
+      if (typeof v !== 'string') throw Object.assign(new Error(`the ${what} must be text`), { status: 400 });
+      const t = v.replace(/\0/g, '').trim();
+      if (!t && required) throw Object.assign(new Error(`say the ${what}`), { status: 400 });
+      return t ? Array.from(t).slice(0, max).join('') : null;
+    };
+    const company = text(body.company, 200, 'company', true);
+    const title = text(body.title, 300, 'role', true);
+    const link = text(body.url, 2000, 'link', false);
+    if (link && !/^https?:\/\/[^\s]+$/i.test(link)) return json(res, 400, { error: 'a link starts with http:// or https://' });
+    const day = body.appliedOn == null || body.appliedOn === '' ? localDate(now()) : body.appliedOn;
+    if (!isDate(day)) return json(res, 400, { error: 'the day you applied is YYYY-MM-DD' });
+    if (day > localDate(now())) return json(res, 400, { error: 'the day you applied cannot be in the future' });
+    // Noon local on that day, so the date reads the same in every view.
+    const appliedAt = new Date(`${day}T12:00:00`).toISOString();
+    const key = `manual:${company.toLowerCase()}|${title.toLowerCase()}`;
+    const out = store.applications.start({ dedupeKey: key, source: 'manual', title, company, url: link, appliedAt, at: now() });
+    return json(res, 200, { ok: true, id: out.id, created: out.created });
+  }
+
   async function postSettings(req, res) {
     const body = await readBody(req);
     const patch = {};
@@ -274,6 +337,9 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         if (!String(req.headers['content-type'] || '').startsWith('application/json')) return send(res, 415, 'text/plain', 'JSON only');
         if (url.pathname === '/api/action') return await postAction(req, res);
         if (url.pathname === '/api/settings') return await postSettings(req, res);
+        if (url.pathname === '/api/application') return await postApplication(req, res);
+        if (url.pathname === '/api/applications/import') return await postImport(req, res);
+        if (url.pathname === '/api/applications/new') return await postNewApplication(req, res);
         return send(res, 404, 'text/plain', 'not found');
       }
       if (req.method !== 'GET') return send(res, 405, 'text/plain', 'method not allowed');
@@ -292,9 +358,11 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
       let today = null;
       if (needsToday) today = todayModel();
       else if (url.pathname !== '/api/status') { try { today = todayModel(); } catch { today = null; } }
-      let applied = null;
-      try { applied = store.db ? appliedJobs(store.db) : null; } catch { applied = null; }
-      const page = { status, nonce, now: t, nav: today ? { ...today.nav, applied: applied ? applied.length : null } : null };
+      // Applications: the open ones count in the nav; the page lists them all.
+      let apps = null;
+      try { apps = store.applications ? store.applications.list() : null; } catch { apps = null; }
+      const openApps = apps ? apps.filter((a) => a.outcome == null || a.outcome === 'offer').length : null;
+      const page = { status, nonce, now: t, nav: today ? { ...today.nav, applied: openApps } : null };
       if (url.pathname === '/') { const rows = todayRows(today); return html(renderTodayFocus({ ...page, rows, ctx: paneCtx(rows), counts: today.counts })); }
       if (url.pathname === '/done') return html(renderDone({ ...page, done: today.done, saved: today.shown.filter((r) => r.action?.action === 'saved'), decidedEarlier: today.decidedEarlier }));
       if (url.pathname === '/filtered') return html(renderFiltered({ ...page, ...filteredModel() }));
@@ -345,7 +413,11 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
       }
       if (url.pathname === '/profile') return html(renderProfile({ ...page, model: profileModel() }));
       if (url.pathname === '/insights') return html(renderInsights({ ...page, model: insightsModel() }));
-      if (url.pathname === '/applications') return html(renderApplications({ ...page, model: { applied: applied || [] } }));
+      if (url.pathname === '/applications') {
+        if (!apps) apps = store.applications.list(); // a store problem shows as an error here, not as "no applications"
+        const copilot = copilotApplied(copilotFile());
+        return html(renderApplications({ ...page, model: { apps, copilot: { pending: copilot.problem ? 0 : copilotPending(store, copilot.rows).length } } }));
+      }
       if (url.pathname === '/resumes') return html(renderResumes({ ...page, model: resumesModel() }));
       if (url.pathname === '/welcome') return html(renderWelcome({ ...page, model: welcomeModel() }));
       if (url.pathname === '/api/status') return json(res, 200, status);
