@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { proposeFacts, EXTRACT_SCHEMA } from '../../server/resume/extract.js';
+import { proposeFacts } from '../../server/resume/extract.js';
 import { SOURCES, sampleBank } from './sample-bank.js';
 
 const proposal = {
@@ -24,7 +24,7 @@ test('proposed facts: only word-for-word quotes survive, all start as proposed, 
   const llm = { async call(step, req) { calls.push({ step, ...req }); return { value: proposal, usage: {} }; } };
   const previous = sampleBank();
   const out = await proposeFacts({ sources: { ...SOURCES, 'more.md': 'Never touched Kubernetes networking at all.\nRan smoke tests on every release candidate build.' }, llm, previous });
-  assert.equal(calls[0].schema, EXTRACT_SCHEMA);
+  assert.ok(calls[0].schema.properties.facts.items.properties.tools.items.enum.includes('Jenkins'), 'tools limited to the user vocabulary');
   assert.match(calls[0].skill, /Skill: building a fact bank/);
   assert.match(calls[0].user, /=== FILE: notes.md ===/);
   assert.deepEqual(out.dropped.map((d) => d.quote), ['role X', 'Approved 200+ deployment requests.'], 'a role with unreadable dates and a quote not in the notes are dropped');

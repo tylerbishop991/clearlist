@@ -2,24 +2,27 @@
 // way past them. Each check returns errors (the line is rejected) and flags (sent to the auditor).
 // Where a list can't be complete (verbs, names), the rule is an allowlist: a strong word or a name
 // is accepted only when a cited fact itself uses it.
-import { ALIASES, BROADER, VERBS, verbLevel, lemma, BANNED, INTENSIFIERS, HEDGES, NUMBER_WORDS, MAGNITUDE_WORDS, CASE_SENSITIVE_TOOLS, COMMON_CAPS } from './vocab.js';
+import { VERBS, verbLevel, lemma, BANNED, INTENSIFIERS, HEDGES, NUMBER_WORDS, MAGNITUDE_WORDS, COMMON_CAPS, DEFAULT_VOCAB } from './vocab.js';
 
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const words = (s) => String(s).trim().split(/\s+/).filter(Boolean);
 const bare = (w) => String(w).toLowerCase().replace(/[^a-z0-9#+-]/g, '');
 const flat = (s) => String(s).toLowerCase().replace(/[^a-z0-9#+]/g, '');
 
-// Every surface form, longest first, so "Oracle SQL" wins over "SQL" and "SQL Server" over "SQL".
-const SURFACES = Object.entries(ALIASES).flatMap(([canon, forms]) => forms.map((f) => ({ canon, f })))
-  .sort((a, b) => b.f.length - a.f.length);
+// Every surface form, longest first, so "Oracle SQL" wins over "SQL" and "SQL Server" over "SQL". One list per vocabulary.
+const surfaceCache = new WeakMap();
+const surfaces = (vocab) => {
+  if (!surfaceCache.has(vocab)) surfaceCache.set(vocab, Object.entries(vocab.aliases).flatMap(([canon, forms]) => forms.map((f) => ({ canon, f }))).sort((a, b) => b.f.length - a.f.length));
+  return surfaceCache.get(vocab);
+};
 
 /** Tools named in a line, as canonical names; any case (except tool names that are everyday words), and inside slash lists. */
-export function findTools(text) {
+export function findTools(text, vocab = DEFAULT_VOCAB) {
   const t = String(text);
   const taken = new Array(t.length).fill(false);
   const found = [];
-  for (const { canon, f } of SURFACES) {
-    const re = new RegExp(`(?<![\\w#+.])${esc(f)}(?![\\w#+])`, CASE_SENSITIVE_TOOLS.has(canon) ? 'g' : 'gi');
+  for (const { canon, f } of surfaces(vocab)) {
+    const re = new RegExp(`(?<![\\w#+.])${esc(f)}(?![\\w#+])`, vocab.caseSensitive.has(canon) ? 'g' : 'gi');
     for (const m of t.matchAll(re)) {
       const s = m.index, e = s + m[0].length;
       if (taken.slice(s, e).some(Boolean)) continue;
@@ -131,7 +134,7 @@ const SLOT_ONLY = { own: 3, owns: 3, design: 3, designs: 3, direct: 3, directs: 
  * the main fact from the plan, whatever order the writer listed them in. `excludedPhrases` are
  * the words your exclusions rule out anywhere on the page.
  */
-export function checkBullet(bullet, facts, { excluded = new Set(), excludedPhrases = [], maxWords = 25, summary = false, primaryId = null, gapTerms = [] } = {}) {
+export function checkBullet(bullet, facts, { excluded = new Set(), excludedPhrases = [], maxWords = 25, summary = false, primaryId = null, gapTerms = [], vocab = DEFAULT_VOCAB } = {}) {
   const errors = [], flags = [];
   const text = String(bullet?.text || '').trim();
   let ids = Array.isArray(bullet?.factIds) ? [...bullet.factIds] : [];
@@ -175,9 +178,9 @@ export function checkBullet(bullet, facts, { excluded = new Set(), excludedPhras
 
   // Tools: named in a cited fact, or a broader term for one; never an excluded tool, in any form.
   const allowed = new Set();
-  for (const f of cited) for (const t of f.tools || []) { allowed.add(t); for (const b of BROADER[t] || []) allowed.add(b); }
+  for (const f of cited) for (const t of f.tools || []) { allowed.add(t); for (const b of vocab.broader[t] || []) allowed.add(b); }
   const toolAt = new Set();
-  for (const t of findTools(text)) {
+  for (const t of findTools(text, vocab)) {
     for (let i = t.at; i < t.at + t.surface.length; i++) toolAt.add(i);
     if (excluded.has(t.canon)) errors.push(`${t.surface} is excluded: you don't claim it`);
     else if (!allowed.has(t.canon)) errors.push(`${t.surface} is not in the cited facts`);
@@ -185,7 +188,7 @@ export function checkBullet(bullet, facts, { excluded = new Set(), excludedPhras
   // "Dockerized", "My SQL", "docker-compose": an excluded tool's name inside other words still counts.
   const flatText = flat(text);
   for (const canon of excluded) {
-    for (const f of ALIASES[canon] || [canon]) {
+    for (const f of vocab.aliases[canon] || [canon]) {
       if (flat(f).length >= 4 && flatText.includes(flat(f)) && !errors.some((e) => e.includes('excluded'))) errors.push(`"${f}" is excluded: you don't claim it`);
     }
   }

@@ -160,3 +160,18 @@ export const CASE_SENSITIVE_TOOLS = new Set(['Helm', 'Bash', 'Windows', 'Cypress
 
 /** Capitalised words a line may use without a fact naming them (they are not tools or employers). */
 export const COMMON_CAPS = new Set(['QA', 'API', 'APIs', 'UI', 'UX', 'CI', 'CD', 'IT', 'US', 'U.S.', 'I', 'SLA', 'SLAs', 'KPI', 'KPIs', 'E2E', 'REST', 'JSON', 'CSV', 'HTML', 'CSS', 'HTTP', 'HTTPS', 'URL', 'UAT', 'SIT', 'SDLC', 'Agile', 'Scrum', 'Kanban', 'B.S.', 'M.S.', 'English', 'Spanish']);
+
+/**
+ * The vocabulary for one user: the shared tool names plus the user's own additions
+ * (bank.vocab = { aliases: { Canon: [forms] }, broader: { Canon: [Broader] }, caseSensitive: [Canon] }).
+ * A user can add tools the shared list lacks; nothing a user adds can loosen a shared rule.
+ */
+export function vocabFor(bank) {
+  const own = bank?.vocab || {};
+  const aliases = { ...ALIASES };
+  for (const [canon, forms] of Object.entries(own.aliases || {})) aliases[canon] = [...new Set([...(aliases[canon] || []), canon, ...forms])];
+  const broader = { ...BROADER };
+  for (const [canon, up] of Object.entries(own.broader || {})) broader[canon] = [...new Set([...(broader[canon] || []), ...up])];
+  return { aliases, broader, caseSensitive: new Set([...CASE_SENSITIVE_TOOLS, ...(own.caseSensitive || [])]) };
+}
+export const DEFAULT_VOCAB = vocabFor(null);

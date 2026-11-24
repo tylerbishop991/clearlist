@@ -1,35 +1,48 @@
 // The résumé agent from the command line (the review screen in Clearlist comes later).
-//   node scripts/resume-agent.mjs propose <notes file> [...]       propose facts and roles from your notes
-//   node scripts/resume-agent.mjs facts                            everything in the bank, with what you'd confirm
-//   node scripts/resume-agent.mjs confirm F1 role:qa ... | reject F3 ...
-//   node scripts/resume-agent.mjs identity --name "..." --headline "..." --contact "a" --contact "b"
-//   node scripts/resume-agent.mjs tailor --job <dedupe key> | --file <posting.txt> [--cap 2.5]
-// Needs ANTHROPIC_API_KEY (or a saved `ant` login) for propose and tailor; each run stops at its cap.
+// Every line on a résumé is one you approved; tracks are your few résumés, each a playlist of lines.
+//
+//   Facts      propose <notes file> [...]  · facts · confirm F1 role:qa ... · reject F3 ...
+//   About you  identity --name "..." --headline "..." --contact a --contact b
+//              goals --role "QA Analyst" --role "Junior SRE" [--notes "..."]
+//              section role:qa sre "Pre-production support, about 8 months, alongside QA"
+//              swap "AWS EKS" "Kubernetes (AWS EKS)"
+//   Tracks     draft [--cap 2.5]   (one paid call: proposes tracks and their lines)
+//              lines [--all] · approve L3 L4 [--force] · reject L5 · swapline L3 <swap number>
+//              addline bullet|summary|headline|skills "text" [--role qa] [--section sre] [--facts F1,F2]   (your own wording)
+//              track <id> "<name>" --target "QA Analyst" --use L1,L2,...   (build or rearrange a track yourself)
+//              tracks · page <track> [--preview] · approve-page <track>
+//   Jobs       match --job <dedupe key> | --file <posting.txt>   (no model call) · gaps
+// propose and draft need ANTHROPIC_API_KEY (or a saved `ant` login); each run stops at its cap.
 import fs from 'node:fs';
 import path from 'node:path';
-import crypto from 'node:crypto';
 import { parseArgs } from 'node:util';
 import { dataDir } from '../server/config.js';
-import { loadBank, saveBank, setStatus, conflicts, quoteProblems, metadataProblems } from '../server/resume/facts.js';
+import { loadBank, saveBank, setStatus, conflicts, quoteProblems, metadataProblems, shapeProblems } from '../server/resume/facts.js';
 import { proposeFacts } from '../server/resume/extract.js';
-import { tailor } from '../server/resume/agent.js';
+import { draftTracks } from '../server/resume/agent.js';
+import { setLineStatus, approvalProblem, swapLine, addLine } from '../server/resume/lines.js';
+import { trackPage, approvePage, matchJob, recurringGaps } from '../server/resume/tracks.js';
 import { createClaude } from '../server/resume/claude.js';
 import { isMain } from '../server/is-main.js';
 
 const usd = (n) => `$${n.toFixed(2)}`;
-const sourcesFile = (dir) => path.join(dir, 'resume', 'sources.json');
-const lockFile = (dir) => path.join(dir, 'resume', 'propose.lock');
+const R = (dir, ...p) => path.join(dir, 'resume', ...p);
+const sourcesFile = (dir) => R(dir, 'sources.json');
+const lockFile = (dir) => R(dir, 'bank.lock');
 
-/** Quotes are matched by file name, so two notes files may never share one. */
-function clashes(files) {
+/** Quotes are matched by file name, so two notes files may never share one. A moved file replaces its old path. */
+function mergeSources(known, added) {
   const byName = new Map();
-  for (const f0 of files) {
-    const f = path.resolve(f0);
-    const name = path.basename(f).toLowerCase();
-    if (byName.has(name) && byName.get(name).toLowerCase() !== f.toLowerCase()) return `two notes files are both named ${path.basename(f)} (${byName.get(name)} and ${f}); rename one`;
+  for (const f0 of [...known, ...added]) {
+    const f = path.resolve(f0), name = path.basename(f).toLowerCase();
+    const prev = byName.get(name);
+    if (prev && prev.toLowerCase() !== f.toLowerCase()) {
+      if (fs.existsSync(prev)) throw new Error(`two notes files are both named ${path.basename(f)} (${prev} and ${f}); rename one`);
+      console.log(`note: ${prev} has moved; using ${f}`);
+    }
     byName.set(name, f);
   }
-  return null;
+  return [...byName.values()];
 }
 /** The notes files as { name: text }. A file that has moved is reported and skipped, not fatal. */
 function readSources(files, warn = true) {
@@ -37,67 +50,99 @@ function readSources(files, warn = true) {
   for (const f of files) {
     try { out[path.basename(f)] = fs.readFileSync(f, 'utf8'); } catch (err) {
       if (err.code !== 'ENOENT') throw err;
-      if (warn) console.log(`note: ${f} is missing; facts quoted from it can't be confirmed until it's back`);
+      if (warn) console.log(`note: ${f} is missing; facts quoted from it can't be confirmed until it's back (propose it again from its new place)`);
     }
   }
   return out;
 }
 const knownSources = (dir) => (fs.existsSync(sourcesFile(dir)) ? JSON.parse(fs.readFileSync(sourcesFile(dir), 'utf8')) : []);
 
-/** Commands that change the bank wait for no one: they refuse while a propose run holds the bank. */
+/** True if a process with this pid is running. */
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+/** Commands that change the bank refuse while a paid run holds it; a lock left by a run that died is cleared. */
 function assertUnlocked(dir) {
-  if (fs.existsSync(lockFile(dir))) throw new Error(`a propose run is updating the bank; wait for it to finish (or, if none is running, delete ${lockFile(dir)})`);
+  if (!fs.existsSync(lockFile(dir))) return;
+  const pid = Number(fs.readFileSync(lockFile(dir), 'utf8'));
+  if (pid && alive(pid)) throw new Error(`a paid run (process ${pid}) is updating the bank; wait for it to finish`);
+  fs.rmSync(lockFile(dir), { force: true });
+  console.log('note: cleared a lock left by a run that stopped early');
+}
+async function withLock(dir, fn) {
+  assertUnlocked(dir);
+  fs.mkdirSync(path.dirname(lockFile(dir)), { recursive: true });
+  fs.writeFileSync(lockFile(dir), String(process.pid), { flag: 'wx' });
+  try { return await fn(); } finally { fs.rmSync(lockFile(dir), { force: true }); }
+}
+/** Refuse before paying for a call whose result couldn't be saved. */
+function assertSavable(bank) {
+  const p = shapeProblems(bank);
+  if (p.length) throw new Error(`fix the bank first (nothing was sent): ${p[0]}`);
 }
 
-/** An output name no earlier run used: time to the second, company, title and a hash of the posting. */
-function outputName(outDir, job) {
-  const slug = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30);
-  const hash = crypto.createHash('sha1').update(String(job.text)).digest('hex').slice(0, 6);
-  const base = `${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}-${slug(job.company) || 'job'}-${slug(job.title) || 'posting'}-${hash}`;
-  let name = base;
-  for (let i = 2; fs.existsSync(path.join(outDir, `${name}.md`)); i++) name = `${base}-${i}`;
-  return name;
+/** A draft line with the words its facts don't use marked [like this], so additions stand out. */
+function marked(bank, line) {
+  const facts = new Map(bank.facts.map((f) => [f.id, f]));
+  const key = (w) => w.toLowerCase().replace(/[^a-z0-9#+%]/g, '');
+  const known = new Set((line.factIds || []).flatMap((id) => `${facts.get(id)?.claim || ''} ${facts.get(id)?.source?.quote || ''}`.split(/\s+/).map(key)));
+  return line.text.split(/(\s+)/).map((w) => { const k = key(w); return !k || known.has(k) || k.length < 4 ? w : `[${w}]`; }).join('');
 }
 
 async function main() {
   const { values, positionals } = parseArgs({ allowPositionals: true, options: {
     job: { type: 'string' }, file: { type: 'string' }, cap: { type: 'string', default: '2.5' },
-    name: { type: 'string' }, headline: { type: 'string' }, contact: { type: 'string', multiple: true } } });
+    name: { type: 'string' }, headline: { type: 'string' }, contact: { type: 'string', multiple: true },
+    role: { type: 'string', multiple: true }, notes: { type: 'string' }, section: { type: 'string' }, facts: { type: 'string' },
+    target: { type: 'string', multiple: true }, use: { type: 'string' },
+    force: { type: 'boolean', default: false }, preview: { type: 'boolean', default: false }, all: { type: 'boolean', default: false } } });
   const [cmd, ...rest] = positionals;
   const dir = dataDir();
   const cap = Number(values.cap);
-  if ((cmd === 'propose' || cmd === 'tailor') && !(Number.isFinite(cap) && cap > 0)) throw new Error(`--cap must be a positive number of dollars, not ${values.cap}`);
+  if ((cmd === 'propose' || cmd === 'draft') && !(Number.isFinite(cap) && cap > 0)) throw new Error(`--cap must be a positive number of dollars, not ${values.cap}`);
   let llm = null;
+  const save = (bank) => { saveBank(dir, bank); };
   try {
     if (cmd === 'propose') {
       if (!rest.length) throw new Error('name the notes files to read');
-      assertUnlocked(dir);
-      const files = [...new Map([...knownSources(dir), ...rest].map((f) => [path.resolve(f).toLowerCase(), path.resolve(f)])).values()];
-      const clash = clashes(files);
-      if (clash) throw new Error(clash);
+      const files = mergeSources(knownSources(dir), rest);
       const sources = readSources(rest.map((f) => path.resolve(f)), false);
       for (const f of rest) if (sources[path.basename(f)] == null) throw new Error(`can't read ${f}`);
-      fs.mkdirSync(path.dirname(lockFile(dir)), { recursive: true });
-      fs.writeFileSync(lockFile(dir), String(process.pid), { flag: 'wx' });
-      try {
+      await withLock(dir, async () => {
         const bank = loadBank(dir);
+        assertSavable(bank);
         llm = createClaude({ capUsd: cap });
         const out = await proposeFacts({ sources, llm, previous: bank });
-        saveBank(dir, out.bank);
+        save(out.bank);
         fs.writeFileSync(sourcesFile(dir), JSON.stringify(files, null, 2));
         console.log(`${out.added} new facts proposed; the bank has ${out.bank.facts.length} facts and ${out.bank.roles.length} roles.`);
         for (const d of out.dropped) console.log(`dropped: ${d.problem}: ${d.quote}`);
         for (const c of out.conflicts) console.log(`for you to decide: ${c}`);
         for (const h of out.headlines) console.log(`suggested header line: ${h}`);
-      } finally { fs.rmSync(lockFile(dir), { force: true }); }
+      });
+      return;
+    }
+    if (cmd === 'draft') {
+      await withLock(dir, async () => {
+        const bank = loadBank(dir);
+        assertSavable(bank);
+        llm = createClaude({ capUsd: cap });
+        const out = await draftTracks({ bank, llm, onStep: (s) => console.log(`... ${s}`) });
+        save(out.bank);
+        console.log(`${out.tracks.length} track(s) drafted (${out.tracks.join(', ') || 'none'}), ${out.added} new line(s) to review: run "lines".`);
+        for (const n of out.notes) console.log(`note: ${n}`);
+      });
       return;
     }
     const bank = loadBank(dir);
+    const change = (fn) => { assertUnlocked(dir); fn(); save(bank); };
     if (cmd === 'facts') {
       const sources = readSources(knownSources(dir));
       const bad = new Map(quoteProblems(bank, sources).map((p) => [p.id, p.problem]));
       console.log(`${bank.identity.name || '(no name set)'} | ${bank.identity.headlineDefault || '(no header line set)'}`);
-      for (const r of bank.roles) console.log(`role:${r.id} ${r.status || 'proposed'}  ${r.title}, ${r.employer}  ${r.start} to ${r.end || 'now'}  ${r.location || ''}`);
+      console.log(`goals: ${(bank.goals?.targetRoles || []).join(', ') || '(none set: use "goals --role")'}`);
+      for (const r of bank.roles) {
+        console.log(`role:${r.id} ${r.status || 'proposed'}  ${r.title}, ${r.employer}  ${r.start} to ${r.end || 'now'}  ${r.location || ''}`);
+        for (const s of r.sections || []) console.log(`   section ${s.id}: ${s.label}`);
+      }
       for (const f of bank.facts) {
         const role = bank.roles.find((r) => r.id === f.roleId);
         const meta = metadataProblems(f);
@@ -105,34 +150,131 @@ async function main() {
         console.log(`\n${f.id} ${f.status} ${f.kind}${role ? ` at ${role.employer} (${role.title}, role:${role.id})` : f.roleId ? ` (unknown role ${f.roleId})` : ''}: ${f.claim}`);
         console.log(`   from ${f.source.file}: "${f.source.quote}"${warn.length ? `  [${warn.join('; ')}]` : ''}`);
         console.log(`   strongest verb ${f.verbCeiling}; numbers ${(f.numbers || []).map((x) => `${x.estimate ? '~' : ''}${x.value}${x.atLeast ? '+' : ''} ${x.unit}`).join(', ') || 'none'}; tools ${(f.tools || []).join(', ') || 'none'}${f.forbid?.length ? `; never say ${f.forbid.join(' / ')}` : ''}`);
-        for (const v of f.variants || []) console.log(`   wording: ${v}`);
       }
       for (const c of conflicts(bank)) console.log(`conflict: ${c.problem}`);
       return;
     }
-    if (cmd === 'confirm' || cmd === 'reject') {
-      assertUnlocked(dir);
-      if (!rest.length) throw new Error(`name the facts or roles to ${cmd}`);
-      // Only confirming needs the notes (to check each quote); rejecting never does.
-      const sources = cmd === 'confirm' ? readSources(knownSources(dir)) : null;
-      for (const id of rest) setStatus(bank, id, cmd === 'confirm' ? 'confirmed' : 'rejected', sources);
-      saveBank(dir, bank);
-      console.log(`${cmd}ed ${rest.join(', ')}`);
+    if (cmd === 'confirm' || cmd === 'reject' || cmd === 'approve') {
+      if (!rest.length) throw new Error(`name what to ${cmd}`);
+      // Facts (F..) and roles (role:..) are confirmed against your notes; lines (L..) are approved.
+      const needsNotes = cmd === 'confirm' || (cmd === 'approve' && rest.some((id) => !/^L\d+$/.test(id)));
+      const sources = needsNotes ? readSources(knownSources(dir)) : null;
+      change(() => {
+        for (const id of rest) {
+          if (/^L\d+$/.test(id)) setLineStatus(bank, id, cmd === 'reject' ? 'rejected' : 'approved', { force: values.force });
+          else setStatus(bank, id, cmd === 'reject' ? 'rejected' : 'confirmed', sources);
+        }
+      });
+      console.log(`${cmd === 'reject' ? 'rejected' : cmd === 'approve' ? 'approved' : 'confirmed'} ${rest.join(', ')}`);
       return;
     }
     if (cmd === 'identity') {
-      assertUnlocked(dir);
       if (values.name == null && values.headline == null && !values.contact) throw new Error('give --name, --headline or --contact');
-      if (values.name != null) bank.identity.name = values.name;
-      if (values.headline != null) bank.identity.headlineDefault = values.headline;
-      if (values.contact) bank.identity.contact = values.contact;
-      saveBank(dir, bank);
+      change(() => {
+        if (values.name != null) bank.identity.name = values.name;
+        if (values.headline != null) bank.identity.headlineDefault = values.headline;
+        if (values.contact) bank.identity.contact = values.contact;
+      });
       console.log('saved');
       return;
     }
-    if (cmd === 'tailor') {
+    if (cmd === 'goals') {
+      if (!values.role && values.notes == null) throw new Error('give --role (repeatable) and/or --notes');
+      change(() => { bank.goals = { targetRoles: values.role || bank.goals?.targetRoles || [], notes: values.notes ?? bank.goals?.notes ?? '' }; });
+      console.log(`goals: ${bank.goals.targetRoles.join(', ')}`);
+      return;
+    }
+    if (cmd === 'section') {
+      const [roleRef, id, label] = rest;
+      const role = bank.roles.find((r) => `role:${r.id}` === roleRef || r.id === roleRef);
+      if (!role || !id || !label) throw new Error('usage: section role:<id> <section id> "<label you wrote>"');
+      change(() => { role.sections = [...(role.sections || []).filter((s) => s.id !== id), { id, label }]; });
+      console.log(`role ${role.id} section ${id}: ${label}`);
+      return;
+    }
+    if (cmd === 'swap') {
+      const [from, to] = rest;
+      if (!from || !to) throw new Error('usage: swap "<from>" "<to>"');
+      change(() => { bank.swaps = [...(bank.swaps || []), { from, to }]; });
+      console.log(`swap ${bank.swaps.length - 1}: "${from}" -> "${to}"`);
+      return;
+    }
+    if (cmd === 'swapline') {
+      let out;
+      change(() => { out = swapLine(bank, rest[0], Number(rest[1])); });
+      console.log(out.added ? `new line ${out.line.id} to review: ${out.line.text}` : `that wording is already ${out.line.id} (${out.line.status})`);
+      return;
+    }
+    if (cmd === 'addline') {
+      const [kind, text] = rest;
+      let out;
+      change(() => { out = addLine(bank, { kind, text, factIds: (values.facts || '').split(',').map((x) => x.trim()).filter(Boolean), roleId: values.role?.[0] || null, sectionId: values.section || null, origin: 'you' }); });
+      console.log(out.added ? `added ${out.line.id} (proposed; approve it when you're happy)` : `that wording is already ${out.line.id} (${out.line.status})`);
+      for (const e of out.line.checks?.errors || []) console.log(`   PROBLEM: ${e}`);
+      return;
+    }
+    if (cmd === 'track') {
+      // You build or rearrange a track yourself: lines go to their slot by kind, in the order you give them.
+      const [id, name] = rest;
+      if (!id || !values.use) throw new Error('usage: track <id> "<name>" --target "<title>" --use L1,L2,...');
+      const ids = values.use.split(',').map((x) => x.trim()).filter(Boolean);
+      const byId = new Map((bank.lines || []).map((l) => [l.id, l]));
+      for (const x of ids) if (!byId.has(x)) throw new Error(`no line ${x}`);
+      const of = (k) => ids.filter((x) => byId.get(x).kind === k);
+      change(() => {
+        bank.tracks ||= [];
+        const old = bank.tracks.find((t) => t.id === id);
+        const t = { id, name: name || old?.name || id, why: old?.why || '', status: 'proposed', targets: values.target || old?.targets || [], headlineId: of('headline')[0] || null, summaryIds: of('summary'), bulletIds: of('bullet'), skillsIds: of('skills'), page: null };
+        bank.tracks = [...bank.tracks.filter((x) => x.id !== id), t];
+      });
+      console.log(`track ${id} saved; approve its page once every line is approved`);
+      return;
+    }
+    if (cmd === 'lines') {
+      const facts = new Map(bank.facts.map((f) => [f.id, f]));
+      const used = new Map();
+      for (const t of bank.tracks || []) for (const id of [t.headlineId, ...(t.summaryIds || []), ...(t.bulletIds || []), ...(t.skillsIds || [])].filter(Boolean)) used.set(id, [...(used.get(id) || []), t.id]);
+      for (const l of bank.lines || []) {
+        if (!values.all && l.status !== 'proposed' && !approvalProblem(bank, l)) continue;
+        const stale = l.status === 'approved' ? approvalProblem(bank, l) : null;
+        console.log(`\n${l.id} ${stale ? 'needs re-approval' : l.status} ${l.kind}${l.roleId ? ` under ${l.roleId}${l.sectionId ? `/${l.sectionId}` : ''}` : ''}  (tracks: ${(used.get(l.id) || []).join(', ') || 'none'})`);
+        console.log(`   ${marked(bank, l)}`);
+        for (const id of l.factIds || []) { const f = facts.get(id); if (f) console.log(`   ${id}: "${f.source.quote}"`); }
+        for (const e of l.checks?.errors || []) console.log(`   PROBLEM: ${e}`);
+        for (const n of l.checks?.flags || []) console.log(`   note: ${n}`);
+      }
+      console.log('\nWords in [brackets] are not in the cited facts. Approve with "approve L..", reject with "reject L..".');
+      return;
+    }
+    if (cmd === 'tracks') {
+      for (const t of bank.tracks || []) {
+        const p = trackPage(bank, t.id, { preview: true });
+        const final = trackPage(bank, t.id).ok;
+        console.log(`${t.id}  ${t.name}  ${final ? 'ready' : `${p.problems.length} thing(s) to do`}  catches: ${(t.targets || []).join(', ')}`);
+        if (t.why) console.log(`   ${t.why}`);
+      }
+      return;
+    }
+    if (cmd === 'page') {
+      const p = trackPage(bank, rest[0], { preview: values.preview });
+      if (!values.preview && !p.ok) throw new Error(`track ${rest[0]} isn't final: ${p.problems.join('; ')} (use --preview to see it with drafts marked)`);
+      const out = R(dir, 'out');
+      fs.mkdirSync(out, { recursive: true });
+      const file = path.join(out, `${rest[0]}${values.preview ? '-preview' : ''}.md`);
+      fs.writeFileSync(file, p.markdown);
+      console.log(p.markdown);
+      for (const x of p.problems) console.log(`to do: ${x}`);
+      console.log(`Saved ${file}`);
+      return;
+    }
+    if (cmd === 'approve-page') {
+      change(() => { approvePage(bank, rest[0]); });
+      console.log(`approved the ${rest[0]} page as a whole`);
+      return;
+    }
+    if (cmd === 'match') {
       let job;
-      if (values.file) job = { title: '', company: '', text: fs.readFileSync(values.file, 'utf8') };
+      if (values.file) job = { title: rest.join(' '), text: fs.readFileSync(values.file, 'utf8') };
       else if (values.job) {
         const { openStore } = await import('../server/sourcing/store.js');
         const store = openStore(path.join(dir, 'sourcing.db'));
@@ -140,29 +282,30 @@ async function main() {
         store.close();
         if (!j) throw new Error(`no job ${values.job}`);
         job = { title: j.title || '', company: j.company || '', text: j.description || '' };
-      } else throw new Error('give --job <dedupe key> or --file <posting.txt>');
-      if (String(job.text).trim().length < 200) throw new Error('the posting has no description to tailor to (under 200 characters); use --file with the posting text');
-      const outDir = path.join(dir, 'resume', 'out');
-      fs.mkdirSync(outDir, { recursive: true });
-      llm = createClaude({ capUsd: cap });
-      const out = await tailor({ job, bank, llm, onStep: (s) => console.log(`... ${s}`) });
-      const name = outputName(outDir, job);
-      fs.writeFileSync(path.join(outDir, `${name}.md`), out.markdown);
-      fs.writeFileSync(path.join(outDir, `${name}.json`), JSON.stringify(out, null, 2));
-      console.log(`\n${out.markdown}`);
-      for (const r of out.report) if (r.history.length) console.log(`${r.id}: ${r.history.map((h) => h.step).join(' -> ')}`);
-      if (out.removed.length) console.log(`left out (no true wording passed): ${out.removed.join(', ')}`);
-      for (const e of out.keywords.errors) console.log(`KEYWORD PROBLEM: ${e}`);
-      for (const f of out.keywords.flags) console.log(`keyword note: ${f}`);
-      console.log(`Gaps (private): ${out.gaps.map((g) => `${g.requirement} (${g.angle})`).join('; ') || 'none'}`);
-      console.log(`Saved ${path.join(outDir, name)}.md and .json`);
+      } else throw new Error('give --job <dedupe key> or --file <posting.txt> [title words]');
+      const m = matchJob(bank, job);
+      console.log(`${m.verdict.toUpperCase()}${m.best ? `: ${m.best.name} (${m.best.trackId})` : ''}${m.runnerUp ? `, or ${m.runnerUp.name}` : ''}`);
+      if (m.best) {
+        console.log(`   you don't have: ${m.best.dontHave.join(', ') || 'nothing they list'}`);
+        console.log(`   you have, not on this page: ${m.best.notOnPage.join(', ') || 'nothing'}`);
+      }
+      fs.mkdirSync(R(dir), { recursive: true });
+      fs.appendFileSync(R(dir, 'matches.jsonl'), `${JSON.stringify({ at: new Date().toISOString(), job: { title: job.title, company: job.company || '' }, verdict: m.verdict, best: m.best })}\n`);
       return;
     }
-    throw new Error('commands: propose, facts, confirm, reject, identity, tailor');
+    if (cmd === 'gaps') {
+      const file = R(dir, 'matches.jsonl');
+      const log = fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [];
+      const g = recurringGaps(log);
+      console.log(g.length ? g.map((x) => `${x.term}: you have it, but ${x.postings} postings asked and the page didn't show it`).join('\n') : `no gap has come up in 5 or more of your ${log.length} matched postings`);
+      return;
+    }
+    throw new Error('commands: propose, facts, confirm, reject, identity, goals, section, swap, draft, lines, approve, addline, swapline, track, tracks, page, approve-page, match, gaps');
   } finally {
     // Every paid run reports what it spent, even when it failed part-way.
     if (llm) console.log(`Cost ${usd(llm.spent)} of the ${usd(cap)} cap.`);
   }
 }
+
 
 if (isMain(import.meta.url)) main().catch((err) => { console.error(err.message); process.exit(1); });

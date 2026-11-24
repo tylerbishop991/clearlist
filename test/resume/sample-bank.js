@@ -22,11 +22,12 @@ export function sampleBank() {
     version: 1,
     identity: { name: 'Sam Sample', headlineDefault: 'QA Analyst | Test Automation and Pre-Production Support', contact: ['Dallas, TX', 'sam@example.com'] },
     roles: [
-      { id: 'qa', employer: 'Acme Telecom', title: 'QA Analyst', start: '2022-03', end: '2026-04', location: 'Frisco, TX', kind: 'job', status: 'confirmed' },
+      { id: 'qa', employer: 'Acme Telecom', title: 'QA Analyst', start: '2022-03', end: '2026-04', location: 'Frisco, TX', kind: 'job', status: 'confirmed', sections: [{ id: 'sre', label: 'Pre-production support, about 8 months, alongside QA' }] },
       { id: 'edu', employer: 'Example University', title: 'B.S. Information Technology', start: '2023-01', end: '2026-12', location: '', kind: 'education', status: 'confirmed' },
     ],
-    frames: [{ id: 'qa', headline: 'QA Analyst | Test Automation and Differential Testing' }, { id: 'sre', headline: 'QA Analyst | Pre-Production Reliability' }],
-    translations: [{ from: 'MTAS', to: 'mobile activation platform' }],
+    goals: { targetRoles: ['QA Analyst', 'Junior SRE'], notes: '' },
+    swaps: [{ from: 'AWS EKS', to: 'Kubernetes (AWS EKS)' }],
+    lines: [], tracks: [],
     facts: [
       fact('F1', 'qa', 'Validated about 1,000 network features migrated from C# to Java with a 4-stage differential test run in Jenkins',
         'Validated about 1,000 network features migrated from C# to Java using a Jenkins 4-stage differential test run.',

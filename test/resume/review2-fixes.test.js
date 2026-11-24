@@ -6,7 +6,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { checkBullet, findNumbers } from '../../server/resume/checks.js';
 import { usable, excludedTools, excludedPhrases, loadBank, saveBank, setStatus, metadataProblems, BACKUPS_KEPT } from '../../server/resume/facts.js';
-import { tailor, quoteFound } from '../../server/resume/agent.js';
 import { proposeFacts } from '../../server/resume/extract.js';
 import { createClaude, BudgetError } from '../../server/resume/claude.js';
 import { sampleBank, SOURCES } from './sample-bank.js';
@@ -64,21 +63,6 @@ test('production and pipelines: released to production, live customer-facing, wr
   assert.match(errs('Supported releases to production on 3 AWS EKS clusters using Kibana and Splunk.', ['F3']), /production/);
   assert.match(errs('Supported 3 live customer-facing clusters on AWS EKS using Kibana and Splunk.', ['F3']), /production/);
   assert.match(errs('Wrote a Jenkins pipeline with Python chaining four existing batch jobs.', ['F2']), /pipeline/);
-});
-
-test('audit: a wording rejected once is never shown, and quotes are whole words', async () => {
-  let audits = 0;
-  const llm = { calls: [], async call(step, req) {
-    this.calls.push(step);
-    if (step === 'plan') return { value: { frameId: 'qa', summaryFactIds: [], roles: [{ roleId: 'qa', bullets: [{ factIds: ['F4'], angle: '' }] }], skillsOrder: [], keywords: [], gaps: [] }, usage: {} };
-    if (step.startsWith('write') || step.startsWith('repair')) return { value: { lines: [{ id: 'qa#1', roleId: 'qa', text: bank.facts[3].variants[0], factIds: ['F4'] }] }, usage: {} };
-    audits++; // overstated, then (if asked again) supported
-    return { value: { claims: [{ id: 'qa#1', verdict: audits === 1 ? 'overstated' : 'supported', quote: 'each deployment request', reason: 'x' }] }, usage: {} };
-  } };
-  const out = await tailor({ job: { title: 't', company: 'c', text: 'Jenkins' }, bank: sampleBank(), llm, now: NOW });
-  assert.deepEqual(out.removed, ['qa#1'], 'the rejected approved wording is left out, not re-asked until it passes');
-  assert.equal(quoteFound('a ... e ... t', [facts.get('F4')]), false);
-  assert.equal(quoteFound('ach deployment reques', [facts.get('F4')]), false, 'pieces of words are not a quote');
 });
 
 test('extract: a reused role id for another employer, facts of a dropped role, a shorter span of a rejected quote', async () => {

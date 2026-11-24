@@ -3,8 +3,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { checkBullet, findNumbers, findTools } from '../../server/resume/checks.js';
 import { usable, excludedTools, setStatus, quoteProblems, yearsOfExperience } from '../../server/resume/facts.js';
-import { cleanPlan, quoteFound } from '../../server/resume/agent.js';
-import { citable, compose, toMarkdown } from '../../server/resume/compose.js';
 import { sampleBank, SOURCES } from './sample-bank.js';
 
 const NOW = new Date('2026-11-23T12:00:00Z');
@@ -45,22 +43,6 @@ test('summary numbers may come from any cited fact; a bullet only from its main 
   assert.match(errs('Validated about 1,000 network features migrated from C# to Java, cutting a run to about 3 hours.', ['F1', 'F2'], { primaryId: 'F1' }), /belongs to F2/);
 });
 
-test('plan: facts stay under their own job, projects under projects, YEARS only in the summary', () => {
-  const b = sampleBank();
-  b.roles.push({ id: 'old', employer: 'Old Co', title: 'Tester', start: '2020-01', end: '2021-12', location: '', kind: 'job', status: 'confirmed' });
-  b.facts.push({ ...b.facts[3], id: 'F20', roleId: 'old', source: { ...b.facts[3].source } });
-  const cf = citable(b, NOW);
-  const p = cleanPlan({ frameId: 'qa', summaryFactIds: ['YEARS', 'F1'], roles: [
-    { roleId: 'old', bullets: [{ factIds: ['F1'] }, { factIds: ['F20'] }, { factIds: ['YEARS'] }] },
-    { roleId: 'qa', bullets: [{ factIds: ['F2'] }, { factIds: ['F2'] }] },
-    { roleId: 'qa', bullets: [{ factIds: ['F6'] }] },
-  ], keywords: [] }, b, cf);
-  const byRole = Object.fromEntries(p.roles.map((r) => [r.roleId, r.bullets.map((x) => x.factIds[0])]));
-  assert.deepEqual(byRole.old, ['F20'], 'a qa fact and YEARS cannot sit under another job');
-  assert.deepEqual(byRole.qa, ['F2', 'F6'], 'duplicate role entries merge and each fact leads once');
-  assert.ok(p.summaryFactIds.includes('YEARS'));
-});
-
 test('a proposed role keeps its facts off the page, and roles are confirmed by id', () => {
   const b = sampleBank();
   b.roles[0].status = 'proposed';
@@ -79,23 +61,4 @@ test('quotes: case and emphasis do not matter, negated sentences cannot back a c
   b.facts[1].kind = 'work';
   b.facts[1].source.quote = 'Never used Playwright, Docker or MySQL';
   assert.match(quoteProblems({ facts: [b.facts[1]] }, SOURCES)[0].problem, /says not to claim/);
-});
-
-test('audit quotes must be real words from the cited facts, at least three', () => {
-  const f = [facts.get('F4')];
-  assert.equal(quoteFound('each deployment request', f), true);
-  assert.equal(quoteFound('Verified', f), false, 'one word is not evidence');
-  assert.equal(quoteFound('Verified that ... before release', f), true, 'ellipsis pieces each must be present');
-  assert.equal(quoteFound('every single release', f), false);
-});
-
-test('compose: year-only dates, future education and certifications', () => {
-  const b = sampleBank();
-  b.roles.push({ id: 'cert-role', employer: 'Old Co', title: 'Tester', start: '2019', end: '2020', location: '', kind: 'job', status: 'confirmed' });
-  b.facts.push({ id: 'F30', status: 'confirmed', kind: 'certification', roleId: null, claim: 'ISTQB Foundation Level certificate', verbCeiling: 1, numbers: [], tools: [], forbid: [], variants: [], source: { file: 'notes.md', quote: 'x' } });
-  const model = compose(b, { frameId: 'qa', skillsOrder: [] }, { summary: [], bullets: [{ roleId: 'qa', text: 'x', factIds: ['F1'] }, { roleId: 'cert-role', text: 'y', factIds: ['F1'] }] }, NOW);
-  const md = toMarkdown(model);
-  assert.match(md, /2019 – 2020/);
-  assert.match(md, /Expected Dec 2026/);
-  assert.match(md, /ISTQB Foundation Level/);
 });

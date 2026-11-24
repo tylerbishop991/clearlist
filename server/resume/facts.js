@@ -6,14 +6,17 @@
 //   version: 1,
 //   identity: { name, headlineDefault, contact: [string] },        set by you; never sent to a model
 //   roles: [{ id, status, employer, title, start, end, location, kind: 'job'|'education' }],  dates 'YYYY-MM' or 'YYYY'
-//   frames: [{ id, headline }],                                     approved header lines
-//   translations: [{ from, to }],                                   approved term mappings (MTAS -> ...)
+//   goals: { targetRoles: [string], notes },                        what you want; the drafter reads it
+//   roles[].sections: [{ id, label }],                              a labelled block under a job, worded by you
+//   swaps: [{ from, to }],                                          wording swaps you approved ("AWS EKS" -> "Kubernetes (AWS EKS)")
+//   vocab: { aliases, broader, caseSensitive },                     your own additions to the tool vocabulary
+//   lines: [...], tracks: [...]                                     see lines.js and tracks.js
 //   facts: [{ id, status, kind, roleId, claim, verbCeiling, numbers: [{ value, unit, estimate, atLeast }],
 //             tools: [canonical], forbid: [phrase], variants: [approved wording], source: { file, quote } }],
 // }
 import fs from 'node:fs';
 import path from 'node:path';
-import { ALIASES, verbLevel } from './vocab.js';
+import { verbLevel, vocabFor } from './vocab.js';
 import { findNumbers } from './checks.js';
 
 export const KINDS = ['work', 'project', 'education', 'certification', 'skill', 'exclusion'];
@@ -25,7 +28,7 @@ export const squash = (s) => String(s ?? '').replace(/\r\n?/g, '\n').replace(/\*
   .replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, ' ').trim().toLowerCase();
 
 export function emptyBank() {
-  return { version: 1, identity: { name: '', headlineDefault: '', contact: [] }, roles: [], frames: [], translations: [], facts: [] };
+  return { version: 2, identity: { name: '', headlineDefault: '', contact: [] }, goals: { targetRoles: [], notes: '' }, roles: [], facts: [], swaps: [], vocab: {}, lines: [], tracks: [] };
 }
 
 export function bankPath(dataDir) { return path.join(dataDir, 'resume', 'bank.json'); }
@@ -38,7 +41,7 @@ export function loadBank(dataDir) {
   }
   // Anything that isn't a bank is refused, so a later save can't replace it with an empty one.
   const isObj = raw && typeof raw === 'object' && !Array.isArray(raw);
-  if (!isObj || ['roles', 'facts', 'frames', 'translations'].some((k) => k in raw && !Array.isArray(raw[k])) || ('identity' in raw && (typeof raw.identity !== 'object' || raw.identity === null))) {
+  if (!isObj || ['roles', 'facts', 'swaps', 'lines', 'tracks'].some((k) => k in raw && !Array.isArray(raw[k])) || ('identity' in raw && (typeof raw.identity !== 'object' || raw.identity === null))) {
     throw new Error(`${bankPath(dataDir)} is not a fact bank; move it aside or restore a backup (bank.json.bak-*) before going on`);
   }
   return { ...emptyBank(), ...raw, identity: { ...emptyBank().identity, ...(raw.identity || {}) } };
@@ -74,13 +77,13 @@ export function roleProblem(r) {
 }
 
 /** Problems with one fact (against the bank's role ids), or null. */
-export function factProblem(f, roleIds) {
+export function factProblem(f, roleIds, vocab = vocabFor(null)) {
   if (!/^F\d+$/.test(f.id || '')) return `fact id ${f.id} must look like F12`;
   if (!KINDS.includes(f.kind)) return `fact ${f.id}: unknown kind ${f.kind}`;
   if (!STATUSES.includes(f.status)) return `fact ${f.id}: unknown status ${f.status}`;
   if (f.roleId != null && !roleIds.has(f.roleId)) return `fact ${f.id}: no role ${f.roleId}`;
   if (![1, 2, 3].includes(f.verbCeiling)) return `fact ${f.id}: verbCeiling must be 1, 2 or 3`;
-  for (const t of f.tools || []) if (!ALIASES[t]) return `fact ${f.id}: unknown tool ${t} (add it to the vocabulary first)`;
+  for (const t of f.tools || []) if (!vocab.aliases[t]) return `fact ${f.id}: unknown tool ${t} (add it to the vocabulary first)`;
   for (const n of f.numbers || []) if (!Number.isFinite(n.value) || !n.unit) return `fact ${f.id}: each number needs a value and a unit`;
   if (!f.source?.file || !f.source?.quote) return `fact ${f.id}: needs the source file and the exact quote`;
   return null;
@@ -95,8 +98,26 @@ export function shapeProblems(bank) {
   for (const f of bank.facts || []) {
     if (ids.has(f.id)) out.push(`fact ${f.id} appears twice`);
     ids.add(f.id);
-    const p = factProblem(f, roleIds);
+    const p = factProblem(f, roleIds, vocabFor(bank));
     if (p) out.push(p);
+  }
+  // Lines and tracks (lines.js, tracks.js): shape only; what may reach a page is checked there.
+  const lineIds = new Set();
+  for (const l of bank.lines || []) {
+    if (!/^L\d+$/.test(l.id || '')) out.push(`line id ${l.id} must look like L12`);
+    if (lineIds.has(l.id)) out.push(`line ${l.id} appears twice`);
+    lineIds.add(l.id);
+    if (!['headline', 'summary', 'bullet', 'skills'].includes(l.kind)) out.push(`line ${l.id}: unknown kind ${l.kind}`);
+    if (!['proposed', 'approved', 'rejected'].includes(l.status)) out.push(`line ${l.id}: unknown status ${l.status}`);
+    if (typeof l.text !== 'string' || !l.text.trim()) out.push(`line ${l.id}: empty text`);
+  }
+  const trackIds = new Set();
+  for (const t of bank.tracks || []) {
+    if (!t?.id || trackIds.has(t.id)) out.push(`track ${t?.id} needs a unique id`);
+    trackIds.add(t?.id);
+    for (const id of [t.headlineId, ...(t.summaryIds || []), ...(t.bulletIds || []), ...(t.skillsIds || [])].filter(Boolean)) {
+      if (!lineIds.has(id)) out.push(`track ${t.id} uses line ${id}, which doesn't exist`);
+    }
   }
   return out;
 }
@@ -107,13 +128,13 @@ const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
  * strongest verb allowed is the strongest rated verb the quote uses. Returns problems and the
  * verb ceiling the quote supports.
  */
-export function metadataProblems(f) {
+export function metadataProblems(f, vocab = vocabFor(null)) {
   const q = String(f.source?.quote || '');
   const problems = [];
   const values = new Set(findNumbers(q).map((x) => x.value));
   for (const n of f.numbers || []) if (!values.has(n.value)) problems.push(`fact ${f.id}: the number ${n.value} is not in its quote`);
   for (const t of f.tools || []) {
-    if (!(ALIASES[t] || [t]).some((s) => new RegExp(`(?<![\\w#+.])${escRe(s)}(?![\\w#+])`, 'i').test(q))) problems.push(`fact ${f.id}: ${t} is not named in its quote`);
+    if (!(vocab.aliases[t] || [t]).some((s) => new RegExp(`(?<![\\w#+.])${escRe(s)}(?![\\w#+])`, 'i').test(q))) problems.push(`fact ${f.id}: ${t} is not named in its quote`);
   }
   const strongest = Math.max(1, ...q.split(/\s+/).map((w) => verbLevel(w) || 0));
   return { problems, ceiling: f.kind === 'exclusion' ? f.verbCeiling : Math.min(f.verbCeiling || 1, strongest) };
@@ -174,9 +195,9 @@ export function setStatus(bank, id, status, sources) {
   if (!f) throw Object.assign(new Error(`no fact ${id}`), { status: 400 });
   if (status === 'confirmed') {
     if (!sources) throw Object.assign(new Error(`${id} can't be confirmed without the source files to check its quote`), { status: 400 });
-    const p = quoteProblems({ facts: [f] }, sources)[0]?.problem || metadataProblems(f).problems[0];
+    const p = quoteProblems({ facts: [f] }, sources)[0]?.problem || metadataProblems(f, vocabFor(bank)).problems[0];
     if (p) throw Object.assign(new Error(`${id} can't be confirmed: ${p}`), { status: 400 });
-    const { ceiling } = metadataProblems(f);
+    const { ceiling } = metadataProblems(f, vocabFor(bank));
     if (ceiling < f.verbCeiling) throw Object.assign(new Error(`${id} can't be confirmed: its quote supports verbs up to level ${ceiling}, not ${f.verbCeiling}`), { status: 400 });
   }
   f.status = status;
