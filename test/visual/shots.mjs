@@ -15,7 +15,7 @@ for (const [name, vp, scheme] of [['desktop-dark', { width: 1440, height: 900 },
   for (const p of PAGES) {
     let target = p;
     // A real job and company: the first ones the Jobs and Companies registers link to.
-    if (p === 'job') { await page.goto(`${base}/jobs`); target = (await page.evaluate(() => document.querySelector('table.register a[href^="/job/"]')?.getAttribute('href'))) || '/jobs'; }
+    if (p === 'job') { await page.goto(`${base}/jobs`); target = (await page.evaluate(() => document.querySelector('.jlist a.jl')?.getAttribute('href'))) || '/jobs'; }
     if (p === 'company') { await page.goto(`${base}/companies`); target = (await page.evaluate(() => document.querySelector('table.register a[href^="/company/"]')?.getAttribute('href'))) || '/companies'; }
     await page.goto(base + target);
     if (p === '/filtered') await page.evaluate(() => { const d = document.querySelector('details.group'); if (d) d.open = true; });
