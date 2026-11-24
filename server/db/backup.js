@@ -8,6 +8,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 const NAME = /^sourcing-\d{8}-\d{6}\.db$/;
+const PROFILE_NAME = /^profile-\d{8}-\d{6}\.json$/;
 
 function stamp(d) {
   return d.toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
@@ -17,8 +18,8 @@ function stamp(d) {
  * Rotate backups in a folder: keep the newest ones while there are at most `keep` of them and
  * they total at most `maxBytes`. The newest is always kept. Returns the names removed.
  */
-export function prune(dir, keep, maxBytes = Infinity) {
-  const newestFirst = fs.readdirSync(dir).filter((n) => NAME.test(n)).sort().reverse();
+export function prune(dir, keep, maxBytes = Infinity, name = NAME) {
+  const newestFirst = fs.readdirSync(dir).filter((n) => name.test(n)).sort().reverse();
   const removed = [];
   let total = 0;
   newestFirst.forEach((n, i) => {
@@ -90,4 +91,40 @@ export function backupStore(dbFile, { dir, keep = 14, maxMB = 200, copyTo = null
     }
   }
   return { file, bytes: fs.statSync(file).size, integrity, pruned, copiedTo, copyError };
+}
+
+/**
+ * Back up the profile Clearlist owns (Profile → Make it Clearlist's own): one JSON file with the
+ * current profile and every saved version, <dir>/profile-YYYYMMDD-HHMMSS.json, kept and rotated
+ * like the store's backups (and copied to copyTo when set). Before the profile is owned it lives
+ * in its original file outside Clearlist, so there is nothing to do: returns null.
+ * Restore: copy "profile" to <data>/profile.json and each of "versions" to
+ * <data>/profile-versions/NNNN.json (see docs/DEPLOY.md).
+ */
+export function backupProfile(dataDir, { dir, keep = 14, copyTo = null, now = new Date() } = {}) {
+  const own = path.join(dataDir, 'profile.json');
+  if (!fs.existsSync(own)) return null;
+  const vdir = path.join(dataDir, 'profile-versions');
+  const versions = fs.existsSync(vdir)
+    ? fs.readdirSync(vdir).filter((n) => /^\d{4}\.json$/.test(n)).sort().map((n) => JSON.parse(fs.readFileSync(path.join(vdir, n), 'utf8')))
+    : [];
+  const bundle = { kind: 'clearlist-profile-backup', at: now.toISOString(), profile: JSON.parse(fs.readFileSync(own, 'utf8')), versions };
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, `profile-${stamp(now)}.json`);
+  if (fs.existsSync(file)) throw new Error(`backup already exists: ${file}`);
+  fs.writeFileSync(`${file}.partial`, `${JSON.stringify(bundle, null, 2)}\n`);
+  fs.renameSync(`${file}.partial`, file);
+  const pruned = prune(dir, keep, Infinity, PROFILE_NAME);
+  let copiedTo = null;
+  let copyError = null;
+  if (copyTo) {
+    const target = path.join(copyTo, path.basename(file));
+    try {
+      fs.mkdirSync(copyTo, { recursive: true });
+      fs.copyFileSync(file, target);
+      prune(copyTo, keep, Infinity, PROFILE_NAME);
+      copiedTo = target;
+    } catch (err) { copyError = err.message; }
+  }
+  return { file, versions: versions.length, pruned, copiedTo, copyError };
 }

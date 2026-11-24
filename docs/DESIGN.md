@@ -200,3 +200,9 @@ The owner's priority: line up the skills you have against what employers ask for
   - The pay chart highlights that skill's postings. All / Push / Grow / Only mine filter the map.
 - **Profile:** your skills, most asked-for first, each with its zone, evidence and a link to its place on the map. Beside them is "Worth adding evidence for" (in demand, not on your profile), then your roles and places by name.
 - One model serves both pages: `server/daily/skills-model.js`, which is pure and tested.
+
+## Editing your profile
+
+- **Make it Clearlist's own:** copies the profile file named in settings into `<data>/profile.json` as version 1 and points settings at it, so the daily run reads the same profile from its new home. The original file is only read, and `copilotDb` keeps Résumés pointing at Resume Copilot.
+- **Edit:** each skill opens for its level (Basic, Solid or Strong), years and evidence; Remove (with Undo) and Add (search, or the in-demand skills you are missing). Basics, roles and places are toggles.
+- **Nothing changes until Save:** a save bar lists the changes. See the effect rescores every open job with the draft and shows what would join or leave Today and how many scores move. Save and rescore keeps a new version, and Restore brings an earlier one back as a new version. History only grows.
