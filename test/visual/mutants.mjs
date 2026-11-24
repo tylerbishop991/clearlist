@@ -20,11 +20,16 @@ const MUTANTS = [
   ['press does nothing', RENDER, (s) => s.replace('.ob:active { transform:scale(.97); }', ''), /press does not move the button/],
   ['failed save moves on anyway', BOARD, (s) => s.replace("  } catch (err) { toast('Not saved: ' + err.message); }\n  finally { for (const x of group) x.disabled = false; }\n}\nroot.addEventListener", "  } catch (err) { toast('Not saved: ' + err.message); show(cur + 1, 1); }\n  finally { for (const x of group) x.disabled = false; }\n}\nroot.addEventListener"), /a failed save still moved on/],
   ['ledger does not animate in', RENDER, (s) => s.replace('.ledger section, .shred details.group, .sheet {', '.shred details.group, .sheet {'), /done: .ledger section has no entrance animation/],
-  ['toast over the decision buttons', RENDER, (s) => s.replace('  body.clean .toast { top:76px; bottom:auto; }', '  body.clean .toast { top:auto; bottom:96px; }'), /the toast covers the/, 'phone-light'],
+  ['toast over the decision buttons', RENDER, (s) => s.replace('  body.clean .toast { top:76px; bottom:auto; }', '  body.clean .toast { top:600px; bottom:auto; }'), /the toast covers the/, 'phone-light'],
   // Applications: faint step dates, date fields that push past their card, a refused change that reloads anyway.
   ['faint step dates', APPS, (s) => s.replace('.lab small { font:500 11px var(--mono); color:#5A5F6B; }', '.lab small { font:500 11px var(--mono); color:#B4BAC5; }'), /contrast/],
   ['update fields overflow', APPS, (s) => s.replace('width:100%; min-width:0; box-sizing:border-box;', 'width:100%; min-width:240px; box-sizing:border-box;'), /overlap|horizontal scroll|clipped/],
   ['refused change reloads anyway', APPS, (s) => s.replaceAll("catch (err) { toast('Not saved: ' + err.message);", "catch (err) { location.reload(); toast('Not saved: ' + err.message);"), /refused change is reported/],
+  // Today: the decision buttons must stay on the first screen (very long titles on phones, a pushed-down header).
+  ['very long titles uncapped on phones', RENDER, (s) => s.replace('  .today2 .pt h2 a, .today2 .pco { display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }', ''), /decision buttons end \d+px below the screen/, 'phone-light'],
+  ['Today header pushed down', RENDER, (s) => s.replace('.board.today2 { padding-top:16px; }', '.board.today2 { padding-top:520px; }'), /decision buttons end \d+px below the screen/],
+  ['right column stuck on the first job', BOARD, (s) => s.replace("  root.querySelectorAll('.tdside').forEach((s) => { s.hidden = +s.dataset.i !== i; });\n", ''), /right column shows the notes for/],
+  ['right column shows every job', RENDER, (s) => s.replace(' .today2 .tdside[hidden] { display:none; }', ''), /right column shows the notes for/],
   // Pixel-only: passes every strict check, so only the screenshot comparison can catch it (Linux).
   ['subtle colour shift', RENDER, (s) => s.replace('body.clean { --paper:#FFFFFF;', 'body.clean { --paper:#F3F4F6;'), /pixels \(ratio/, 'desktop-light', true],
   ['rounder corners', RENDER, (s) => s.replace('.tdcard { background:#FFFFFF; border:1px solid #E6E8ED; border-radius:22px;', '.tdcard { background:#FFFFFF; border:1px solid #E6E8ED; border-radius:6px;'), /pixels \(ratio/, 'desktop-light', true],

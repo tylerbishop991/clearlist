@@ -20,7 +20,7 @@ const SCENES = [
   { name: 'today-toast', path: '/', init: () => sessionStorage.setItem('clearlist.toast', JSON.stringify({ msg: 'Passed. It moves to Done. Press u to undo.' })), act: async (page) => { await expect(page.locator('#toast')).toBeVisible(); await page.locator('#toast').hover(); }, check: async (page) => page.evaluate(() => {
     // The toast must never sit over the decision buttons (you decide again right after).
     const t = document.getElementById('toast').getBoundingClientRect();
-    return [...document.querySelectorAll('.pane:not([hidden]) .vb > *')].filter((b) => { const r = b.getBoundingClientRect(); return r.height && r.left < t.right && r.right > t.left && r.top < t.bottom && r.bottom > t.top; }).map((b) => 'the toast covers the "' + b.textContent.trim() + '" button');
+    return [...document.querySelectorAll('.pane:not([hidden]) .vb > *, .tdnav button')].filter((b) => { const r = b.getBoundingClientRect(); return r.height && r.left < t.right && r.right > t.left && r.top < t.bottom && r.bottom > t.top; }).map((b) => 'the toast covers the "' + b.textContent.trim() + '" button');
   }) },
   // The daily run has a problem: the banner.
   { name: 'today-banner', url: `${NO_RUN}/`, act: async (page) => { await expect(page.locator('.banner')).toBeVisible(); } },
@@ -288,5 +288,21 @@ test('Applications: a refused change is reported and kept; an accepted one reloa
   if (!(await page.locator(`#${id}`).evaluate((d) => d.open))) problems.push('after saving, the panel is not open again');
   await expect(page.locator('#toast-msg')).toContainText('Step added');
   await ctx.close();
+  expect(problems, problems.join('\n')).toEqual([]);
+});
+
+// Today: for every job, the decision buttons are on the first screen, without scrolling (owner, Nov 23).
+test('Today: every job\'s decision buttons are on the first screen', async ({ page }, info) => {
+  const problems = [];
+  await page.goto('/');
+  const n = await page.locator('.pane').count();
+  for (let i = 0; i < n; i += 1) {
+    const r = await page.evaluate(() => { const p = document.querySelector('.pane:not([hidden])'); const side = [...document.querySelectorAll('.tdside')].filter((s) => getComputedStyle(s).display !== 'none').map((s) => s.dataset.i); return { id: p.id, side, bottom: Math.round(p.querySelector('.vb').getBoundingClientRect().bottom) }; });
+    if (r.bottom > info.project.use.viewport.height) problems.push(`${r.id}: the decision buttons end ${r.bottom - info.project.use.viewport.height}px below the screen`);
+    // Wide screens: the right column shows this job's gap and heads-up, and only this job's.
+    if (info.project.name.startsWith('desktop') && (r.side.length !== 1 || `pane-${r.side[0]}` !== r.id)) problems.push(`${r.id}: the right column shows the notes for ${r.side.map((x) => `pane-${x}`).join(', ') || 'no job'}`);
+    if (i < n - 1) await page.locator('[data-move="1"]').click();
+    await page.evaluate(() => scrollTo(0, 0));
+  }
   expect(problems, problems.join('\n')).toEqual([]);
 });

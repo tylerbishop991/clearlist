@@ -509,6 +509,40 @@ body.clean main { max-width:1440px; } body.clean .top .in { max-width:1392px; } 
   .prog2 i.b-hi { background:#1FA873; } .prog2 i.b-mid { background:#5B97F2; } .prog2 i.b-lo { background:#F0A35E; } .prog2 i.on { opacity:1; transform:scaleY(1.4); } .prog2 i.d-ap, .prog2 i.d-sv { opacity:1; background:#101114; } .prog2 i.d-no { opacity:1; background:#B4BAC5; }
   body.clean .toast { top:76px; bottom:auto; }
 }
+/* Today (owner, Nov 23): the score sits in the job header, posted and pay on the company line, and at
+   most six requirements show (the rest a click away). Type and spacing stay at full size; the decision
+   buttons are on screen without scrolling at every size. */
+body.clean main:has(.today2) { padding-top:12px; padding-bottom:40px; }
+.board.today2 { padding-top:16px; }
+.phm { display:flex; align-items:center; gap:10px; } .phm b { font:700 48px/1 var(--sans); letter-spacing:-.04em; } .phm span { font-size:13px; line-height:1.35; color:#393D47; }
+.today2 .ph { grid-template-columns:56px minmax(0,1fr) auto; align-items:center; }
+.today2 .pt h2 a { color:#101114; text-decoration:none; } .today2 .pt h2 a:hover { text-decoration:underline; } .today2 .pt h2 a:focus-visible { outline:2px solid #101114; outline-offset:2px; } .today2 .pco .pay { color:#0B6A47; font-weight:600; }
+.today2 .verdict, .today2 .gapt { grid-column:1 / -1; }
+.today2 .rqmore { margin:8px 0 0; } .today2 .rqmore a { color:#101114; display:inline-block; padding:6px 0; }
+/* No dead space (owner, Nov 23): the right column follows the scroll with this job's gap and heads-up, then
+   what is next; the header is one line beside the progress strip. Narrow screens keep both notes in the card. */
+@media (min-width:961px) { .today2 .tdwrap { grid-template-columns:minmax(0,1fr) 320px; } }
+.today2 .tdrail { position:sticky; top:84px; display:grid; gap:12px; align-self:start; min-width:0; }
+.today2 .tdrail .tdnext { position:static; }
+.today2 .tdside { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; } .today2 .tdside[hidden] { display:none; } .today2 .tdside > .tile { grid-column:1 / -1; justify-self:stretch; }
+.today2 .tile.inl { display:none; }
+.today2 .tdhead { align-items:center; }
+.today2 .tdhead > div:first-child { display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 16px; }
+.today2 .tdhead p { margin:0; }
+@media (max-width:960px) {
+  .today2 .tdside { display:none; }
+  .today2 .tile.inl { display:block; }
+  .today2 .tdrail { position:static; }
+}
+@media (max-width:720px) {
+  .today2 .ph { grid-template-columns:44px minmax(0,1fr) auto; }
+  .phm b { font-size:34px; } .phm span { display:none; }
+  .today2 .verdict, .today2 .gapt, .today2 .evid { grid-column:1 / -1; }
+  /* Very long titles and places stop at three lines on a phone (all of it is on the full posting). */
+  .today2 .pt h2 a, .today2 .pco { display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
+  /* On a phone the decision comes straight after the verdict line, so it is on the first screen. */
+  .today2 .verdict { display:flex; flex-direction:column; } .today2 .verdict .vb { order:1; margin:4px 0 12px; } .today2 .verdict ul { order:2; }
+}
 .gapstamp { font:500 10.5px var(--mono); letter-spacing:.1em; text-transform:uppercase; color:var(--desk-amber); border:2px solid currentColor; border-radius:4px; padding:1px 5px; transform:rotate(-4deg); display:inline-block; }
 .paper .gapstamp { color:var(--amber); }
 .gapcol .muted, .gapcol .num.muted { color:var(--desk-muted); }
