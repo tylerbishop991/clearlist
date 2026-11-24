@@ -77,7 +77,10 @@ test('Today lists shown jobs with reasons and buttons, escaped, with a strict CS
   for (const page of ['/', '/done', '/filtered', '/settings']) assert.doesNotMatch((await call('GET', page)).text, /\sstyle="/, page);
   assert.match(r.text, /role="listbox"[\s\S]*role="option"/);
   assert.match(r.text, /<section class="job paper first" id="job-0"[^>]*>/);
-  assert.match(r.text, /href="\/filtered"><span>Filtered out<\/span><span class="n num" data-count="hidden">2<\/span>/);
+  // Six sections plus a Settings gear; Done and Filtered out are tabs under Today.
+  assert.match(r.text, /<nav class="tabs" aria-label="Sections">[\s\S]*href="\/applications"[\s\S]*href="\/jobs"[\s\S]*href="\/companies"[\s\S]*href="\/profile"[\s\S]*href="\/insights"/);
+  assert.match(r.text, /<a class="gear" href="\/settings" aria-label="Settings"/);
+  assert.match(r.text, /<nav class="subtabs" aria-label="Today">[\s\S]*href="\/filtered">Filtered out <span class="num" data-count="hidden">2<\/span>/);
   // Layout: the sidebar with today's run, the up-next strip, the focus card with its dock.
   // The Docket: a top bar, a deck (top card plus the cards beneath), a stamp on every card.
   assert.match(r.text, /<header class="top">[\s\S]*<nav class="tabs"/);
@@ -266,6 +269,30 @@ test('self-hosted fonts: allow-listed, woff2, cacheable; the CSP allows only thi
   assert.match((await call('GET', '/')).headers['content-security-policy'], /font-src 'self'/);
 });
 
+test('product pages: every section renders, escapes store text, and refuses unknown ids', async () => {
+  const shown = store.matchResults().find((r) => r.status === 'shown');
+  const pages = ['/jobs', '/jobs?q=support&loc=dfw&min=55&status=all', '/companies', '/company/acme', `/job/${encodeURIComponent(shown.dedupe_key)}`, '/profile', '/insights', '/applications', '/resumes', '/welcome'];
+  for (const p of pages) {
+    const r = await call('GET', p);
+    assert.equal(r.status, 200, p);
+    assert.doesNotMatch(r.text, /<script>alert/, p);
+    assert.doesNotMatch(r.text, /\sstyle="/, p);
+  }
+  const job = (await call('GET', `/job/${encodeURIComponent(shown.dedupe_key)}`)).text;
+  assert.match(job, /<h1 class="title">Application Support Analyst<\/h1>/);
+  assert.match(job, /The posting<\/div><div class="posting">/);
+  const search = (await call('GET', '/jobs?q=Support')).text;
+  assert.match(search, /<table class="register">[\s\S]*Application Support Analyst/);
+  assert.match((await call('GET', '/jobs?q=QA')).text, /QA Analyst &lt;script&gt;/);
+  // Odd query values fall back to safe defaults instead of reaching SQL.
+  assert.equal((await call('GET', '/jobs?loc=%27%3BDROP&min=abc&status=nope&offset=-5')).status, 200);
+  assert.match((await call('GET', '/companies')).text, /<a href="\/company\/acme">Acme<\/a>/);
+  assert.match((await call('GET', '/profile')).text, /Skills and evidence/);
+  assert.match((await call('GET', '/insights')).text, /Most asked-for skills/);
+  assert.equal((await call('GET', '/job/nope')).status, 404);
+  assert.equal((await call('GET', '/company/nope')).status, 404);
+});
+
 test('escaping helpers', () => {
   assert.equal(esc('<a href="x">\'&'), '&lt;a href=&quot;x&quot;&gt;&#39;&amp;');
   assert.equal(safeUrl('javascript:alert(1)'), '#');
@@ -296,4 +323,64 @@ test('display helpers: evidence labels, readable reasons, local times', () => {
   assert.equal(when(null, NOW), '');
   assert.match(when(NOW, NOW), /^\d{1,2}:\d{2} [AP]M$/);
   assert.match(when('2020-01-01T12:00:00Z', NOW), /^(Jan|Dec) \d{1,2}, /);
+});
+
+test('pay text reads as one annual figure, and doubtful amounts are dropped', async () => {
+  const { annualPay } = await import('../../server/daily/pay.js');
+  const cases = [
+    ['$25 - $32 per hour', 59280], ['$72,000 - $95,000', 83500], ['$100-$120k', 110000], ['$100-120k', 110000], ['$65-85k', 75000],
+    ['$80,000 to 100,000', 90000], ['$100k - $120k', 110000], ['$30/hr', 62400], ['$8,000 per month', 96000],
+    ['$180', null], ['$10', null], ['', null], [null, null], ['competitive', null], ['$2,000,000', null],
+  ];
+  for (const [text, want] of cases) assert.equal(annualPay(text), want, String(text));
+});
+
+test('product pages: review cases (copies, bad links, odd profiles, foreign databases, fresh insights)', async () => {
+  // A job posted on two boards is one row, and the total agrees.
+  const other = store.upsertEmployer({ slug: 'acme-2', name: 'Acme' });
+  store.syncBoardJobs(other, 'lever', 'acme', [job('1', { ats: 'lever' })]);
+  const all = (await call('GET', '/jobs?status=all')).text;
+  const hrefs = [...all.matchAll(/href="(\/job\/[^"]+)"/g)].map((m) => m[1]);
+  assert.equal(new Set(hrefs).size, hrefs.length, 'each job once');
+  // Malformed escapes and fractional paging are handled, not 500s.
+  assert.equal((await call('GET', '/job/%')).status, 404);
+  assert.equal((await call('GET', '/company/%ZZ')).status, 404);
+  assert.equal((await call('GET', '/jobs?offset=1.5')).status, 200);
+  assert.equal((await call('GET', '/jobs?q=%25_%5C')).status, 200);
+  // Resume Copilot's database: unreadable or odd ones show a problem; foreign values are escaped.
+  const copilot = path.join(dir, 'copilot.db');
+  fs.writeFileSync(copilot, 'not a database');
+  let r = await call('GET', '/resumes');
+  assert.equal(r.status, 200);
+  assert.match(r.text, /could not be read/);
+  fs.rmSync(copilot);
+  const { DatabaseSync } = await import('node:sqlite');
+  let cdb = new DatabaseSync(copilot);
+  cdb.exec('CREATE TABLE other (x)');
+  cdb.close();
+  assert.match((await call('GET', '/resumes')).text, /could not be read/);
+  fs.rmSync(copilot);
+  cdb = new DatabaseSync(copilot);
+  cdb.exec('CREATE TABLE jobs (id INTEGER, created_at TEXT, company TEXT, title TEXT, url TEXT, ats_score, status TEXT)');
+  cdb.prepare('INSERT INTO jobs VALUES (1, ?, ?, ?, ?, ?, ?)').run(NOW, 'Co <b>', 'Role', 'javascript:alert(1)', '<img src=x onerror=alert(1)>', 'applied');
+  cdb.close();
+  r = await call('GET', '/resumes');
+  assert.equal(r.status, 200);
+  assert.doesNotMatch(r.text, /<img src=x/);
+  assert.doesNotMatch(r.text, /Co <b>/);
+  fs.rmSync(copilot);
+  // A loadable profile with odd shapes still renders.
+  const odd = createApp({ store, dir, port, now: () => NOW, loadProfile: () => ({ skills: { sql: null, linux: 'yes' }, targetFamilies: 'app_support', dealBreakers: 'none', eligibleLocations: null }) });
+  const prev = app;
+  app = odd;
+  try {
+    r = await call('GET', '/profile');
+    assert.equal(r.status, 200);
+    assert.match(r.text, /Skills and evidence/);
+  } finally { app = prev; }
+  // Insights follow a changed posting even when the count and run are the same.
+  const before = (await call('GET', '/insights')).text;
+  const open = store.db.prepare('SELECT id FROM sourced_jobs WHERE closed_at IS NULL ORDER BY id LIMIT 1').get();
+  store.db.prepare('UPDATE sourced_jobs SET description = ? WHERE id = ?').run(`${DESC}\nPay: $90,000 - $110,000 per year`, open.id);
+  assert.notEqual((await call('GET', '/insights')).text, before);
 });

@@ -34,6 +34,16 @@ const SCENES = [
   { name: 'filtered', path: '/filtered', act: async (page) => { for (const d of await page.locator('details.group').all()) await d.evaluate((e) => { e.open = true; }); } },
   { name: 'settings', path: '/settings' },
   { name: 'empty', url: `${EMPTY}/` },
+  { name: 'jobs', path: '/jobs' },
+  { name: 'jobs-search', path: '/jobs?q=support&min=55' },
+  { name: 'job', path: '/jobs', act: async (page) => { await page.goto(await page.locator('table.register a[href^="/job/"]').first().getAttribute('href')); await expect(page.locator('h1.title')).toBeVisible(); } },
+  { name: 'companies', path: '/companies' },
+  { name: 'company', path: '/companies', act: async (page) => { await page.goto(await page.locator('table.register a[href^="/company/"]').first().getAttribute('href')); await expect(page.locator('h1.title')).toBeVisible(); } },
+  { name: 'profile', path: '/profile' },
+  { name: 'insights', path: '/insights' },
+  { name: 'applications', path: '/applications' },
+  { name: 'resumes', path: '/resumes' },
+  { name: 'welcome', path: '/welcome' },
 ];
 
 for (const scene of SCENES) {
