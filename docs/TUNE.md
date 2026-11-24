@@ -1,6 +1,6 @@
-# Tune résumé (hidden page)
+# Tune résumé
 
-`/tune`, or **Tune résumé** on a job's page. It is not in the main nav. It is a port of the ats-lab wording tuner (`lab/tailor.py`, `lab/jd.py`), with the same rules.
+`/tune` (**Tune** in the main nav, for now), or **Tune résumé** on a job's page. It is a port of the ats-lab wording tuner (`lab/tailor.py`, `lab/jd.py`), with the same rules.
 
 ## What it does
 
