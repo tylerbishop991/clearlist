@@ -76,10 +76,16 @@ test('Today lists shown jobs with reasons and buttons, escaped, with a strict CS
   // The CSP allows only the nonced <style>: no style="" attribute may appear on any page.
   for (const page of ['/', '/done', '/filtered', '/settings']) assert.doesNotMatch((await call('GET', page)).text, /\sstyle="/, page);
   assert.match(r.text, /role="listbox"[\s\S]*role="option"/);
-  assert.match(r.text, /<section class="job" id="job-0"[^>]*>/);
-  assert.match(r.text, /href="\/filtered"><svg[^]*?<\/svg><span>Filtered out<\/span><span class="pill num">2<\/span>/);
+  assert.match(r.text, /<section class="job paper first" id="job-0"[^>]*>/);
+  assert.match(r.text, /href="\/filtered"><span>Filtered out<\/span><span class="n num" data-count="hidden">2<\/span>/);
   // Layout: the sidebar with today's run, the up-next strip, the focus card with its dock.
-  assert.match(r.text, /<header class="side">[\s\S]*class="runcard"/);
+  // The Docket: a top bar, a deck (top card plus the cards beneath), a stamp on every card.
+  assert.match(r.text, /<header class="top">[\s\S]*<nav class="tabs"/);
+  assert.match(r.text, /<div class="deck" id="deck"><div class="under u1 paper" aria-hidden="true">/);
+  assert.match(r.text, /<section class="job paper first" id="job-0"[^>]*>\s*<div class="stamp" aria-hidden="true"><\/div>/);
+  // Phones get one decision bar outside the cards.
+  assert.match(r.text, /<div class="actions phonebar" aria-label="Decide" role="group">/);
+  assert.match(r.text, /<div class="score (strong|good|fair)" role="img" aria-label="Match \d+ of 100/);
   assert.match(r.text, /class="list queue" role="listbox" aria-orientation="horizontal"/);
   assert.match(r.text, /<div class="actions dock">[\s\S]*?data-nav="1"/);
   assert.match(r.text, /<div role="progressbar" aria-labelledby="prog-l" aria-valuemin="0" aria-valuemax="[1-9]/);
@@ -210,7 +216,7 @@ test('status API, unknown paths and methods, and the earlier-decisions count', a
   const key = store.matchResults().find((r) => r.status === 'shown').dedupe_key;
   store.recordAction({ dedupeKey: key, action: 'applied', at: '2020-01-01T12:00:00Z' });
   assert.match((await call('GET', '/done')).text, /1 you decided on before today is not listed/);
-  assert.match((await call('GET', '/')).text, /<kbd>u<\/kbd> undo/);
+  assert.match((await call('GET', '/')).text, /<dt><kbd>u<\/kbd><\/dt><dd>Undo the last decision/);
   store.recordAction({ dedupeKey: key, action: 'cleared' });
 });
 
@@ -246,6 +252,18 @@ test('Today list groups: options sit in groups, saved ones under a labelled Save
   assert.match(page, /<div role="group" aria-labelledby="saved-l"><div class="label sub" id="saved-l">Saved<\/div><button[^>]*role="option"/);
   assert.doesNotMatch(page, /role="presentation"/);
   await post('/api/action', { key, action: 'cleared' });
+});
+
+test('self-hosted fonts: allow-listed, woff2, cacheable; the CSP allows only this server', async () => {
+  for (const f of ['fraunces', 'geist', 'geist-mono']) {
+    const r = await call('GET', `/fonts/${f}.woff2`);
+    assert.equal(r.status, 200, f);
+    assert.equal(r.headers['content-type'], 'font/woff2');
+    assert.match(r.headers['cache-control'], /immutable/);
+  }
+  assert.equal((await call('GET', '/fonts/../app.js')).status, 404);
+  assert.equal((await call('GET', '/fonts/other.woff2')).status, 404);
+  assert.match((await call('GET', '/')).headers['content-security-policy'], /font-src 'self'/);
 });
 
 test('escaping helpers', () => {

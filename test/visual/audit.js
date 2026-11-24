@@ -104,6 +104,8 @@ export function audit({ phone }) {
     const cs = getComputedStyle(el);
     const hasText = [...el.childNodes].some((c) => c.nodeType === 3 && c.textContent.trim());
     if (!hasText) continue;
+    // Screen-reader-only text (clipped to 1px on purpose) is not visible text.
+    if (el.clientWidth <= 1 && cs.position === 'absolute' && cs.overflow === 'hidden') continue;
     const clipsX = el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 0;
     if (clipsX && cs.textOverflow !== 'ellipsis' && cs.overflowX !== 'auto' && cs.overflowX !== 'scroll') problems.push(`text overflows its box (${el.scrollWidth}>${el.clientWidth}px): ${name(el)}`);
   }
@@ -140,7 +142,7 @@ export function audit({ phone }) {
   }
 
   // 5. Interactive elements must not overlap each other (nested ones excepted).
-  const pinnedFixed = (el) => { for (let e = el; e; e = e.parentElement) if (getComputedStyle(e).position === 'fixed') return true; return false; };
+  const pinnedFixed = (el) => { for (let e = el; e; e = e.parentElement) { const p = getComputedStyle(e).position; if (p === 'fixed' || (p === 'sticky' && e.tagName === 'HEADER')) return true; } return false; };
   const rects = interactive.map((el) => [el, el.getBoundingClientRect()]);
   for (let i = 0; i < rects.length; i += 1) {
     for (let j = i + 1; j < rects.length; j += 1) {

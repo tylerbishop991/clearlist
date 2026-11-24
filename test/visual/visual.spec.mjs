@@ -19,11 +19,15 @@ const SCENES = [
   // The phone job view is scrolled with a fixed action bar: capture what the phone shows, not a stitched full page.
   { name: 'today-job', path: '/', phoneOnly: true, viewportOnly: true, act: async (page) => { await page.locator('.row').nth(1).click(); await expect(page.locator('#job-1')).toBeVisible(); } },
   // A decision's confirmation, as it shows after the reload.
-  { name: 'today-toast', path: '/', init: () => sessionStorage.setItem('clearlist.toast', JSON.stringify({ msg: 'Not for me · Pay · Application Production Support Analyst II for Scheduling and Customer Portal Systems', undo: { key: 'x', prev: null } })), act: async (page) => { await page.locator('#toast').hover(); await expect(page.locator('#toast')).toBeVisible(); await page.mouse.move(0, 0); await page.locator('#toast').focus().catch(() => {}); } },
+  { name: 'today-toast', path: '/', init: () => sessionStorage.setItem('clearlist.toast', JSON.stringify({ msg: 'Not for me · Pay · Application Production Support Analyst II for Scheduling and Customer Portal Systems', undo: { key: 'x', prev: null } })), act: async (page) => { await page.locator('#toast').hover(); await expect(page.locator('#toast')).toBeVisible(); await page.mouse.move(0, 0); await page.locator('#toast').focus().catch(() => {}); }, check: async (page) => page.evaluate(() => {
+    // The toast must never sit over the decision buttons (you decide again right after a stamp).
+    const t = document.getElementById('toast').getBoundingClientRect();
+    return [...document.querySelectorAll('.actions .b')].filter((b) => { const r = b.getBoundingClientRect(); return r.height && r.left < t.right && r.right > t.left && r.top < t.bottom && r.bottom > t.top; }).map((b) => 'the toast covers the "' + b.textContent.trim().replace(/s+/g, ' ') + '" button');
+  }) },
   // The saved job selected: its panel offers Unsave.
-  { name: 'today-saved', path: '/', act: async (page) => { await page.locator('[aria-labelledby=saved-l] .row').first().click(); await expect(page.locator('section.job:not([hidden]) [data-act=cleared]')).toBeVisible(); await page.evaluate(() => scrollTo(0, 0)); } },
+  { name: 'today-saved', path: '/', act: async (page) => { await page.locator('[aria-labelledby=saved-l] .row').first().click(); await expect(page.locator('[data-act=cleared]:visible').first()).toBeVisible(); await page.evaluate(() => scrollTo(0, 0)); } },
   // Phone job view scrolled to the end: the last section must clear the fixed action bar.
-  { name: 'today-job-end', path: '/', phoneOnly: true, viewportOnly: true, act: async (page) => { await page.locator('.row').nth(1).click(); await expect(page.locator('#job-1')).toBeVisible(); await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight)); }, check: async (page) => page.evaluate(() => { const bar = document.querySelector('section.job:not([hidden]) .actions').getBoundingClientRect(); const last = [...document.querySelectorAll('section.job:not([hidden]) .sec')].pop().getBoundingClientRect(); return last.bottom > bar.top + 1 ? [`content hidden under the action bar: last section ends at ${Math.round(last.bottom)}px, bar starts at ${Math.round(bar.top)}px`] : []; }) },
+  { name: 'today-job-end', path: '/', phoneOnly: true, viewportOnly: true, act: async (page) => { await page.locator('.row').nth(1).click(); await expect(page.locator('#job-1')).toBeVisible(); await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight)); }, check: async (page) => page.evaluate(() => { const bar = [...document.querySelectorAll('.actions')].find((e) => e.getBoundingClientRect().height > 0).getBoundingClientRect(); const last = [...document.querySelectorAll('section.job:not([hidden]) .sec')].pop().getBoundingClientRect(); return last.bottom > bar.top + 1 ? [`content hidden under the action bar: last section ends at ${Math.round(last.bottom)}px, bar starts at ${Math.round(bar.top)}px`] : []; }) },
   // The daily run has a problem: the banner.
   { name: 'today-banner', url: `${NO_RUN}/`, act: async (page) => { await expect(page.locator('.banner')).toBeVisible(); } },
   { name: 'done', path: '/done' },
@@ -50,6 +54,9 @@ for (const scene of SCENES) {
 
     const problems = [...errors, ...(await page.evaluate(() => window.__csp || [])).map((v) => `CSP violation: ${v}`)];
     problems.push(...(await page.evaluate(audit, { phone })));
+    // Exactly one decision bar is visible: the card's own on wide screens, the shared one on phones.
+    const bars = await page.evaluate(() => [...document.querySelectorAll('.actions')].filter((e) => getComputedStyle(e).display !== 'none' && !e.closest('[hidden]')).length);
+    if (scene.path === '/' && !scene.url && bars > 1) problems.push(`${bars} decision bars are visible at once`);
     if (scene.check) problems.push(...(await scene.check(page)));
 
     // Phone Today has a fixed dock: capture what the phone shows, not a stitched full page.
@@ -87,7 +94,7 @@ test('motion: runs, stays short, settles, and respects reduced motion', async ({
   await page.keyboard.press('j');
   const move = await running(page);
   // The card itself must slide in, and the chosen chip must respond (not just the ring redrawing).
-  const own = await page.evaluate(() => ({ card: document.querySelector('section.job:not([hidden])').getAnimations({ subtree: false }).length, chip: document.querySelector('.row[aria-selected="true"]').getAnimations({ subtree: false }).length }));
+  const own = await page.evaluate(() => ({ card: document.querySelector('section.job:not([hidden])').getAnimations({ subtree: false }).filter((a) => a.playState === 'running').length, chip: document.querySelector('.row[aria-selected="true"]').getAnimations({ subtree: false }).filter((a) => a.playState === 'running').length }));
   if (!own.card) problems.push('moving to the next job does not animate the card');
   if (!own.chip) problems.push('moving to the next job does not animate the chosen chip');
   for (const a of move) if (a.d > 400) problems.push(`next-job animation too long: ${a.d}ms`);
@@ -122,14 +129,16 @@ test('motion: press, decisions, failure recovery, counts, other pages', async ({
   await page.waitForTimeout(900);
   const matrix = (sel) => page.evaluate((s) => { const m = new DOMMatrixReadOnly(getComputedStyle(document.querySelector(s)).transform); return { a: m.a, f: m.f }; }, sel);
   const save = 'section.job:not([hidden]) [data-act="saved"]';
+  const border = () => page.evaluate((s) => getComputedStyle(document.querySelector(s)).borderColor, save);
+  const rest = await border();
   await page.hover(save);
   await page.waitForTimeout(250);
+  if ((await border()) === rest) problems.push('hover does not change the button');
   const hovered = await matrix(save);
-  if (!(hovered.f < -0.5)) problems.push(`hover does not lift the button (translateY ${hovered.f})`);
   await page.mouse.down();
   await page.waitForTimeout(150);
   const pressed = await matrix(save);
-  if (!(pressed.a < 0.99)) problems.push(`press does not shrink the button (scale ${pressed.a})`);
+  if (!(pressed.a < 0.99 || pressed.f > hovered.f + 0.5)) problems.push(`press does not move the button (scale ${pressed.a}, y ${pressed.f})`);
   await page.mouse.up();
   await page.mouse.move(0, 0);
   await page.waitForTimeout(250);
@@ -138,28 +147,48 @@ test('motion: press, decisions, failure recovery, counts, other pages', async ({
   // Start from a clean toast so a stale message cannot satisfy the failure check.
   await page.evaluate(() => { document.getElementById('toast-msg').textContent = ''; document.getElementById('toast').hidden = true; });
   await page.click('section.job:not([hidden]) [data-act="applied"]');
-  const flying = await page.evaluate(() => document.querySelector('section.job:not([hidden])').getAnimations({ subtree: false }).length);
+  const flying = await page.evaluate(() => document.querySelector('section.job:not([hidden])').getAnimations({ subtree: false }).filter((a) => a.playState === 'running').length);
   if (!flying) problems.push('a decision does not animate the card out');
   await page.waitForTimeout(700);
-  const after = await page.evaluate(() => { const s = document.querySelector('section.job:not([hidden])'); return { opacity: getComputedStyle(s).opacity, anims: s.getAnimations({ subtree: false }).length, toast: document.getElementById('toast-msg').textContent, enter: sessionStorage.getItem('clearlist.enter') }; });
+  const after = await page.evaluate(() => { const s = document.querySelector('section.job:not([hidden])'); return { opacity: getComputedStyle(s).opacity, anims: s.getAnimations({ subtree: false }).filter((a) => a.playState === 'running').length, toast: document.getElementById('toast-msg').textContent, enter: sessionStorage.getItem('clearlist.enter') }; });
   if (after.opacity !== '1' || after.anims) problems.push(`after a failed save the card is not restored (opacity ${after.opacity}, ${after.anims} animations)`);
   if (!/Could not save/.test(after.toast)) problems.push(`a failed save is not reported (toast "${after.toast}")`);
   if (after.enter !== null) problems.push('a failed save leaves the slide-in flag behind');
 
-  // Counts tick up from what the tab last saw.
-  await page.evaluate(() => sessionStorage.setItem('clearlist.counts', JSON.stringify({ total: 0, today: 0, hidden: 0, decided: 0 })));
-  await page.reload();
-  const early = Number(await page.textContent('[data-count="total"]'));
+  // Drag: a small nudge never decides; a long drag right does (the fixture then refuses the save).
+  const box = await page.locator('section.job:not([hidden]) .score').boundingBox();
+  const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
+  await page.evaluate(() => { document.getElementById('toast-msg').textContent = ''; document.getElementById('toast').hidden = true; });
+  await page.mouse.move(cx, cy); await page.mouse.down(); await page.mouse.move(cx + 14, cy, { steps: 1 }); await page.mouse.up();
+  await page.waitForTimeout(400);
+  const nudge = await page.evaluate(() => ({ toast: document.getElementById('toast-msg').textContent, tf: document.querySelector('section.job:not([hidden])').style.transform }));
+  if (nudge.toast) problems.push(`a 14 px nudge made a decision (toast "${nudge.toast}")`);
+  if (nudge.tf) problems.push(`the card did not settle after a nudge (${nudge.tf})`);
+  await page.mouse.move(cx, cy); await page.mouse.down(); await page.mouse.move(cx + 80, cy, { steps: 6 });
+  const dragging = await page.evaluate(() => { const s = document.querySelector('section.job:not([hidden])'); return { tf: s.style.transform, stamp: getComputedStyle(s.querySelector('.stamp')).opacity, sel: String(getSelection()) }; });
+  if (!/rotate/.test(dragging.tf)) problems.push('dragging does not move and tilt the card');
+  if (!(Number(dragging.stamp) > 0.3)) problems.push(`the stamp does not fade in while dragging (opacity ${dragging.stamp})`);
+  if (dragging.sel) problems.push(`dragging selects text ("${dragging.sel.slice(0, 30)}")`);
+  await page.mouse.move(cx + 170, cy, { steps: 6 }); await page.mouse.up();
   await page.waitForTimeout(700);
-  const final = Number(await page.textContent('[data-count="total"]'));
+  const dropped = await page.evaluate(() => ({ toast: document.getElementById('toast-msg').textContent, op: getComputedStyle(document.querySelector('section.job:not([hidden])')).opacity }));
+  if (!/Could not save/.test(dropped.toast)) problems.push('a long drag right does not decide');
+  if (dropped.op !== '1') problems.push('after a refused drag decision the card is not restored');
+
+  // Counts tick up from what the tab last saw.
+  await page.evaluate(() => sessionStorage.setItem('clearlist.counts', JSON.stringify({ today: 0, done: 0, hidden: 0 })));
+  await page.reload();
+  const early = Number(await page.textContent('[data-count="hidden"]'));
+  await page.waitForTimeout(700);
+  const final = Number(await page.textContent('[data-count="hidden"]'));
   if (!(final > 0 && early < final)) problems.push(`counts do not tick (${early} -> ${final})`);
 
   // The other pages animate in and settle.
-  for (const [path, own] of [['/done', '.board .lane'], ['/filtered', '.reasons'], ['/settings', '.settings-grid > *']]) {
+  for (const [path, own] of [['/done', '.ledger section'], ['/filtered', '.shred details.group'], ['/settings', '.sheet']]) {
     await page.goto(path);
     const anims = await page.evaluate(() => document.getAnimations().map((a) => a.effect.getTiming()));
     // The page's own content must animate in, not just the shared header and run card.
-    if (!(await page.evaluate((sel) => [...document.querySelectorAll(sel)].some((e) => e.getAnimations({ subtree: false }).length), own))) problems.push(`${path}: ${own} has no entrance animation`);
+    if (!(await page.evaluate((sel) => [...document.querySelectorAll(sel)].some((e) => e.getAnimations({ subtree: false }).filter((a) => a.playState === 'running').length), own))) problems.push(`${path}: ${own} has no entrance animation`);
     for (const t of anims) if (t.duration + (t.delay || 0) > 560) problems.push(`${path}: entrance too long (${t.duration}+${t.delay}ms)`);
     await page.waitForTimeout(800);
     if (await page.evaluate(() => document.getAnimations().some((a) => a.playState === 'running'))) problems.push(`${path}: animations still running after 800 ms`);
