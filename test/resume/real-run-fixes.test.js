@@ -38,3 +38,12 @@ test('a tool the quote does not name comes off the fact; the fact stays', async 
   assert.deepEqual(f.tools, []);
   assert.match(out.dropped.map((d) => d.problem).join(), /took off Linux/);
 });
+
+test('a do-not-claim phrase matches whole words only ("production SRE" is not inside "preproduction SRE")', async () => {
+  const { checkBullet } = await import('../../server/resume/checks.js');
+  const facts = new Map([['F1', { id: 'F1', claim: 'Covered SRE duties for preproduction environments', verbCeiling: 1, numbers: [], tools: [], source: { quote: 'x' } }]]);
+  const opts = { excludedPhrases: ['production SRE'], summary: true, maxWords: 30 };
+  assert.doesNotMatch(checkBullet({ text: 'QA Analyst with Preproduction SRE Coverage', factIds: ['F1'] }, facts, opts).errors.join(), /production SRE/);
+  assert.match(checkBullet({ text: 'QA Analyst with production SRE coverage', factIds: ['F1'] }, facts, opts).errors.join(), /production SRE/);
+  assert.match(checkBullet({ text: 'QA Analyst with Production-SRE coverage', factIds: ['F1'] }, facts, opts).errors.join(), /production SRE/, 'punctuation between the words still counts');
+});

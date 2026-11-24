@@ -194,7 +194,9 @@ export function checkBullet(bullet, facts, { excluded = new Set(), excludedPhras
   }
   for (const p of excludedPhrases) {
     if (!p || flat(p).length < 3) continue;
-    const hit = flat(p).length >= 6 ? flatText.includes(flat(p)) : new RegExp(`(?<![A-Za-z0-9])${esc(p)}(?![A-Za-z0-9])`, 'i').test(text);
+    // Whole words, with spacing and punctuation ignored: "production SRE" is not inside "preproduction SRE".
+    const words = (s) => ` ${String(s).toLowerCase().replace(/[^a-z0-9#+]+/g, ' ').trim()} `;
+    const hit = words(text).includes(words(p));
     if (hit) errors.push(`uses "${p}", which your exclusions rule out`);
   }
   for (const g of gapTerms) if (new RegExp(`(?<![\\w#+])${esc(g)}(?![\\w#+])`, 'i').test(text)) errors.push(`"${g}" is a gap: no fact backs it`);
