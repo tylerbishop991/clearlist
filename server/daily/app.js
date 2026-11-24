@@ -25,6 +25,8 @@ import { profileStore } from '../profile-store.js';
 import { copilotApplied, copilotPending, importCopilot } from '../sourcing/copilot-import.js';
 import { isDate } from '../sourcing/applications.js';
 import { boardQuery, boardModel, renderJobsBoard, renderTodayFocus, listingCheck } from './board.js';
+import { renderTune, renderTuneResult } from './tune-page.js';
+import { tuneService } from '../tune/service.js';
 
 const ALL_LOCATIONS = ['dfw', 'remote_us', 'texas', 'us_other', 'remote_other', 'non_us', 'unknown'];
 const LEVELS = ['senior', 'lead', 'staff', 'principal'];
@@ -62,17 +64,17 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
   }
   const json = (res, status, obj) => send(res, status, 'application/json; charset=utf-8', JSON.stringify(obj));
 
-  function readBody(req) {
+  function readBody(req, max = MAX_BODY) {
     return new Promise((resolve, reject) => {
       let size = 0;
       const chunks = [];
       req.on('data', (c) => {
         size += c.length;
         // Past the cap, keep draining without storing so the 413 still reaches the client.
-        if (size <= MAX_BODY) chunks.push(c);
+        if (size <= max) chunks.push(c);
       });
       req.on('end', () => {
-        if (size > MAX_BODY) return reject(Object.assign(new Error('request too large'), { status: 413 }));
+        if (size > max) return reject(Object.assign(new Error('request too large'), { status: 413 }));
         let value;
         try { value = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'); } catch { return reject(Object.assign(new Error('bad JSON'), { status: 400 })); }
         if (!value || typeof value !== 'object' || Array.isArray(value)) return reject(Object.assign(new Error('expected a JSON object'), { status: 400 }));
@@ -435,6 +437,44 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     }
   }
 
+  // ---------- Tune résumé (hidden page; server/tune) ----------
+  // Its files live in <data>/tune, apart from the job store: the daily run never reads or writes them.
+  const tuner = tuneService({ dir, store, now, settings: () => { try { return loadSettings({ dir }); } catch { return {}; } } });
+  const TUNE_BODY = 256 * 1024; // a pasted posting (up to 60,000 characters) as UTF-8 JSON
+  const tuneArgs = (body) => ({ baseId: typeof body.base === 'string' ? body.base : '', text: body.text, jobKey: typeof body.job === 'string' && body.job ? body.job : null });
+  function tuneModel(params) {
+    const { bases, problem } = tuner.bases();
+    const job = params.get('job') ? tuner.job(params.get('job')) : null;
+    const baseId = bases.some((b) => b.id === params.get('base')) ? params.get('base') : bases[0]?.id || null;
+    let result = null;
+    let error = params.get('job') && !job ? 'That job is not in Clearlist; paste its description instead.'
+      : job && !job.description.trim() ? 'This posting has no description saved; paste it below.' : null;
+    if (job && baseId && job.description.trim()) {
+      try { const r = tuner.run({ baseId, text: job.description }); result = { base: r.base, report: r.report, job }; } catch (err) { error = err.message; }
+    }
+    let sent = [];
+    try { sent = tuner.sent(); } catch { /* the list is optional */ }
+    return { bases, problem, job, baseId, text: job?.description || '', result, error, sent };
+  }
+  async function postTune(req, res, op) {
+    const body = await readBody(req, op === 'run' || op === 'save' ? TUNE_BODY : MAX_BODY);
+    if (op === 'pairing') {
+      tuner.setPairing(body.job, body.resume, body.decision);
+      return json(res, 200, { ok: true });
+    }
+    if (op === 'used') return json(res, 200, { ok: true, ...tuner.markUsed(body.id) });
+    const a = tuneArgs(body);
+    if (op === 'save') return json(res, 200, { ok: true, ...tuner.save(a) });
+    const r = tuner.run(a);
+    return json(res, 200, { ok: true, html: renderTuneResult({ base: r.base, report: r.report, job: a.jobKey ? tuner.job(a.jobKey) : null }) });
+  }
+  // A .docx download: the bytes as an attachment, with an ASCII file name and the UTF-8 one.
+  function sendDocx(res, bytes, name) {
+    res.writeHead(200, { 'content-type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff',
+      'content-disposition': `attachment; filename="${name.replace(/[^\x20-\x7e]|["\\]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(name)}` });
+    res.end(bytes);
+  }
+
   async function postSettings(req, res) {
     const body = await readBody(req);
     const patch = {};
@@ -477,6 +517,8 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         const pm = url.pathname.match(/^[/]api[/]profile[/](adopt|preview|save|restore)$/);
         if (pm) return await postProfile(req, res, pm[1]);
         if (url.pathname === '/api/learned') return await postLearned(req, res);
+        const tm = url.pathname.match(/^[/]api[/]tune(?:[/](save|pairing|used))?$/);
+        if (tm) return await postTune(req, res, tm[1] || 'run');
         return send(res, 404, 'text/plain', 'not found');
       }
       if (req.method !== 'GET') return send(res, 405, 'text/plain', 'method not allowed');
@@ -484,6 +526,15 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         if (!fontCache.has(url.pathname)) fontCache.set(url.pathname, fs.readFileSync(FONTS.get(url.pathname)));
         res.writeHead(200, { 'content-type': 'font/woff2', 'cache-control': 'public, max-age=31536000, immutable', 'x-content-type-options': 'nosniff' });
         return res.end(fontCache.get(url.pathname));
+      }
+      const fm = url.pathname.match(/^[/]tune[/](file|rebuild)[/]([a-f0-9]{16})$/);
+      if (fm) {
+        if (fm[1] === 'file') {
+          const t = tuner.temp(fm[2]);
+          if (!t) return send(res, 404, 'text/plain', 'That tuned copy is gone (copies last 7 days, or until marked used). Tune it again.');
+          return sendDocx(res, t.bytes, t.meta.fileName || 'tuned.docx');
+        }
+        try { const r = tuner.rebuild(fm[2]); return sendDocx(res, r.bytes, r.fileName); } catch (err) { return send(res, err.status || 500, 'text/plain', err.status ? `Can't rebuild: ${err.message}` : 'internal error'); }
       }
       const nonce = crypto.randomBytes(16).toString('base64');
       const status = runStatus({ dir, now: now() });
@@ -565,6 +616,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         return html(renderApplications({ ...page, model: { apps, copilot: { pending: copilot.problem ? 0 : copilotPending(store, copilot.rows).length } } }));
       }
       if (url.pathname === '/resumes') return html(renderResumes({ ...page, model: resumesModel() }));
+      if (url.pathname === '/tune') return html(renderTune({ ...page, model: tuneModel(url.searchParams) }));
       if (url.pathname === '/welcome') return html(renderWelcome({ ...page, model: welcomeModel() }));
       if (url.pathname === '/api/status') return json(res, 200, status);
       return send(res, 404, 'text/plain', 'not found');

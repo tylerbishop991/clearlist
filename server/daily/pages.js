@@ -61,7 +61,7 @@ ${m && m.status === 'hidden' ? `<section class="sec"><div class="label">Filtered
 ${summary.skills.length ? `<section class="sec skills"><div class="label">Skills named</div><div class="chips">${summary.skills.map((k) => `<span class="chip">${esc(k)}</span>`).join('')}</div></section>` : ''}
 <section class="sec"><div class="label">History</div>${history.length ? `<ol class="timeline">${history.map((h) => `<li><span class="when num">${esc(when(h.at, now))}</span><span>${esc(h.what)}</span></li>`).join('')}</ol>` : '<p class="muted">No events yet.</p>'}
 ${copies.length > 1 ? `<p class="note">${plural(copies.length, 'copy')} of this posting seen.</p>` : ''}${matches.length > 1 ? `<p class="note">Scored ${plural(matches.length, 'time')}; first ${esc(matches[matches.length - 1].run_date)}.</p>` : ''}</section>
-<section class="sec"><div class="label">Résumé</div><p class="muted">Tailoring per job arrives with the Resume Copilot step. <a href="/resumes">See existing résumés</a>.</p></section>
+<section class="sec"><div class="label">Résumé</div><p class="muted">Write the skills you already show the way this posting does; nothing new is added. <a href="/resumes">See existing résumés</a>.</p><a class="b" href="/tune?job=${esc(encodeURIComponent(job.dedupe_key))}">Tune résumé</a></section>
 </aside></div></article>`;
   return layout({ title: job.title, active: '/jobs', status, nav, now, body, nonce, theme: 'clean' });
 }

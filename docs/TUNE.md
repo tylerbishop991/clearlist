@@ -1,0 +1,40 @@
+# Tune résumé (hidden page)
+
+`/tune`, or **Tune résumé** on a job's page. It is not in the main nav. It is a port of the ats-lab wording tuner (`lab/tailor.py`, `lab/jd.py`), with the same rules.
+
+## What it does
+
+It takes one of your base résumés and a job description, then makes a copy. In the copy, skills you already show are written the way the job writes them, for example "Jenkins" becomes "CI/CD (Jenkins)".
+
+- **Bases.** The résumé agent's final pages: every line approved and the page approved as a whole (`server/resume/tracks.js`). Each is laid out as a `.docx` (`server/tune/build.js`). The same page always builds the same bytes, and its sha256 names that version.
+- **Where the bank is.** The first of these that has `resume/bank.json`:
+  1. `settings.resumeDir`;
+  2. `CLEARLIST_RESUME_DIR`;
+  3. the data folder;
+  4. a `clearlist-resume` folder beside the data folder.
+
+## Rules, enforced in `server/tune/tuner.js`
+
+- **Rename or expand only.** A skill the résumé doesn't support is never added; it is listed under Gaps.
+- **Visible text only.** One `w:t` run is edited at a time, so it keeps its formatting. Hidden, white or tiny runs are skipped.
+- **Where edits go.** Skills lines first, then Summary, then Experience bullets.
+  - Plain lowercase job words ("ticketing") only go in Skills or Summary.
+  - Tool names may go in bullets.
+- **Never touched:** the name and contact block (before the first heading), and Education.
+- **Approvals.** A pairing (job wording and your wording) is used only after you press **Approve** once. **Never use** keeps it out. Pairings are stored in `<data>/tune/approvals.json`, which starts empty.
+- **Safety check.** The copy is checked against its base before download:
+  - only the words of visible runs may change;
+  - every other part must be byte-identical;
+  - no word may appear that an applied pairing doesn't account for.
+
+## Files (all in `<data>/tune`, apart from the job store; the daily run never touches them)
+
+| File | What |
+| --- | --- |
+| `tmp/<id>.docx`, `.base.docx`, `.json` | A downloaded copy. Deleted when marked used, or after 7 days. |
+| `used.jsonl` | One small record per **Mark as used**: job, base name and sha256, the copy's sha256, the swaps used and the job text. Never the file. |
+| `bases/<name>.<sha>.docx` | Each base version a record points at, kept once, so **Rebuild copy** can make the exact file again. |
+
+**Mark as used** fills the job's open application's **Résumé sent** with one line, for example `Junior SRE [79f1f9] + 2 wording: Amazon Web Services (AWS), CI/CD (Jenkins)` (at most 120 characters). With no open application for the job, it keeps the record only.
+
+**Rebuild copy** re-tunes the kept base with the recorded job text and swaps. It refuses unless the swaps and the file's sha256 match what was sent.

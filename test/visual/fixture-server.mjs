@@ -20,6 +20,7 @@ const { openStore } = await import('../../server/sourcing/store.js');
 const { makeJob } = await import('../../server/sourcing/normalize.js');
 const { createApp, rematch } = await import('../../server/daily/app.js');
 const { loadSettings } = await import('../../server/config.js');
+const { writeSampleBank } = await import('../tune/sample-tracks.js');
 
 const PROFILE = {
   targetFamilies: ['app_support', 'qa_test', 'tech_support'],
@@ -144,6 +145,10 @@ function makeDir(withLogs) {
   copilot.exec("CREATE TABLE jobs (id INTEGER PRIMARY KEY, created_at TEXT, company TEXT, title TEXT, url TEXT, ats_score INTEGER, status TEXT); INSERT INTO jobs VALUES (11, '2026-11-08T16:00:00.000Z', 'Bluebonnet Energy', 'IT Support Specialist', 'https://jobs.example/bluebonnet-energy/12', 70, 'applied'), (12, '2026-11-09T16:00:00.000Z', 'Sample Freight Co', 'Support Analyst', 'https://jobs.example/sample-freight/1', 66, 'applied'), (13, '2026-11-10T16:00:00.000Z', 'Sample Freight Co', 'QA Analyst', null, 61, 'tailored');");
   copilot.close();
   fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ profilePath: path.join(dir, 'profile.json'), matching: { showAt: 55 } }));
+  // SAMPLE résumé bank (one final page) and one approved pairing, for the hidden Tune résumé page.
+  writeSampleBank(dir);
+  fs.mkdirSync(path.join(dir, 'tune'));
+  fs.writeFileSync(path.join(dir, 'tune', 'approvals.json'), JSON.stringify({ approved: [{ job: 'tickets', resume: 'Jira', date: '2026-11-20' }], declined: [] }));
   if (withLogs) {
     fs.mkdirSync(path.join(dir, 'logs'));
     const t = (FIXED - 6 * 3600000) / 1000;

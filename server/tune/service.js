@@ -1,0 +1,141 @@
+// What the hidden Tune résumé page needs: the base résumés, a tuned copy for a job, approvals,
+// "Mark as used" (a small record + the application's Résumé sent line) and "Rebuild copy".
+import fs from 'node:fs';
+import path from 'node:path';
+import { loadBank } from '../resume/facts.js';
+import { trackPage } from '../resume/tracks.js';
+import { buildDocx } from './build.js';
+import { tune } from './tuner.js';
+import { tuneFiles, sha256 } from './store.js';
+
+export const TEXT_MAX = 60000; // a long posting is ~15 KB
+const LABEL_MAX = 120; // the Résumé sent field's limit (server/sourcing/applications.js)
+// Short names for the résumé agent's tracks, as they read in Résumé sent; others use the track name.
+const SHORT = { 'backend-qa-integration-t': 'Backend QA', 'application-support': 'App Support', 'environment-release-supp': 'Junior SRE' };
+const bad = (msg, status = 400) => Object.assign(new Error(msg), { status });
+
+/** The one line for an application's Résumé sent field: base, its hash, and the wording used. */
+export function resumeSentLabel(baseName, sha, swaps) {
+  const head = `${baseName} [${sha.slice(0, 6)}]`;
+  if (!swaps.length) return `${head} (unchanged)`;
+  const items = swaps.map((s) => `${s.job} (${s.resume})`);
+  for (let n = items.length; n >= 0; n -= 1) {
+    const line = `${head} + ${swaps.length} wording: ${items.slice(0, n).join(', ')}${n < items.length ? `${n ? ', ' : ''}…` : ''}`;
+    if (line.length <= LABEL_MAX) return line;
+  }
+  return Array.from(`${head} + ${swaps.length} wording`).slice(0, LABEL_MAX).join('');
+}
+
+/**
+ * Where the résumé agent keeps its bank: settings.resumeDir, CLEARLIST_RESUME_DIR, the data folder
+ * itself, or a clearlist-resume folder beside it (the agent's usual home). The first with a bank wins.
+ */
+export function bankDir({ dir, settings = {}, env = process.env }) {
+  const tries = [settings.resumeDir, env.CLEARLIST_RESUME_DIR, dir, path.join(path.dirname(path.resolve(dir)), 'clearlist-resume')].filter((d) => typeof d === 'string' && d.trim());
+  return tries.find((d) => fs.existsSync(path.join(d, 'resume', 'bank.json'))) || null;
+}
+
+export function tuneService({ dir, store, now = () => new Date().toISOString(), settings = () => ({}), env = process.env }) {
+  const files = tuneFiles(dir, now);
+
+  /** Final résumé-agent pages as .docx bases: [{ id, name, track, bytes, sha }], or a problem. */
+  function bases() {
+    let where;
+    try { where = bankDir({ dir, settings: settings(), env }); } catch { where = null; }
+    if (!where) return { bases: [], problem: 'No résumé bank found. Clearlist looks for the résumé agent\'s resume/bank.json in settings.resumeDir, CLEARLIST_RESUME_DIR, the data folder, or clearlist-resume beside it.' };
+    let bank;
+    try { bank = loadBank(where); } catch (err) { return { bases: [], problem: err.message }; }
+    const out = [];
+    for (const t of bank.tracks || []) {
+      let page;
+      try { page = trackPage(bank, t.id, { now: new Date(now()) }); } catch { continue; }
+      if (!page.ok) continue; // only pages you approved as a whole, unchanged since
+      const bytes = buildDocx(page.model);
+      out.push({ id: t.id, name: SHORT[t.id] || t.name, track: t.name, bytes, sha: sha256(bytes) });
+    }
+    return { bases: out, problem: out.length ? null : 'The résumé bank has no final pages yet (approve a track\'s lines, then the page).' };
+  }
+  const baseById = (id) => {
+    const { bases: all, problem } = bases();
+    const b = all.find((x) => x.id === id);
+    if (!b) throw bad(problem || 'pick one of your base résumés');
+    return b;
+  };
+
+  /** The job behind a key: its text and the open application, or null. */
+  function job(key) {
+    if (typeof key !== 'string' || !key || key.length > 500) return null;
+    const row = store.db.prepare(`SELECT id, dedupe_key, title, company, description FROM sourced_jobs WHERE dedupe_key = ? ORDER BY (closed_at IS NULL) DESC, id LIMIT 1`).get(key);
+    if (!row) return null;
+    let app = null;
+    try { app = store.applications.openFor(key); } catch { app = null; }
+    return { key: row.dedupe_key, id: row.id, title: row.title, company: row.company, description: row.description || '', application: app ? { id: app.id, resume: app.resume || null } : null };
+  }
+
+  const textOf = (text) => {
+    if (typeof text !== 'string' || !text.trim()) throw bad('paste the job description');
+    if (text.length > TEXT_MAX) throw bad(`the job description is over ${TEXT_MAX} characters`);
+    return text.replace(/\0/g, '');
+  };
+
+  /** Tune a base for a job description with today's approvals. Nothing is written. */
+  function run({ baseId, text }) {
+    const base = baseById(baseId);
+    const jdText = textOf(text);
+    const out = tune({ base: base.bytes, jdText, approvals: files.approvals() });
+    return { base, jdText, ...out };
+  }
+
+  /** Keep a tuned copy for download (temp, 7 days); returns its id and file name. */
+  function save({ baseId, text, jobKey = null }) {
+    const r = run({ baseId, text });
+    if (!r.report.checks.ok) throw bad(`the copy failed its safety check: ${[...r.report.checks.problems, ...r.report.checks.unexpectedWords.map((w) => `unexpected word "${w}"`)].join('; ')}`, 409);
+    const j = jobKey ? job(jobKey) : null;
+    const swaps = r.report.applied.map((a) => ({ job: a.jobSays, resume: a.youSay }));
+    const name = fileName(r.base.name, j?.company);
+    const id = files.saveTemp(r.bytes, r.base.bytes, { baseId: r.base.id, baseName: r.base.name, sha: r.base.sha, copySha: sha256(r.bytes), jobKey: j?.key || null, company: j?.company || null, swaps, jdText: r.jdText, fileName: name });
+    return { id, swaps, fileName: name };
+  }
+  const fileName = (baseName, company) => `${baseName} - ${company || 'tuned'}`.replace(/[^\w .()-]+/g, '').trim().slice(0, 80) + '.docx';
+
+  /**
+   * Mark a downloaded copy as the one you sent: keep a small record (job, base name + sha256, the
+   * swaps used, the job text), fill the application's Résumé sent line, and delete the copy.
+   */
+  function markUsed(id) {
+    const t = files.temp(id);
+    if (!t) throw bad('that tuned copy is gone (copies last 7 days); tune and download it again', 404);
+    const { meta } = t;
+    if (sha256(t.base) !== meta.sha || sha256(t.bytes) !== meta.copySha) throw bad('that tuned copy was changed on disk; tune and download it again', 409);
+    const baseFile = files.keepBase(meta.baseId, t.base);
+    const label = resumeSentLabel(meta.baseName, meta.sha, meta.swaps);
+    const j = meta.jobKey ? job(meta.jobKey) : null;
+    // The record first: a Résumé sent line must always have a record behind it, or it can't be rebuilt.
+    const rec = files.addRecord({ id: files.newId(), at: now(), jobKey: meta.jobKey, jobId: j?.id ?? null, title: j?.title ?? null, company: j?.company ?? meta.company ?? null,
+      applicationId: j?.application?.id ?? null, base: meta.baseName, baseId: meta.baseId, baseFile, baseSha256: meta.sha, copySha256: meta.copySha, swaps: meta.swaps, label, jobText: meta.jdText });
+    files.removeTemp(id);
+    let filled = false;
+    if (j?.application) { store.applications.setPeople(j.application.id, { resume: label, at: now() }); filled = true; }
+    return { record: rec.id, label, filled };
+  }
+
+  /** The exact copy a record describes, rebuilt from the kept base + job text + recorded swaps, and verified. */
+  function rebuild(recordId) {
+    const rec = typeof recordId === 'string' && /^[a-f0-9]{16}$/.test(recordId) ? files.record(recordId) : null;
+    if (!rec) throw bad('no such record', 404);
+    const bytes = files.base(rec.baseFile);
+    if (!bytes) throw bad('the saved base résumé for this record is missing', 409);
+    if (sha256(bytes) !== rec.baseSha256) throw bad('the saved base résumé changed on disk; this copy cannot be rebuilt exactly', 409);
+    const out = tune({ base: bytes, jdText: rec.jobText, pairs: rec.swaps });
+    const got = out.report.applied.map((a) => `${a.jobSays}|${a.youSay}`).sort();
+    const want = rec.swaps.map((s) => `${s.job}|${s.resume}`).sort();
+    if (got.join('\n') !== want.join('\n')) throw bad(`the rebuilt copy differs from what was sent (${got.join(', ') || 'no swaps'} vs ${want.join(', ') || 'no swaps'})`, 409);
+    if (rec.copySha256 && sha256(out.bytes) !== rec.copySha256) throw bad('the rebuilt copy is not byte-for-byte the one that was sent', 409);
+    return { bytes: out.bytes, fileName: fileName(rec.base, rec.company), record: rec };
+  }
+
+  /** Records, newest first, without the job text. */
+  const sent = () => files.records().reverse().map(({ jobText, ...r }) => r);
+
+  return { bases, job, run, save, markUsed, rebuild, sent, temp: files.temp, setPairing: files.setPairing, approvals: files.approvals, cleanup: files.cleanup };
+}
