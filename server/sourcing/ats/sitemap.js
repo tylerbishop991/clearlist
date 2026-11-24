@@ -6,6 +6,7 @@
 import { makeJob } from '../normalize.js';
 import { classifyRole } from '../classify.js';
 import { extractJobPostings, jobPostingFields } from './jsonld.js';
+import { classifyPosting } from '../liveness.js';
 
 export const ats = 'sitemap';
 
@@ -141,19 +142,25 @@ export async function fetchJobs(boardKey, { http, company, logger, maxPages = 40
   const jobs = [];
   let noMarkup = 0;
   let failed = 0;
+  let gone = 0;
   for (const u of picked.slice(0, maxPages)) {
     try {
       const page = await http.request(u.loc, { headers: { Accept: 'text/html' } });
       const job = parsePage(page.text, u.loc, { boardKey, company });
       if (job) jobs.push(job);
+      // A sitemap can list a job for days after it was taken down. A page that says so (404/410, or
+      // a "not found" page served with 200) is a job that left the site, not a bad read. A page that
+      // merely lacks markup stays a partial read: it may be a bot wall.
+      else if (classifyPosting({ job: { url: u.loc, title: slugWords(u.loc), ats: 'sitemap-read' }, res: page }).state === 'dead') gone++;
       else noMarkup++;
     } catch (err) {
-      failed++;
+      if (err.status === 404 || err.status === 410) gone++;
+      else failed++;
       logger?.debug('job page fetch failed', { url: u.loc, err });
     }
   }
   if (picked.length > maxPages) logger?.warn('sitemap page cap reached', { boardKey, picked: picked.length, maxPages });
-  logger?.info('sitemap scan', { boardKey, sitemaps, urls: urls.length, picked: picked.length, unfilterable, noMarkup });
+  logger?.info('sitemap scan', { boardKey, sitemaps, urls: urls.length, picked: picked.length, unfilterable, noMarkup, gone });
   if (!urls.length) {
     const err = new Error(`no sitemap URLs found for ${boardKey}`);
     err.code = 'NO_SITEMAP';

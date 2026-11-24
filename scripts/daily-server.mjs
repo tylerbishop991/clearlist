@@ -6,11 +6,15 @@ import { parseArgs } from 'node:util';
 import { openStore } from '../server/sourcing/store.js';
 import { dataDir, dataPath } from '../server/config.js';
 import { createApp } from '../server/daily/app.js';
+import { createHttpClient } from '../server/sourcing/http.js';
+import { checkPosting } from '../server/sourcing/liveness.js';
 
 const { values } = parseArgs({ options: { port: { type: 'string', default: '4318' }, db: { type: 'string', default: dataPath('sourcing.db') } } });
 const port = Number(values.port);
 const store = openStore(values.db);
-const server = http.createServer(createApp({ store, dir: dataDir(), port }));
+// Opening a job page re-checks its posting with the same polite client the daily run uses.
+const client = createHttpClient({ maxRetries: 0, timeoutMs: 7000, maxBytes: 3 * 1024 * 1024 });
+const server = http.createServer(createApp({ store, dir: dataDir(), port, checkJob: (job) => checkPosting(client, job) }));
 server.listen(port, '127.0.0.1', () => console.log(`Clearlist daily page: http://127.0.0.1:${port}`));
 const stop = () => server.close(() => { store.close(); process.exit(0); });
 process.on('SIGINT', stop);

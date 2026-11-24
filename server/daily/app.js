@@ -24,7 +24,8 @@ import { skillsModel } from './skills-model.js';
 import { profileStore } from '../profile-store.js';
 import { copilotApplied, copilotPending, importCopilot } from '../sourcing/copilot-import.js';
 import { isDate } from '../sourcing/applications.js';
-import { boardQuery, boardModel, renderJobsBoard, renderTodayFocus, listingCheck } from './board.js';
+import { boardQuery, boardModel, renderJobsBoard, renderTodayFocus, listingCheck, checkedWithin, LISTING } from './board.js';
+import { REMOVED } from '../sourcing/liveness.js';
 import { renderTune, renderTuneResult } from './tune-page.js';
 import { tuneService } from '../tune/service.js';
 
@@ -32,6 +33,9 @@ const ALL_LOCATIONS = ['dfw', 'remote_us', 'texas', 'us_other', 'remote_other', 
 const LEVELS = ['senior', 'lead', 'staff', 'principal'];
 const REASONS = new Set(NOT_FOR_ME_REASONS.map(([v]) => v));
 const MAX_BODY = 20 * 1024;
+// Opening a job page re-checks its posting at most this often, and waits this long for the answer.
+const JOB_RECHECK_MS = 3600000;
+const JOB_CHECK_MS = 8000;
 // Self-hosted fonts (server/daily/fonts, OFL): an allow-list, read once, served immutable.
 const FONT_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fonts');
 const FONTS = new Map(['fraunces', 'geist', 'geist-mono'].map((n) => [`/fonts/${n}.woff2`, path.join(FONT_DIR, `${n}.woff2`)]));
@@ -47,9 +51,11 @@ export function rematch({ store, settings, profile, now }) {
 }
 
 /**
- * @param {{ store: object, dir: string, port: number, now?: () => string, loadProfile?: (settings: object) => object }} opts
+ * checkJob, when given, checks a posting's apply link (server/sourcing/liveness.js checkPosting) as
+ * its job page opens, at most once an hour per job and within JOB_CHECK_MS.
+ * @param {{ store: object, dir: string, port: number, now?: () => string, loadProfile?: (settings: object) => object, checkJob?: (job: object) => Promise<{ state: string, reason: string }> }} opts
  */
-export function createApp({ store, dir, port, now = () => new Date().toISOString(), loadProfile = defaultLoadProfile }) {
+export function createApp({ store, dir, port, now = () => new Date().toISOString(), loadProfile = defaultLoadProfile, checkJob = null }) {
   const hosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
   const origins = new Set([...hosts].map((h) => `http://${h}`));
 
@@ -92,11 +98,20 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     const today = localDate(now());
     const shown = [];
     const done = [];
+    const removed = [];
     let decidedEarlier = 0;
     for (const r of results) {
       if (r.status !== 'shown') continue;
       const action = actions.get(r.dedupe_key) || null;
       const row = { ...r, action, reposts: history.get(r.dedupe_key)?.reposts || 0 };
+      // A posting taken down (closed by a board read or found dead by a posting check) leaves the
+      // list, saved or not, and is listed under Filtered out with the reason. A decided one (applied,
+      // passed) stays where decisions go; its pages show it as closed.
+      const gone = Boolean(r.closed_at) || r.check_state === 'dead';
+      if (gone && !(action && action.action !== 'saved')) {
+        removed.push({ ...row, reasons: [goneReason(r)] });
+        continue;
+      }
       if (action && action.action !== 'saved') {
         // Done lists today's decisions; older ones stay out of the way (and out of the list).
         if (localDate(action.at) === today) done.push(row);
@@ -108,16 +123,31 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         shown.push({ ...row, summary });
       }
     }
-    // Saved jobs stay in the list, after the ones not yet looked at.
-    shown.sort((a, b) => (a.action ? 1 : 0) - (b.action ? 1 : 0) || b.score - a.score);
-    const hidden = results.length - results.filter((r) => r.status === 'shown').length;
+    // Saved jobs stay in the list, after the ones not yet looked at. Within each, a job whose apply
+    // link was checked live recently comes before one that was not, so the top pick is a verified one.
+    const fresh = (r) => (checkedWithin(r, now(), LISTING.todayCheckHours) ? 0 : 1);
+    shown.sort((a, b) => (a.action ? 1 : 0) - (b.action ? 1 : 0) || fresh(a) - fresh(b) || b.score - a.score);
+    const hidden = results.length - results.filter((r) => r.status === 'shown').length + removed.length;
     const saved = shown.filter((r) => r.action?.action === 'saved').length;
-    return { shown, done, decidedEarlier, counts: results.length ? { total: results.length, hidden, decidedEarlier } : null, nav: { today: shown.length - saved, done: done.length + saved, hidden, total: results.length, decided: done.length } };
+    return { shown, done, removed, decidedEarlier, counts: results.length ? { total: results.length, hidden, decidedEarlier } : null, nav: { today: shown.length - saved, done: done.length + saved, hidden, total: results.length, decided: done.length } };
+  }
+
+  // Why a job on today's list was taken off it.
+  function goneReason(r) {
+    if (r.closed_at && r.closed_reason === 'filtered') return 'Now set aside by your title rules';
+    if (r.closed_at && r.closed_reason === 'retired') return "Clearlist can no longer read the employer's job board";
+    const when = new Date(r.checked_at && r.check_state === 'dead' ? r.checked_at : r.closed_at || now()).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    return `${REMOVED} (found ${when})`;
   }
 
   function filteredModel() {
     const groups = new Map();
     let total = 0;
+    const removed = todayModel().removed;
+    if (removed.length) {
+      groups.set('removed', { id: 'removed', label: REMOVED, rows: removed });
+      total += removed.length;
+    }
     for (const r of store.matchResults()) {
       if (r.status !== 'hidden') continue;
       total += 1;
@@ -227,7 +257,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     return { mine: profileNames(profile), years: Number.isFinite(Number(profile?.totalYears)) ? Number(profile.totalYears) : null, rank: new Map(ranked.map((x, k) => [x.dedupe_key, k + 1])), shownN: ranked.length, market, openByCo };
   }
   // The listing check for one job, from its signals (see listingSignals).
-  const checkOf = (r, sig) => { const c = listingCheck({ ...r, ...sig }, now()); return { ghost: c.check, listingNote: c.note }; };
+  const checkOf = (r, sig) => { const c = listingCheck({ ...r, ...sig }, now(), { freshHours: LISTING.todayCheckHours }); return { ghost: c.check, listingNote: c.note }; };
   // Today's shown jobs shaped like board rows (undecided first, then saved).
   function todayRows(today) {
     const keys = today.shown.map((r) => r.dedupe_key);
@@ -237,6 +267,28 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
       ...checkOf(r, signals.get(r.dedupe_key)) }));
     postingFacts(rows, new Map());
     return rows;
+  }
+  // A job page re-checks its posting when the last check is over an hour old (a check that cannot
+  // finish in time leaves the job as it was). Returns true when a check was recorded.
+  // One check per job at a time: a reload or a second tab waits for the one already running. A
+  // check that takes too long is recorded as unverified, so the hourly limit applies to it too.
+  const inFlight = new Map();
+  async function recheckOnOpen(job) {
+    if (!checkJob || !job || job.closed_at || !job.url) return false;
+    const age = job.checked_at ? Date.parse(now()) - Date.parse(job.checked_at) : Infinity;
+    if (age < JOB_RECHECK_MS) return false;
+    if (!inFlight.has(job.id)) {
+      let timer;
+      const run = Promise.race([
+        Promise.resolve().then(() => checkJob(job)).catch(() => null),
+        new Promise((resolve) => { timer = setTimeout(() => resolve({ state: 'unverified', reason: 'The posting took too long to open' }), JOB_CHECK_MS); }),
+      ]).then((verdict) => {
+        if (!verdict?.state) return false;
+        try { store.recordCheck(job.id, verdict, now()); return true; } catch { return false; }
+      }).finally(() => { clearTimeout(timer); inFlight.delete(job.id); });
+      inFlight.set(job.id, run);
+    }
+    return inFlight.get(job.id);
   }
   const decodePath = (s) => { try { return decodeURIComponent(s); } catch { return null; } };
   const LOC_KEYS = new Set(['dfw', 'remote_us', 'texas', 'us_other', 'remote_other', 'non_us', 'unknown']);
@@ -609,8 +661,9 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
       }
       if (url.pathname.startsWith('/job/')) {
         const key = decodePath(url.pathname.slice(5));
-        const m = key == null ? null : jobByKey(store.db, key);
+        let m = key == null ? null : jobByKey(store.db, key);
         if (!m) return send(res, 404, 'text/plain', 'job not found');
+        if (await recheckOnOpen(m.job)) m = jobByKey(store.db, key) || m;
         return html(renderJob({ ...page, model: { ...m, summary: safeSummary(m.job) }, resume: resumePanel(key) }));
       }
       if (url.pathname === '/jobs') {

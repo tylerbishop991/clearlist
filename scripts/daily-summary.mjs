@@ -1,5 +1,5 @@
 // Record how each step of the daily run ended, for the daily page's banner.
-//   node scripts/daily-summary.mjs --step update=0 --step sourcing=0 --step backup=0 --step match=0
+//   node scripts/daily-summary.mjs --step update=0 --step sourcing=0 --step backup=0 --step match=0 --step verify=0
 // Writes <data>/logs/daily-run-<local date>.json: { at, steps: [{ name, exit, ok, note }] }.
 import { isMain } from '../server/is-main.js';
 import fs from 'node:fs';
@@ -13,6 +13,7 @@ const NOTES = {
   sourcing: { running: 'still running, or stopped before it finished' },
   backup: { running: 'still running, or stopped before it finished' },
   match: { 2: 'no profile configured: set "profilePath" in settings.json', running: 'still running, or stopped before it finished' },
+  verify: { running: 'still running, or stopped before it finished' },
 };
 
 export function summarize(steps, at = new Date().toISOString()) {

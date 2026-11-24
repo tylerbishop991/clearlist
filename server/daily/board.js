@@ -17,7 +17,19 @@ const PAGE = 40;
 // Listing check thresholds. A weak sign alone is only a fact; one strong sign or two weak ones
 // make "Check before applying". Clearlist's own missed reads never count: only a board that is
 // failing, and has been for a few days, says the job could not be confirmed.
-export const LISTING = { weakDays: 30, strongDays: 45, unconfirmedDays: 3 };
+// The posting's apply link must have been checked live within todayCheckHours for Today to rank it
+// first (the daily run checks every job on the list), and within boardCheckHours on Jobs (the run
+// checks the rest of the board as time allows, oldest check first). Older or failed checks are a
+// strong sign.
+export const LISTING = { weakDays: 30, strongDays: 45, unconfirmedDays: 3, todayCheckHours: 36, boardCheckHours: 96 };
+
+/** Was the posting's apply link checked live within the last `hours`? */
+export function checkedWithin(row, now, hours = LISTING.todayCheckHours) {
+  if (row.check_state !== 'live' || !row.checked_at) return false;
+  const age = Date.parse(now) - Date.parse(row.checked_at);
+  return Number.isFinite(age) && age <= hours * 3600000;
+}
+const lowerFirst = (s) => String(s).charAt(0).toLowerCase() + String(s).slice(1);
 
 /** The reasons a hidden job was held back, as WHY ids (a job can have several). */
 export function whyOf(row) {
@@ -37,7 +49,7 @@ export function whyOf(row) {
  * { check: [...signs] } when the job should be checked before applying (else check is []), and
  * `note`: a lone weak sign, shown as a plain fact.
  */
-export function listingCheck(row, now) {
+export function listingCheck(row, now, { freshHours = LISTING.boardCheckHours } = {}) {
   const strong = [];
   const weak = [];
   const age = daysAgo(row.posted_at, now);
@@ -50,6 +62,9 @@ export function listingCheck(row, now) {
   if ((row.board_status === 'error' || row.board_status === 'retired') && unconfirmed != null && unconfirmed >= LISTING.unconfirmedDays) {
     strong.push(`not confirmed since ${new Date(row.last_seen_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}: Clearlist could not read the employer's job board`);
   }
+  // The apply link itself (server/sourcing/liveness.js): a check that could not tell, or none recent.
+  if (row.check_state === 'unverified') strong.push(`Clearlist could not confirm the posting is still up: ${lowerFirst(row.check_reason || 'the check did not finish')}`);
+  else if (!checkedWithin(row, now, freshHours)) strong.push(row.checked_at ? `the posting has not been checked since ${new Date(row.checked_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : 'the posting has not been checked yet');
   const check = strong.length || weak.length >= 2 ? [...strong, ...weak] : [];
   return { check, note: check.length ? null : (weak[0] || null) };
 }
