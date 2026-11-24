@@ -1,7 +1,6 @@
 // The résumé agent's only connection to Claude. Each call: a shared first block (the fact bank,
 // cached), then the step's own skill, then the step's input; the answer must match a JSON schema.
 // A spending cap per run stops the agent before a call that could take it over the cap.
-import Anthropic from '@anthropic-ai/sdk';
 
 export const MODEL = 'claude-opus-5-5';
 // $ per million tokens for Claude Opus 5.5: input, output, cache read, cache write (5-minute TTL).
@@ -22,7 +21,12 @@ export class BudgetError extends Error {}
  */
 export function createClaude({ apiKey, client, model = MODEL, capUsd = 2.5 } = {}) {
   if (!(Number.isFinite(capUsd) && capUsd > 0)) throw new Error(`the spending cap must be a positive number of dollars, not ${capUsd}`);
-  const api = client || new Anthropic(apiKey ? { apiKey } : {});
+  // The SDK loads only when a paid call is made, so nothing else in Clearlist needs it installed.
+  let api = client || null;
+  const getApi = async () => {
+    if (!api) { const { default: Anthropic } = await import('@anthropic-ai/sdk'); api = new Anthropic(apiKey ? { apiKey } : {}); }
+    return api;
+  };
   let spent = 0;
   return {
     get spent() { return spent; },
@@ -34,7 +38,7 @@ export function createClaude({ apiKey, client, model = MODEL, capUsd = 2.5 } = {
       if (spent + reserve > capUsd) throw new BudgetError(`stopped before "${step}": this run has used $${spent.toFixed(2)} of its $${capUsd.toFixed(2)} cap and the next step could cost up to $${reserve.toFixed(2)}`);
       // Every call streams, so a long answer can't time out and be billed without being recorded.
       // No server-side fallback: a fallback attempt is billed on top of the first, past the cap.
-      const res = await api.messages.stream({
+      const res = await (await getApi()).messages.stream({
         model,
         max_tokens: maxTokens,
         system: [
