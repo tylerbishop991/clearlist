@@ -110,54 +110,6 @@ ${closed.length ? `<section class="sec"><div class="label">Closed</div><ul class
   return layout({ title: employer.name, active: '/companies', status, nav, now, body, nonce, theme: 'clean' });
 }
 
-// ---------- Profile ----------
-export function renderProfile({ status, nav, now, nonce, model }) {
-  const { profile, problem, gaps, names } = model;
-  if (!profile) {
-    const body = `<div class="page-h"><h1>Profile</h1></div><p class="err">${esc(problem || 'No profile found.')}</p><p class="note">Set "profilePath" in Settings, or create one with the welcome steps: <a href="/welcome">start here</a>.</p>`;
-    return layout({ title: 'Profile', active: '/profile', status, nav, now, body, nonce, theme: 'clean' });
-  }
-  const list = (v) => (Array.isArray(v) ? v : []);
-  const skills = Object.entries(profile.skills && typeof profile.skills === 'object' ? profile.skills : {}).map(([id, s]) => [id, s && typeof s === 'object' ? s : {}]).sort((a, b) => (b[1].years || 0) - (a[1].years || 0));
-  const body = `<div class="page-h"><h1>Profile</h1><p>What matching knows about you. Every score on Today is built from this sheet. Editing it here arrives in the profile step; for now it is read from your profile file.</p></div>
-<div class="cols profilecols"><article class="sheet paper personnel">
-<div class="sheethead single"><div><div class="kicker">Personnel file · matching profile</div><h2 class="title">Skills and evidence</h2>
-<div class="facts num"><span><b>${esc(profile.totalYears ?? '?')}</b> yrs total</span><span>Degree ${profile.hasDegree ? '<b>yes</b>' : '<b>no</b>'}</span><span>Clearance ${profile.hasClearance ? '<b>yes</b>' : '<b>no</b>'}</span></div></div></div>
-<table class="register onpaper"><thead><tr><th scope="col">Skill</th><th scope="col">Level</th><th scope="col">Years</th><th scope="col">Evidence</th></tr></thead><tbody>
-${skills.map(([id, s]) => `<tr><td><b>${esc(names[id] || id)}</b></td><td>${esc(s.level || '')}</td><td class="num">${esc(s.years ?? '')}</td><td>${esc(shorten(s.evidence || '', 120)) || '<span class="muted">none yet</span>'}</td></tr>`).join('')}
-</tbody></table>
-<section class="sec"><div class="label">Targets</div><p>${list(profile.targetFamilies).map((f) => `<span class="chip have">${esc(String(f).replace(/_/g, ' '))}</span>`).join(' ')}</p>
-<div class="label">Where</div><p>${list(profile.eligibleLocations).map((l) => `<span class="chip">${esc(LOC_NAME[l] || l)}</span>`).join(' ')}</p>
-${list(profile.dealBreakers).length ? `<div class="label">Deal-breakers</div><p>${list(profile.dealBreakers).map((d) => `<span class="chip">${esc(d)}</span>`).join(' ')}</p>` : ''}</section>
-</article>
-<aside class="gapcol"><div class="label">Asked for, not on your sheet</div><p class="note">Skills open DFW postings ask for most that your profile does not list. Adding real evidence for one rescores your desk.</p>
-${gaps.length ? `<ol class="gaps">${gaps.map((g) => `<li><span class="gapstamp">Gap</span><span><b>${esc(g.name)}</b><span class="gapn num">in ${g.count} postings</span></span></li>`).join('')}</ol>` : '<p class="muted">No gaps found in today\'s postings.</p>'}</aside></div>`;
-  return layout({ title: 'Profile', active: '/profile', status, nav, now, body, nonce, theme: 'clean' });
-}
-
-// ---------- Insights ----------
-export function renderInsights({ status, nav, now, nonce, model }) {
-  const { pay, skills, gaps, funnel, boards, runs, jobs, target } = model;
-  const maxSkill = Math.max(1, ...skills.map((s) => s.count));
-  const lo = 30000, hi = 250000;
-  const x = (v) => ((Math.max(lo, Math.min(hi, v)) - lo) / (hi - lo)) * 1000;
-  const payRuler = pay.length ? `<svg class="payruler" viewBox="0 0 1000 70" role="img" aria-label="${pay.length} postings with pay, median ${Math.round(pay[Math.floor(pay.length / 2)].mid / 1000)}k a year">
-<rect x="0" y="34" width="1000" height="2" class="axis"/>${[50, 100, 150, 200].map((k) => `<line x1="${x(k * 1000)}" y1="28" x2="${x(k * 1000)}" y2="42" class="axis"/><text x="${x(k * 1000)}" y="62" text-anchor="middle" class="axislabel">$${k}k</text>`).join('')}
-${pay.map((p) => `<line x1="${x(p.mid).toFixed(1)}" y1="12" x2="${x(p.mid).toFixed(1)}" y2="34" class="tickp"/>`).join('')}
-${target ? `<circle cx="${x(target)}" cy="8" r="6" class="pin"/><line x1="${x(target)}" y1="8" x2="${x(target)}" y2="36" class="pinline"/>` : ''}</svg>` : '<p class="muted">No postings list pay yet.</p>';
-  const median = pay.length ? pay[Math.floor(pay.length / 2)].mid : null;
-  const f = Object.fromEntries(funnel.map((r) => [r.k, r.n]));
-  const body = `<div class="page-h"><p class="kicker deskkicker">Market bulletin · ${esc(new Date(now).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }))}</p><p class="lede">${plural(jobs, 'open posting')} in your search, ${pay.length} with pay.</p></div>
-<div class="bulletin">
-<section class="paper panel span2"><div class="label">Pay, one tick per posting (annualised)</div>${payRuler}<p class="note onp">${median ? `Median <b class="num">$${Math.round(median / 1000)}k</b>.` : ''}${target ? ` Your target pin: <b class="num">$${Math.round(target / 1000)}k</b>.` : ' Set a pay target in your profile to pin it here.'}</p></section>
-<section class="paper panel"><div class="label">Most asked-for skills</div><ol class="tally">${skills.slice(0, 12).map((s) => `<li class="${s.have ? 'have' : ''}"><span class="nm">${esc(s.name)}</span><svg viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true"><rect width="${((100 * s.count) / maxSkill).toFixed(1)}" height="8" rx="1" class="${s.have ? 'hv' : 'ms'}"/></svg><span class="num">${s.count}</span></li>`).join('')}</ol><p class="note onp">Green: on your profile.</p></section>
-<section class="paper panel"><div class="label">Your gaps</div>${gaps.length ? `<ol class="gaps">${gaps.slice(0, 8).map((g) => `<li><span class="gapstamp">Gap</span><b>${esc(g.name)}</b><span class="num muted"> · ${g.count}</span></li>`).join('')}</ol><p class="note onp"><a href="/profile">Open your profile</a></p>` : '<p class="muted">None.</p>'}</section>
-<section class="paper panel"><div class="label">Today's funnel</div><dl class="funnel"><div><dt>Checked</dt><dd class="num">${(f.shown || 0) + (f.hidden || 0)}</dd></div><div><dt>On your desk</dt><dd class="num">${f.shown || 0}</dd></div><div><dt>Applied (all time)</dt><dd class="num">${f.applied || 0}</dd></div><div><dt>Passed</dt><dd class="num">${f.not_for_me || 0}</dd></div></dl></section>
-<section class="paper panel"><div class="label">Source health</div><dl class="funnel">${boards.map((b) => `<div><dt>${esc(b.status)}</dt><dd class="num">${b.n}</dd></div>`).join('')}</dl><p class="note onp">${runs.length ? `Last run ${esc(when(runs[0].finished_at || runs[0].started_at, now))}.` : 'No runs yet.'}</p></section>
-</div>`;
-  return layout({ title: 'Insights', active: '/insights', status, nav, now, body, nonce, theme: 'clean' });
-}
-
 // ---------- Résumés (read-only view of Resume Copilot) ----------
 export function renderResumes({ status, nav, now, nonce, model }) {
   const { rows, problem, counts } = model;

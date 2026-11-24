@@ -181,3 +181,22 @@ This supersedes "Look" and "Layout v2". The Motion timings and the visual gate s
 - **Follow-ups:** a chip on the role, red when overdue, orange for today and the next two days, grey later. The same recruiter on two roles at one company says so; a referral shows on the company.
 - **Update:** each role opens a panel to add a step (free name, optional date and time, optional branch), set the follow-up, the outcome and who you deal with, and add notes. Writes go to `POST /api/application`; a refused change keeps what you typed and says why.
 - The visual fixture holds the only sample applications (made-up employers). Real stores show the empty state until you apply.
+
+## Insights and Profile (Signal)
+
+The owner's priority: line up the skills you have against what employers ask for, so you know what to push and what to get better at.
+
+- **Skills map (Insights):** your strength runs in rows (solid or strong, basic, not on your profile), and how many open postings ask for a skill runs across. A dashed line at the median demand splits each row:
+  - **Push:** in demand and you are strong.
+  - **Grow:** in demand, but basic or missing.
+  - **Keep:** strong, but asked for less.
+  - **Skip for now:** neither.
+  - Labels never collide; they move to a new sub-line. On phones the map becomes rows of bars.
+- **Choosing a skill:** each skill is a `#skill-…` link, so the choice follows the address and Back works, and it still works without script through `:target`. The panel beside the map shows:
+  - postings asking, and today's jobs asking;
+  - your level and evidence;
+  - the top employers asking;
+  - its median pay against the overall median.
+  - The pay chart highlights that skill's postings. All / Push / Grow / Only mine filter the map.
+- **Profile:** your skills, most asked-for first, each with its zone, evidence and a link to its place on the map. Beside them is "Worth adding evidence for" (in demand, not on your profile), then your roles and places by name.
+- One model serves both pages: `server/daily/skills-model.js`, which is pure and tested.

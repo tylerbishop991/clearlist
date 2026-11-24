@@ -282,8 +282,8 @@ test('product pages: every section renders, escapes store text, and refuses unkn
   // Odd query values fall back to safe defaults instead of reaching SQL.
   assert.equal((await call('GET', '/jobs?tab=%27%3BDROP&why=abc&shown=-5&q=%25_')).status, 200);
   assert.match((await call('GET', '/companies')).text, /<a href="\/company\/acme">Acme<\/a>/);
-  assert.match((await call('GET', '/profile')).text, /Skills and evidence/);
-  assert.match((await call('GET', '/insights')).text, /Most asked-for skills/);
+  assert.match((await call('GET', '/profile')).text, /Your skills, most asked-for first/);
+  assert.match((await call('GET', '/insights')).text, /Skills map/);
   assert.equal((await call('GET', '/job/nope')).status, 404);
   assert.equal((await call('GET', '/company/nope')).status, 404);
 });
@@ -372,7 +372,7 @@ test('product pages: review cases (copies, bad links, odd profiles, foreign data
   try {
     r = await call('GET', '/profile');
     assert.equal(r.status, 200);
-    assert.match(r.text, /Skills and evidence/);
+    assert.match(r.text, /Your skills, most asked-for first/);
   } finally { app = prev; }
   // Insights follow a changed posting even when the count and run are the same.
   const before = (await call('GET', '/insights')).text;

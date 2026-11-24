@@ -12,12 +12,14 @@ import { summarize } from '../matching/summary.js';
 import { ACTIONS } from '../sourcing/store.js';
 import { runStatus } from './status.js';
 import { renderToday, renderDone, renderFiltered, renderSettings, NOT_FOR_ME_REASONS } from './render.js';
-import { renderJob, renderJobs, renderCompanies, renderCompany, renderProfile, renderInsights, renderResumes, renderWelcome } from './pages.js';
+import { renderJob, renderJobs, renderCompanies, renderCompany, renderResumes, renderWelcome } from './pages.js';
 import { jobBoard, jobTexts, jobByKey, searchJobs, companies, companyBySlug, insightsInputs } from '../sourcing/reads.js';
 import { SKILL_NAMES } from '../matching/summary.js';
 import { DatabaseSync } from 'node:sqlite';
 import { annualPay } from './pay.js';
 import { renderApplications } from './applications-page.js';
+import { renderInsights, renderProfile } from './skills-pages.js';
+import { skillsModel } from './skills-model.js';
 import { copilotApplied, copilotPending, importCopilot } from '../sourcing/copilot-import.js';
 import { isDate } from '../sourcing/applications.js';
 import { boardQuery, boardModel, renderJobsBoard, renderTodayFocus, ghostSigns } from './board.js';
@@ -135,13 +137,15 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     if (insightsCache?.key === key) return { ...insightsCache.model, raw };
     const pay = [];
     const demand = new Map();
+    const postings = [];
     for (const j of raw.jobs) {
       const sm = safeSummary(j);
       const a = annualPay(sm.pay); if (a) pay.push({ mid: a });
       for (const k of new Set(sm.skills)) demand.set(k, (demand.get(k) || 0) + 1);
+      postings.push({ key: j.dedupe_key, company: j.company, skills: sm.skills, pay: a || null });
     }
     pay.sort((a, b) => a.mid - b.mid);
-    const model = { pay, demand: [...demand.entries()].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count) };
+    const model = { pay, postings, demand: [...demand.entries()].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count) };
     insightsCache = { key, model };
     return { ...model, raw };
   }
@@ -149,19 +153,27 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     try { return { profile: loadProfile(loadSettings({ dir })), problem: null }; } catch (err) { return { profile: null, problem: err.message }; }
   }
   const profileNames = (profile) => new Set(Object.keys(profile?.skills || {}).map((id) => String(SKILL_NAMES[id] || id).toLowerCase()));
+  // Your skills against the market (Profile and Insights share it): demand, pay, today's jobs, your level.
+  function skillsOf(profile) {
+    const m = marketModel();
+    let todayKeys = new Set();
+    try { todayKeys = new Set(store.matchResults().filter((r) => r.status === 'shown').map((r) => r.dedupe_key)); } catch { /* today is optional here */ }
+    return { m, skills: skillsModel({ postings: m.postings, todayKeys, profile }) };
+  }
   function profileModel() {
     const { profile, problem } = currentProfile();
-    let gaps = [];
-    try { const have = profileNames(profile); gaps = marketModel().demand.filter((d) => !have.has(d.name.toLowerCase())).slice(0, 10); } catch { /* gaps are optional */ }
-    return { profile, problem, gaps, names: SKILL_NAMES };
+    let skills = null;
+    try { skills = skillsOf(profile).skills; } catch { /* the market view is optional on Profile */ }
+    return { profile, problem, skills };
   }
   function insightsModel() {
-    const m = marketModel();
     const { profile } = currentProfile();
-    const have = profileNames(profile);
-    const skills = m.demand.slice(0, 16).map((d) => ({ ...d, have: have.has(d.name.toLowerCase()) }));
-    const funnel = [...m.raw.funnel.map((r) => ({ k: r.status, n: r.n })), ...m.raw.actions.map((r) => ({ k: r.action, n: r.n }))];
-    return { pay: m.pay, skills, gaps: m.demand.filter((d) => !have.has(d.name.toLowerCase())).slice(0, 8), funnel, boards: m.raw.boards, runs: m.raw.runs, jobs: m.raw.jobs.length, target: Number(profile?.payTarget) || null };
+    const { m, skills } = skillsOf(profile);
+    const funnel = Object.fromEntries(m.raw.funnel.map((r) => [r.status, r.n]));
+    let apps = [];
+    try { apps = store.applications.list(); } catch { /* counts only */ }
+    const search = { checked: (funnel.shown || 0) + (funnel.hidden || 0), today: funnel.shown || 0, applied: apps.length, heard: apps.filter((a) => a.steps.length || a.outcome === 'offer' || a.outcome === 'rejected').length, offers: apps.filter((a) => a.outcome === 'offer').length };
+    return { skills, search, boards: Object.fromEntries(m.raw.boards.map((b) => [b.status, b.n])), lastRun: m.raw.runs[0]?.finished_at || m.raw.runs[0]?.started_at || null, profileProblem: profile ? null : 'No profile found, so every skill shows as not on your profile.' };
   }
   // Résumés: Resume Copilot's database next to the profile file, opened read-only.
   // Resume Copilot's database: settings.copilotDb, or copilot.db next to the profile.

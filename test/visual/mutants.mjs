@@ -8,7 +8,8 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 const RENDER = path.join(root, 'server', 'daily', 'render.js');
 const BOARD = path.join(root, 'server', 'daily', 'board.js');
 const APPS = path.join(root, 'server', 'daily', 'applications-page.js');
-const originals = new Map([RENDER, BOARD, APPS].map((f) => [f, fs.readFileSync(f, 'utf8')]));
+const SKILLS = path.join(root, 'server', 'daily', 'skills-pages.js');
+const originals = new Map([RENDER, BOARD, APPS, SKILLS].map((f) => [f, fs.readFileSync(f, 'utf8')]));
 // [name, file, mutate, expected failure, project, pixel-only]
 const MUTANTS = [
   ['faint muted text', RENDER, (s) => s.replace('--ink:#101114; --muted:#5A5F6B;', '--ink:#101114; --muted:#B4BAC5;'), /contrast/],
@@ -30,6 +31,11 @@ const MUTANTS = [
   ['Today header pushed down', RENDER, (s) => s.replace('.board.today2 { padding-top:16px; }', '.board.today2 { padding-top:520px; }'), /decision buttons end \d+px below the screen/],
   ['right column stuck on the first job', BOARD, (s) => s.replace("  root.querySelectorAll('.tdside').forEach((s) => { s.hidden = +s.dataset.i !== i; });\n", ''), /right column shows the notes for/],
   ['right column shows every job', RENDER, (s) => s.replace(' .today2 .tdside[hidden] { display:none; }', ''), /right column shows the notes for/],
+  // Insights skills map: the choice must follow the address, the pay chart must follow the choice, filters must work.
+  ['map ignores the address', SKILLS, (s) => s.replace("window.addEventListener('hashchange', () => select(fromHash(), true));", ''), /chosen skill is not marked/],
+  ['pay chart ignores the skill', SKILLS, (s) => s.replace("r.setAttribute('height', h.toFixed(1));", ''), /pay chart did not change/],
+  ['Grow filter does nothing', SKILLS, (s) => s.replace('  wrap.dataset.f = b.dataset.f;', ''), /Grow filter does not set the rest aside/],
+  ['faint map labels', SKILLS, (s) => s.replace('.smap .lane { font:500 12px var(--sans); fill:#4A4F5A; }', '.smap .lane { font:500 12px var(--sans); fill:#C9CDD5; }'), /contrast/],
   // Pixel-only: passes every strict check, so only the screenshot comparison can catch it (Linux).
   ['subtle colour shift', RENDER, (s) => s.replace('body.clean { --paper:#FFFFFF;', 'body.clean { --paper:#F3F4F6;'), /pixels \(ratio/, 'desktop-light', true],
   ['rounder corners', RENDER, (s) => s.replace('.tdcard { background:#FFFFFF; border:1px solid #E6E8ED; border-radius:22px;', '.tdcard { background:#FFFFFF; border:1px solid #E6E8ED; border-radius:6px;'), /pixels \(ratio/, 'desktop-light', true],
