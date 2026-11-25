@@ -72,7 +72,7 @@ function row(r) {
     ? `<div class="vseg"><button type="button" class="vok" data-line="${esc(r.id)}" data-decision="approved"${r.errors.length ? ' data-force' : ''}>${ICON.ok}${r.errors.length ? 'Accept anyway' : 'Accept'}</button>${r.status !== 'rejected' ? `<button type="button" class="vno" data-line="${esc(r.id)}" data-decision="rejected">${ICON.no}Reject</button>` : ''}<button type="button" data-reword="${esc(r.id)}">${ICON.edit}Edit</button></div>${r.status === 'rejected' ? `<button type="button" class="vlink" data-line="${esc(r.id)}" data-decision="proposed">${ICON.undo}Undo</button>` : ''}`
     : `<div class="vseg"><button type="button" data-reword="${esc(r.id)}">${ICON.edit}Edit</button><button type="button" class="vno" data-line="${esc(r.id)}" data-decision="rejected">${ICON.no}Reject</button></div><button type="button" class="vlink" data-line="${esc(r.id)}" data-decision="proposed">${ICON.undo}Undo</button>`;
   return `<li class="vrow ${esc(r.status)}${todo ? ' todo' : ''} l-${esc(r.label)}" id="row-${esc(r.id)}" data-line-id="${esc(r.id)}" data-label="${esc(r.label)}"${todo ? ' data-todo' : ''}${r.errors.length ? ' data-errors' : ''}>
-<div class="vl">${r.from.length ? r.from.map((t) => `<p>${esc(t)}</p>`).join('') : `<p class="vnone">${r.label === 'new' ? 'Nothing in your original' : 'From your original as a whole'}</p>`}</div>
+<div class="vl">${r.from.length ? r.from.map((t) => `<p>${esc(t)}</p>`).join('') : `<p class="vnone">${r.label === 'new' ? 'Nothing in your original behind it' : 'Words from your original as a whole'}</p>`}</div>
 <span class="varrow" aria-hidden="true">${ICON.arrow}</span>
 <div class="vr"><p class="vk"><span class="vtag ${cls}">${label}</span><span class="vstate">${esc(state)}</span><span class="vkind">${esc(KIND[r.kind] || r.kind)}</span></p>
 <p class="vtext">${words(r.words)}</p>
@@ -109,10 +109,11 @@ export function renderVersion({ status, nav, now, nonce, model }) {
 <div class="vhero"><div><h1>${esc(t.name)} <span class="vpill ${t.ok ? 'confirmed' : 'proposed'}">${t.ok ? 'Final' : 'In review'}</span></h1>
 <p class="vchips">${t.targets.map((x) => `<span>${esc(x)}</span>`).join('') || '<span>No titles yet</span>'}</p>${fill(t)}</div>
 <div class="vprogress">${ring(cmp.rows.length - todo, cmp.rows.length)}<div><b><span data-left>${todo}</span> to decide</b><small>of ${plural(cmp.rows.length, 'line')}</small></div><div class="vapprove">${approve}</div></div></div>
-${runLine(run)}${cmp.original ? '' : '<p class="vprob vbanner">Upload your original résumé on the Résumés tab to see this version beside it. Until then the left side is empty.</p>'}
+${runLine(run)}${!cmp.original ? '<p class="vprob vbanner">Upload your original résumé on the Résumés tab to see this version beside it. Until then the left side is empty.</p>'
+    : cmp.original.notes ? `<p class="vinfo">Compared with the notes your facts were read from (${esc(cmp.original.file)}). Upload your résumé on the Résumés tab to compare with it instead.</p>` : ''}
 <div class="vtools"><div class="vfilters" role="group" aria-label="Show">${chip('all', 'All', cmp.rows.length)}${chip('todo', 'To decide', todo, 'c-todo')}${chip('same', 'Same', counts.same, 'c-same')}${chip('reworded', 'Reworded', counts.reworded, 'c-rew')}${chip('adds', 'Adds words', counts.adds, 'c-add')}${chip('new', 'New claim', counts.new, 'c-new')}</div>
 <div class="vbtns"><button type="button" class="ob sm" data-next>Next to decide <kbd>n</kbd></button><button type="button" class="ob sm" data-safe>Accept all “Same”</button></div></div>
-<div class="vhead" aria-hidden="true"><span>Your original</span><span></span><span>${esc(t.name)}</span></div>
+<div class="vhead" aria-hidden="true"><span>${cmp.original?.notes ? 'Your notes' : 'Your original'}</span><span></span><span>${esc(t.name)}</span></div>
 ${groups.map(([g, rs]) => `<section class="vgroup" aria-label="${esc(g)}"><h2 class="vgh">${esc(g)}</h2><ol class="vrows" data-rows>${rs.map(row).join('')}</ol></section>`).join('')}
 <p class="vkeys"><kbd>j</kbd> <kbd>k</kbd> move · <kbd>a</kbd> accept · <kbd>r</kbd> reject · <kbd>e</kbd> edit · <kbd>u</kbd> undo · <kbd>n</kbd> next to decide</p>
 ${cmp.left.length ? `<section class="vgroup vleftg" aria-labelledby="v-left"><h2 id="v-left" class="vgh">Left out of this version · ${cmp.left.length}</h2><ul class="vleft">${cmp.left.map((o) => `<li><p>${esc(o.text)}</p><span>${esc(o.section)}</span></li>`).join('')}</ul></section>` : ''}
@@ -229,6 +230,7 @@ const CSS = `
 .vers .vpill { display:inline-block; font:600 11px var(--mono); letter-spacing:.06em; text-transform:uppercase; border-radius:999px; padding:3px 9px; vertical-align:middle; background:#EEF0F3; color:#393D47; }
 .vers .vpill.confirmed, .vers .vpill.approved { background:var(--okbg); color:var(--ok); } .vers .vpill.proposed { background:var(--warnbg); color:var(--warn); } .vers .vpill.rejected { background:var(--badbg); color:var(--bad); }
 .vers .vrun { margin:14px 0 0; padding:10px 14px; border-radius:12px; background:#EEF0F3; color:var(--ink); font-size:14px; } .vers .vrun.failed { background:var(--badbg); color:var(--bad); } .vers .vrun.done { background:var(--okbg); color:var(--ok); }
+.vers .vinfo { margin:14px 0 0; padding:10px 14px; border-radius:12px; background:var(--bluebg); color:var(--blue); font-size:13.5px; overflow-wrap:anywhere; }
 .vers .vbanner { margin-top:14px; padding:10px 14px; border-radius:12px; background:var(--badbg); }
 .vers .vtools { position:sticky; top:60px; z-index:4; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-top:18px; padding:10px 0; background:var(--desk, #F5F6F8); }
 .vers .vfilters { display:flex; gap:6px; flex-wrap:wrap; }

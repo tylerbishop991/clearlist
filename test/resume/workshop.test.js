@@ -328,3 +328,16 @@ test('a full page: the drafter is told the rules, a short version says so, and R
   assert.match(page, /data-rewrite="qa">Rewrite to fill the page/);
   assert.match((await C.req('GET', '/resumes')).text, /<p class="rshort">Fills/);
 });
+
+test('before an upload, a version is compared with the notes its facts came from, not shown as all new', async () => {
+  const C = await boot();
+  const cmp = workshop({ dir: C.dir, now: () => new Date(NOW) }).compare('qa');
+  assert.equal(cmp.original.notes, true);
+  assert.deepEqual(cmp.original.files, ['notes.md']);
+  assert.ok(cmp.rows.some((r) => r.label === 'reworded' && r.from.length), cmp.rows.map((r) => r.label).join());
+  assert.ok(!cmp.rows.every((r) => r.label === 'new'));
+  assert.deepEqual(cmp.left, [], 'notes hold more than a résumé: no left-out list against them');
+  const page = (await C.req('GET', '/resumes/version/qa')).text;
+  assert.match(page, /<p class="vinfo">Compared with the notes your facts were read from \(notes\.md\)/);
+  assert.match(page, /<span>Your notes<\/span>/);
+});

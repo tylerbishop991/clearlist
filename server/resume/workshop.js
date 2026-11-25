@@ -281,8 +281,25 @@ export function workshop({ dir, llm, propose, draft, now = () => new Date() }) {
     if (!bank.original?.file) return null;
     const f = knownSources(dir).find((x) => path.basename(x) === bank.original.file);
     let text = '';
-    try { text = fs.readFileSync(f || R(dir, 'notes', bank.original.file), 'utf8'); } catch { return { file: bank.original.file, at: bank.original.at, missing: true, lines: [] }; }
-    return { file: bank.original.file, at: bank.original.at, missing: false, lines: originalLines(text) };
+    try { text = fs.readFileSync(f || R(dir, 'notes', bank.original.file), 'utf8'); } catch { return { file: bank.original.file, files: [bank.original.file], at: bank.original.at, missing: true, lines: [] }; }
+    return { file: bank.original.file, files: [bank.original.file], at: bank.original.at, missing: false, lines: originalLines(text) };
+  }
+
+  /**
+   * What a version is compared with: your uploaded original, or before you upload one, the notes
+   * your facts were read from (every line of a version came from them), one after another.
+   */
+  function reference() {
+    const up = original();
+    if (up) return up;
+    const files = knownSources(dir).filter((p) => { try { return fs.statSync(p).isFile(); } catch { return false; } });
+    if (!files.length) return null;
+    const lines = [];
+    for (const p of files) {
+      const md = fs.readFileSync(p, 'utf8').split(/\r?\n/).map((t) => t.replace(/^#+\s*/, '').trim()).join('\n');
+      for (const o of originalLines(md)) lines.push({ ...o, n: lines.length });
+    }
+    return { file: files.map((p) => path.basename(p)).join(', '), files: files.map((p) => path.basename(p)), notes: true, missing: false, lines };
   }
 
   /**
@@ -294,7 +311,7 @@ export function workshop({ dir, llm, propose, draft, now = () => new Date() }) {
     const bank = loadBank(dir);
     const t = (bank.tracks || []).find((x) => x.id === trackId);
     if (!t) throw bad('no such version', 404);
-    const orig = original();
+    const orig = reference();
     const olines = orig?.lines || [];
     const facts = new Map(bank.facts.map((f) => [f.id, f]));
     const roles = new Map(bank.roles.map((r) => [r.id, r]));
@@ -307,8 +324,8 @@ export function workshop({ dir, llm, propose, draft, now = () => new Date() }) {
     const rows = lineIdsOf(t).map((id) => (bank.lines || []).find((l) => l.id === id)).filter(Boolean).map((l) => {
       const cited = (l.factIds || []).map((fid) => facts.get(fid)).filter(Boolean);
       // A fact quoted from some other notes file has nothing in your original behind it.
-      const elsewhere = Boolean(orig) && cited.some((f) => f.kind !== 'exclusion' && f.source?.file !== orig.file);
-      let from = [...new Set(cited.flatMap((f) => (orig && f.source?.file === orig.file ? find(f.source?.quote || '') : [])))];
+      const elsewhere = Boolean(orig) && cited.some((f) => f.kind !== 'exclusion' && !orig.files.includes(f.source?.file));
+      let from = [...new Set(cited.flatMap((f) => (orig && orig.files.includes(f.source?.file) ? find(f.source?.quote || '') : [])))];
       const exact = olines.filter((o) => !o.heading && normText(o.text) === normText(l.text)).map((o) => o.n);
       if (exact.length) from = [...new Set([...exact, ...from])];
       for (const n of from) used.add(n);
@@ -335,7 +352,8 @@ export function workshop({ dir, llm, propose, draft, now = () => new Date() }) {
     let page = null;
     try { page = trackPage(bank, trackId, { preview: true, now: now() }); } catch { page = null; }
     return { track: { id: t.id, name: t.name, targets: t.targets || [], ok: Boolean(page?.ok), todo: page?.problems || [], approved: Boolean(page?.pageApproved), model: page?.model || null, words: pageWords(bank, t.id, now()), page: PAGE_WORDS },
-      original: orig, rows, left: left.map((o) => ({ section: o.section, text: o.text })) };
+      // Notes hold much more than a résumé, so "left out" is listed only against an uploaded original.
+      original: orig, rows, left: orig?.notes ? [] : left.map((o) => ({ section: o.section, text: o.text })) };
   }
 
   /** Start an AI step in the background; the page polls state().run. One at a time, under the lock. */
