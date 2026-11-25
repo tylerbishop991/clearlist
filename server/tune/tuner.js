@@ -141,8 +141,8 @@ export function tune({ base, jdText, approvals = { approved: [], declined: [] },
       const gap = { term: it.term, importance: it.importance, jobSays };
       if (!by) {
         const broad = !fixed && covering(jobSays).find((c) => tooBroad.has(c));
-        if (broad) report.needsHandEdit.push({ ...gap, youSay: null, kind: 'claimed', claim: broad, why: `"${broad}" names several things this job asks for; claim it on its own to add it` });
-        else report.gaps.push(gap);
+        // Still a gap, so it can be claimed on its own; the note says why the line didn't add it.
+        report.gaps.push(broad ? { ...gap, broad, why: `"${broad}" names several things this job asks for; claim each one you have` } : gap);
         continue;
       }
       toAdd.push({ ...gap, youSay: null, kind: 'claimed', claim: by });

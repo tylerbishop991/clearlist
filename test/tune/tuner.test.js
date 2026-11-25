@@ -191,7 +191,7 @@ test('tune: a claim adds only the job wording it names; a line naming several ad
   // One line that names two gaps adds neither, and says why.
   const broad = tune({ base, jdText: 'Requirements\n- Terraform\n- Kubernetes', approvals: { approved: [], declined: [], claimed: [{ text: 'Terraform or Kubernetes' }] } });
   assert.equal(broad.report.applied.length, 0);
-  assert.ok(broad.report.needsHandEdit.some((s) => s.jobSays === 'Terraform' && s.claim === 'Terraform or Kubernetes' && /names several things/.test(s.why)));
+  assert.ok(broad.report.gaps.some((g) => g.jobSays === 'Terraform' && g.broad === 'Terraform or Kubernetes' && /names several things/.test(g.why)), 'still a gap you can claim on its own');
   assert.doesNotMatch(textOf(broad.bytes), /Terraform|Kubernetes/);
   // The claim that covered it is reported, so "I don't have it" can take back the right one.
   const line = tune({ base, jdText: JD, approvals: { ...APPROVED, claimed: [{ text: 'Experience with Terraform' }] } });
