@@ -28,6 +28,8 @@ export function renderBuild({ status, nav, now, nonce, model }) {
   const t = track ? state.tracks.find((x) => x.id === track) : null;
   const run = state.run;
   const runLine = run ? `<p class="brun ${esc(run.state)}" data-run="${esc(run.state)}" role="status">${esc(run.message)}${run.state !== 'running' ? ` Cost $${Number(run.spent || 0).toFixed(2)}.` : ''}</p>` : '';
+  const roleRow = (r) => `<li class="bf ${esc(r.status || 'proposed')}"><div><p><span class="bst">${esc(r.status || 'proposed')}</span><b>${esc(r.title)}</b>, ${esc(r.employer)}</p><small>${esc(r.start || '')} to ${esc(r.end || 'now')}${r.location ? ` · ${esc(r.location)}` : ''}${r.kind === 'education' ? ' · education' : ''}</small></div><div class="bbtn">${(r.status || 'proposed') !== 'confirmed' ? `<button type="button" class="cb sm" data-fact="role:${esc(r.id)}" data-decision="confirmed">Confirm</button>` : ''}${r.status !== 'rejected' ? `<button type="button" class="ob sm" data-fact="role:${esc(r.id)}" data-decision="rejected">Reject</button>` : ''}</div></li>`;
+  const rolesTodo = (state.roles || []).filter((r) => (r.status || 'proposed') === 'proposed');
   const proposed = state.facts.filter((f) => f.status === 'proposed');
   const others = state.facts.filter((f) => f.status !== 'proposed');
   const lines = (t ? state.lines.filter((l) => t.lineIds.includes(l.id)) : state.lines.filter((l) => l.status === 'proposed' || l.stale || l.tracks.length))
@@ -38,11 +40,16 @@ export function renderBuild({ status, nav, now, nonce, model }) {
 <p class="bnote">Paste what you've done: jobs, dates, tools, results, in your own words. Facts are only ever taken from what's here, quoted word for word.${state.notes.length ? ` Notes so far: ${esc(state.notes.join(', '))}.` : ''}</p>
 <form class="bform" data-notes><label for="b-notes" class="vh">Your notes</label><textarea id="b-notes" name="text" rows="6" maxlength="60000" placeholder="2025-2026, SRE coverage at the telecom: on call for…"></textarea><div class="bbtn"><button class="ob" type="submit">Save notes</button><button class="cb" type="button" data-run-start="propose">Read notes into facts (AI, up to $2.50)</button></div></form></section>
 <section class="card bstep" id="facts" aria-labelledby="h-facts"><h2 id="h-facts" class="cardh">2 · Facts · ${proposed.length} to review</h2>
-<p class="bnote">Confirm what's true as quoted. A rejected fact never reaches a résumé.</p>
+<p class="bnote">Confirm what's true as quoted. A rejected fact never reaches a résumé. A fact is used only once its job (or school) is confirmed too.</p>
+${(state.roles || []).length ? `<h3 class="bh3">Jobs and schooling · ${rolesTodo.length} to review</h3><ul class="blist">${state.roles.map(roleRow).join('')}</ul><h3 class="bh3">Facts</h3>` : ''}
 ${proposed.length ? `<ul class="blist">${proposed.map(factRow).join('')}</ul>` : '<p class="bnote">Nothing waiting.</p>'}
 ${others.length ? `<button type="button" class="ob sm bmore" data-toggle="decided" aria-expanded="false">Show ${plural(others.length, 'fact')} already decided</button><ul class="blist" id="decided" hidden>${others.map(factRow).join('')}</ul>` : ''}
 ${state.conflicts.length ? `<p class="bprob">${esc(state.conflicts.join('; '))}</p>` : ''}</section>
-<section class="card bstep" id="goals" aria-labelledby="h-goals"><h2 id="h-goals" class="cardh">3 · Roles you're aiming for</h2>
+<section class="card bstep" id="goals" aria-labelledby="h-goals"><h2 id="h-goals" class="cardh">3 · You, and the roles you're aiming for</h2>
+<form class="bform" data-identity><label for="b-name">Your name</label><textarea id="b-name" name="name" rows="1" maxlength="80">${esc(state.identity?.name || '')}</textarea>
+<label for="b-head">Header line (under your name)</label><textarea id="b-head" name="headline" rows="1" maxlength="160">${esc(state.identity?.headlineDefault || '')}</textarea>
+<label for="b-contact">Contact, one per line (city, email, phone, LinkedIn)</label><textarea id="b-contact" name="contact" rows="3" maxlength="800">${esc((state.identity?.contact || []).join('\n'))}</textarea>
+<div class="bbtn"><button class="ob" type="submit">Save</button></div></form>
 <form class="bform" data-goals><label for="b-roles">One role per line</label><textarea id="b-roles" name="roles" rows="4" maxlength="1500">${esc((state.goals.targetRoles || []).join('\n'))}</textarea>
 <label for="b-gnotes">Anything to steer the draft (optional)</label><textarea id="b-gnotes" name="notes" rows="2" maxlength="2000">${esc(state.goals.notes || '')}</textarea>
 <div class="bbtn"><button class="ob" type="submit">Save roles</button><button class="cb" type="button" data-run-start="draft">Draft résumés (AI, up to $2.50)</button></div></form>
@@ -92,6 +99,7 @@ document.addEventListener('submit', (e) => {
   const f = e.target;
   if (f.matches('form[data-rewordform]')) { e.preventDefault(); return send('/api/resume/reword', { id: f.dataset.rewordform, text: f.text.value }, 'Saved as a new line: approve it when you are happy', f.querySelector('button')); }
   if (f.matches('form[data-notes]')) { e.preventDefault(); return send('/api/resume/notes', { text: f.text.value }, 'Notes saved', f.querySelector('button[type=submit]')); }
+  if (f.matches('form[data-identity]')) { e.preventDefault(); return send('/api/resume/identity', { name: f.elements.name.value, headline: f.elements.headline.value, contact: f.elements.contact.value.split('\\n') }, 'Saved', f.querySelector('button[type=submit]')); }
   if (f.matches('form[data-goals]')) { e.preventDefault(); return send('/api/resume/goals', { roles: f.roles.value.split('\\n'), notes: f.notes.value }, 'Roles saved', f.querySelector('button[type=submit]')); }
 });
 // While an AI step runs, check every few seconds and reload when it finishes.
@@ -114,6 +122,7 @@ const CSS = `
 .build .blist > li { display:flex; justify-content:space-between; gap:10px 14px; flex-wrap:wrap; border-top:1px solid #EEF0F3; padding-top:10px; min-width:0; } .build .blist > li > div:first-child { flex:1 1 320px; min-width:0; }
 .build .blist p { margin:0; } .build .blist small { display:block; margin-top:4px; color:#5A5F6B; font-size:12.5px; overflow-wrap:anywhere; }
 .build .btext { font-size:14.5px; color:#101114; overflow-wrap:anywhere; } .build .btext mark { background:#FFE6D0; color:#5C2B05; border-radius:3px; padding:0 2px; }
+.build .bh3 { margin:14px 0 0; font:600 13px var(--sans); color:#393D47; }
 .build .bk { font-size:12.5px; color:#5A5F6B; margin-bottom:3px !important; }
 .build .bst { display:inline-block; margin-right:8px; font:600 10.5px var(--mono); letter-spacing:.06em; text-transform:uppercase; border-radius:6px; padding:1px 6px; background:#EEF0F3; color:#393D47; }
 .build .bst.approved, .build .bf.confirmed .bst, .build .bl.approved .bst { background:#E6F6EE; color:#0B5A3C; } .build .bl.rejected .bst, .build .bf.rejected .bst { background:#FDE4E1; color:#8A2B1D; } .build .bl.stale .bst, .build .bst.proposed { background:#F5EAD3; color:#6B4500; }

@@ -516,6 +516,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     const body = await readBody(req, op === 'notes' ? TUNE_BODY : MAX_BODY);
     const w = shop();
     if (op === 'goals') w.setGoals({ roles: body.roles, notes: body.notes });
+    else if (op === 'identity') w.setIdentity({ name: body.name, headline: body.headline, contact: body.contact });
     else if (op === 'fact') w.setFact(body.id, body.decision);
     else if (op === 'line') w.setLine(body.id, body.decision, { force: body.force === true });
     else if (op === 'reword') return json(res, 200, { ok: true, ...w.reword(body.id, body.text) });
@@ -646,7 +647,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         if (url.pathname === '/api/learned') return await postLearned(req, res);
         const tm = url.pathname.match(/^[/]api[/]tune(?:[/](save|pairing|used|brief|claim))?$/);
         if (tm) return await postTune(req, res, tm[1] || 'run');
-        const rm = url.pathname.match(/^[/]api[/]resume[/](goals|fact|line|reword|page|notes|run)$/);
+        const rm = url.pathname.match(/^[/]api[/]resume[/](goals|identity|fact|line|reword|page|notes|run)$/);
         if (rm) return await postResume(req, res, rm[1]);
         return send(res, 404, 'text/plain', 'not found');
       }

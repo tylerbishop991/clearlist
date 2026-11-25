@@ -53,7 +53,7 @@ test('Build page: notes, facts to review, roles, lines and pages; CSP-safe; link
   const r = await C.req('GET', '/resumes/build');
   assert.equal(r.status, 200);
   assert.doesNotMatch(r.text, /\sstyle="/);
-  for (const h of ['1 · Your notes', '2 · Facts · 1 to review', '3 · Roles you\'re aiming for', '4 · Lines', '5 · Pages']) assert.ok(r.text.includes(h), h);
+  for (const h of ['1 · Your notes', '2 · Facts · 1 to review', '3 · You, and the roles you\'re aiming for', '4 · Lines', '5 · Pages']) assert.ok(r.text.includes(h), h);
   assert.match(r.text, /data-fact="F8" data-decision="confirmed">Confirm/);
   assert.match(r.text, /<textarea id="b-roles" name="roles"[^>]*>QA Analyst\nJunior SRE<\/textarea>/);
   assert.match(r.text, /<b>Backend QA<\/b> <span class="bst approved">final<\/span>/);
@@ -137,4 +137,46 @@ test('the bank lock is shared with the command line: a change waits for a runnin
     assert.throws(() => w.setGoals({ roles: ['QA Analyst'] }), /paid run/);
   });
   w.setGoals({ roles: ['QA Analyst'] });
+});
+
+test('review fixes: roles can be confirmed, identity saved, rewording keeps one line per place, a damaged notes list is refused', async () => {
+  const C = await boot();
+  const b0 = C.bank(); b0.roles.push({ id: 'help', employer: 'Help Co', title: 'Help Desk', start: '2020-01', end: '2021-01', location: '', kind: 'job', status: 'proposed' });
+  fs.writeFileSync(path.join(C.dir, 'resume', 'bank.json'), JSON.stringify(b0));
+  const page = (await C.req('GET', '/resumes/build')).text;
+  assert.match(page, /Jobs and schooling · 1 to review/);
+  assert.match(page, /data-fact="role:help" data-decision="confirmed">Confirm/);
+  assert.equal((await C.req('POST', '/api/resume/fact', { id: 'role:help', decision: 'confirmed' })).status, 200);
+  assert.equal(C.bank().roles.find((r) => r.id === 'help').status, 'confirmed');
+
+  assert.equal((await C.req('POST', '/api/resume/identity', { name: '  Sam   Sample ', headline: 'QA Analyst', contact: ['Dallas, TX', '', 'sam@example.com'] })).status, 200);
+  assert.deepEqual(C.bank().identity, { ...C.bank().identity, name: 'Sam Sample', headlineDefault: 'QA Analyst', contact: ['Dallas, TX', 'sam@example.com'] });
+  assert.equal((await C.req('POST', '/api/resume/identity', { name: '' })).status, 400);
+
+  const t = C.bank().tracks.find((x) => x.id === 'qa');
+  const [b1, b2] = t.bulletIds;
+  const same = C.bank().lines.find((l) => l.id === b1).text;
+  assert.equal((await C.req('POST', '/api/resume/reword', { id: b1, text: same })).status, 400, 'the same wording');
+  assert.equal((await C.req('POST', '/api/resume/reword', { id: b1, text: `${same.toUpperCase()}!` })).status, 400, 'only case or punctuation');
+  const sib = C.bank().lines.find((l) => l.id === b2).text;
+  assert.equal((await C.req('POST', '/api/resume/reword', { id: b1, text: sib })).status, 200);
+  const ids = C.bank().tracks.find((x) => x.id === 'qa').bulletIds;
+  assert.equal(ids.filter((x) => x === b2).length, 1, 'never twice on one page');
+  const multi = await C.req('POST', '/api/resume/reword', { id: t.headlineId, text: 'QA Analyst |\n## Not a heading' });
+  assert.equal(C.bank().lines.find((l) => l.id === multi.json().id).text, 'QA Analyst | ## Not a heading', 'one line, whitespace collapsed');
+
+  fs.writeFileSync(path.join(C.dir, 'resume', 'sources.json'), '[ "x", ');
+  assert.equal((await C.req('POST', '/api/resume/notes', { text: 'More notes' })).status, 409);
+  assert.equal(fs.readFileSync(path.join(C.dir, 'resume', 'sources.json'), 'utf8'), '[ "x", ', 'left for you to fix, not replaced');
+});
+
+test('notes files never overwrite each other, even saved in the same millisecond', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clearlist-notes-'));
+  try {
+    const w = workshop({ dir, now: () => new Date(NOW) });
+    const a = w.addNotes('first'), b = w.addNotes('second');
+    assert.notEqual(a.file, b.file);
+    assert.equal(fs.readFileSync(path.join(dir, 'resume', 'notes', a.file), 'utf8'), 'first');
+    assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'resume', 'sources.json'), 'utf8')).length, 2);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

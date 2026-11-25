@@ -25,7 +25,7 @@ export function assertUnlocked(dir, note = () => {}) {
   try { lock = JSON.parse(fs.readFileSync(lockFile(dir), 'utf8') || '{}'); } catch { lock = {}; }
   const age = Date.now() - fs.statSync(lockFile(dir)).mtimeMs;
   const held = lock.pid ? alive(lock.pid) && age < LOCK_MAX_MS : age < 10000; // an empty lock is a run just starting
-  if (held) throw bad(`a paid run (process ${lock.pid || '?'}, started ${Math.round(age / 1000)} s ago) is updating your résumés; wait for it to finish`, 409);
+  if (held) throw bad(`a paid run (process ${lock.pid || '?'}, started ${Math.round(age / 1000)} s ago) is updating the résumé bank; wait for it to finish, or if it isn't running, delete ${lockFile(dir)}`, 409);
   fs.rmSync(lockFile(dir), { force: true });
   note('cleared a lock left by a run that stopped early');
 }
@@ -36,7 +36,15 @@ export async function withLock(dir, fn, note) {
   try { return await fn(); } finally { fs.rmSync(lockFile(dir), { force: true }); }
 }
 
-export const knownSources = (dir) => { try { return JSON.parse(fs.readFileSync(sourcesFile(dir), 'utf8')); } catch { return []; } };
+/** The notes files facts are quoted from. None yet is []; a damaged list is refused, never silently replaced. */
+export function knownSources(dir) {
+  let raw;
+  try { raw = fs.readFileSync(sourcesFile(dir), 'utf8'); } catch (err) { if (err.code === 'ENOENT') return []; throw err; }
+  let list;
+  try { list = JSON.parse(raw); } catch { list = null; }
+  if (!Array.isArray(list) || list.some((f) => typeof f !== 'string')) throw bad(`${sourcesFile(dir)} is not a list of notes files; fix or restore it before going on`, 409);
+  return list;
+}
 /** The notes files as { name: text }; a missing one is skipped (its facts can't be confirmed until it's back). */
 export function readSources(files) {
   const out = {};
@@ -48,7 +56,7 @@ export function readSources(files) {
 export function markedWords(bank, line) {
   const facts = new Map(bank.facts.map((f) => [f.id, f]));
   const key = (w) => w.toLowerCase().replace(/[^a-z0-9#+%]/g, '');
-  if (!(line.factIds || []).length) return line.text.split(/(s+)/).filter((w) => w !== '').map((w) => ({ w, added: false })); // nothing cited to compare with
+  if (!(line.factIds || []).length) return line.text.split(/(\s+)/).filter((w) => w !== '').map((w) => ({ w, added: false })); // nothing cited to compare with
   const known = new Set((line.factIds || []).flatMap((id) => `${facts.get(id)?.claim || ''} ${facts.get(id)?.source?.quote || ''}`.split(/\s+/).map(key)));
   return line.text.split(/(\s+)/).filter((w) => w !== '').map((w) => { const k = key(w); return { w, added: Boolean(k) && !known.has(k) && k.length >= 4 }; });
 }
@@ -106,6 +114,14 @@ export function workshop({ dir, llm, propose, draft, now = () => new Date() }) {
     bank.goals = { ...(bank.goals || {}), targetRoles: list, notes: typeof notes === 'string' ? notes.slice(0, 2000) : bank.goals?.notes || '' };
   });
 
+  /** Your name, the default header line and your contact lines, as they go at the top of every page. */
+  const setIdentity = ({ name, headline, contact }) => change((bank) => {
+    const one = (v, what, max) => { if (typeof v !== 'string' || v.length > max) throw bad(`${what} must be text up to ${max} characters`); return v.replace(/\s+/g, ' ').trim(); };
+    const lines = (Array.isArray(contact) ? contact : []).map((c) => one(String(c), 'a contact line', 120)).filter(Boolean).slice(0, 6);
+    bank.identity = { ...bank.identity, name: one(name ?? '', 'your name', 80), headlineDefault: one(headline ?? '', 'the header line', 160), contact: lines };
+    if (!bank.identity.name) throw bad('your name goes at the top of every page');
+  });
+
   const setFact = (id, decision) => change((bank) => {
     if (!['confirmed', 'rejected'].includes(decision)) throw bad('decision is confirmed or rejected');
     if (typeof id !== 'string' || !/^(F\d+|role:[\w-]+)$/.test(id)) throw bad('which fact?');
@@ -123,11 +139,15 @@ export function workshop({ dir, llm, propose, draft, now = () => new Date() }) {
     const old = (bank.lines || []).find((l) => l.id === id);
     if (!old) throw bad(`no line ${id}`);
     if (typeof text !== 'string' || !text.trim() || text.length > 400) throw bad('your wording must be text up to 400 characters');
-    const out = addLine(bank, { kind: old.kind, text, factIds: old.factIds, roleId: old.roleId, sectionId: old.sectionId, requires: old.requires || [], origin: 'you', from: old.id }, now());
+    const clean = text.replace(/\s+/g, ' ').trim(); // one line on the page, never a heading or a break
+    if (clean === old.text) throw bad('that is the same wording');
+    const out = addLine(bank, { kind: old.kind, text: clean, factIds: old.factIds, roleId: old.roleId, sectionId: old.sectionId, requires: old.requires || [], origin: 'you', from: old.id }, now());
     if (out.line.status === 'rejected') throw bad(`you rejected that wording before (${out.line.id})`);
+    if (out.line.id === id) throw bad('only case or punctuation changed, and a wording is matched without those: write it differently, or approve the line as it is');
     for (const t of bank.tracks || []) {
       if (t.headlineId === id) t.headlineId = out.line.id;
-      for (const k of ['summaryIds', 'bulletIds', 'skillsIds']) if (t[k]) t[k] = t[k].map((x) => (x === id ? out.line.id : x));
+      // Your wording takes the old line's place; if it is already on that page, it isn't added twice.
+      for (const k of ['summaryIds', 'bulletIds', 'skillsIds']) if (t[k]) t[k] = [...new Set(t[k].map((x) => (x === id ? out.line.id : x)))];
     }
     return { id: out.line.id, added: out.added };
   });
@@ -139,12 +159,19 @@ export function workshop({ dir, llm, propose, draft, now = () => new Date() }) {
     if (typeof text !== 'string' || !text.trim()) throw bad('paste some notes first');
     if (text.length > NOTES_MAX) throw bad(`notes are at most ${NOTES_MAX} characters at a time`);
     assertUnlocked(dir);
+    const known = knownSources(dir); // refuses a damaged sources.json rather than replacing it
     const stamp = now().toISOString().replace(/[:.]/g, '-');
-    const file = R(dir, 'notes', `notes-${stamp}.txt`);
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, text.replace(/\r\n/g, '\n'));
-    const files = [...knownSources(dir).filter((f) => path.basename(f).toLowerCase() !== path.basename(file).toLowerCase()), file];
-    fs.writeFileSync(sourcesFile(dir), JSON.stringify(files, null, 2));
+    fs.mkdirSync(R(dir, 'notes'), { recursive: true });
+    let file;
+    for (let n = 1; ; n++) {
+      // A new name every time: quotes are matched by file name, so a file is never overwritten.
+      file = R(dir, 'notes', `notes-${stamp}${n > 1 ? `-${n}` : ''}.txt`);
+      try { fs.writeFileSync(file, text.replace(/\r\n/g, '\n'), { flag: 'wx' }); break; } catch (err) { if (err.code !== 'EEXIST' || n > 50) throw err; }
+    }
+    const files = [...known.filter((f) => path.basename(f).toLowerCase() !== path.basename(file).toLowerCase()), file];
+    const tmp = `${sourcesFile(dir)}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(files, null, 2));
+    fs.renameSync(tmp, sourcesFile(dir));
     return { file: path.basename(file) };
   }
 
@@ -185,5 +212,5 @@ export function workshop({ dir, llm, propose, draft, now = () => new Date() }) {
     return { ...run };
   }
 
-  return { state, setGoals, setFact, setLine, reword, approve, addNotes, start, get run() { return run; } };
+  return { state, setIdentity, setGoals, setFact, setLine, reword, approve, addNotes, start, get run() { return run; } };
 }
