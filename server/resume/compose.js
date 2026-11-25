@@ -32,12 +32,13 @@ export function compose(bank, page, now = new Date()) {
   const nowYm = now.toISOString().slice(0, 7);
   const bullets = page.bullets || [];
   return {
-    header: { name: bank.identity?.name || '', headline: page.headline || bank.identity?.headlineDefault || '', contact: bank.identity?.contact || [] },
+    header: { name: bank.identity?.name || '', headline: page.headline || bank.identity?.headlineDefault || '', contact: bank.identity?.contact || [], availability: bank.identity?.availability || '' },
     summary: page.summary || [],
     roles: jobs.map((r) => ({
       roleId: r.id, employer: r.employer, title: r.title, location: r.location || '', dates: dateRange(r),
       bullets: bullets.filter((b) => b.roleId === r.id && !b.sectionId).map((b) => b.text),
-      sections: (r.sections || []).map((s) => ({ id: s.id, label: s.label, bullets: bullets.filter((b) => b.roleId === r.id && b.sectionId === s.id).map((b) => b.text) })).filter((s) => s.bullets.length),
+      // A section with its own dates shows them after its label ("SRE coverage, Apr 2025 – Apr 2026"), unless the label already says them.
+      sections: (r.sections || []).map((s) => ({ id: s.id, label: s.start && !/\b(19|20)\d\d\b/.test(s.label) ? `${s.label}, ${dateRange(s)}` : s.label, bullets: bullets.filter((b) => b.roleId === r.id && b.sectionId === s.id).map((b) => b.text) })).filter((s) => s.bullets.length),
     })).filter((r) => r.bullets.length || r.sections.length),
     projects: bullets.filter((b) => b.roleId === PROJECTS).map((b) => b.text),
     education: roles.filter((r) => r.kind === 'education').map((r) => ({ roleId: r.id, school: r.employer, credential: r.title,
@@ -56,7 +57,7 @@ export function pageText(model) {
 
 /** Markdown version of the page, for preview and plain-text export. */
 export function toMarkdown(model) {
-  const out = [`# ${model.header.name}`, model.header.headline, model.header.contact.join(' · '), ''];
+  const out = [`# ${model.header.name}`, model.header.headline, model.header.contact.join(' · '), ...(model.header.availability ? [model.header.availability] : []), ''];
   if (model.summary.length) out.push('## Summary', model.summary.join(' '), '');
   if (model.roles.length) {
     out.push('## Experience');

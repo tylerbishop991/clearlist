@@ -30,6 +30,7 @@ export function pageParagraphs(model) {
     para([run(model.header.name, { b: true, sz: 36 })], { center: true, after: 0 }),
     para([run(model.header.headline)], { center: true, after: 0 }),
     para([run(model.header.contact.join(' · '))], { center: true }),
+    ...(model.header.availability ? [para([run(model.header.availability)], { center: true })] : []),
   ];
   if (model.summary.length) out.push(heading('Summary'), para([run(model.summary.join(' '))]));
   if (model.roles.length) {
@@ -45,6 +46,32 @@ export function pageParagraphs(model) {
   if (model.certifications.length) out.push(heading('Certifications'), ...model.certifications.map(bullet));
   if (model.skills.length) out.push(heading('Skills'), ...model.skills.map((s) => para([run(s)])));
   return out;
+}
+
+/**
+ * About how many lines the page takes when printed (US letter, 0.6 in top and bottom margins, 0.7 in sides,
+ * Calibri 10.5): roughly 100 characters to a body line, 94 to a bullet, a heading or a paragraph gap as a
+ * fraction of a line. An estimate for "will this fit on one page", not a render. A page holds about 55 (calibrated against rendered pages).
+ */
+export const PAGE_LINES = 55;
+export function estimateLines(model) {
+  const wrap = (s, w) => Math.max(1, Math.ceil(String(s).length / w));
+  let n = 2.2 + wrap(model.header.headline || '', 100) + wrap(model.header.contact.join(' · '), 100) + (model.header.availability ? 1 : 0);
+  const head = () => { n += 1.6; };
+  if (model.summary.length) { head(); n += wrap(model.summary.join(' '), 100) + 0.3; }
+  if (model.roles.length) {
+    head();
+    for (const r of model.roles) {
+      n += 2.3;
+      for (const b of r.bullets) n += wrap(b, 94);
+      for (const s of r.sections) { n += 1.3; for (const b of s.bullets) n += wrap(b, 94); }
+    }
+  }
+  if (model.projects.length) { head(); for (const b of model.projects) n += wrap(b, 94); }
+  if (model.education.length) { head(); for (const e of model.education) n += wrap(`${e.credential}, ${e.school} (${e.dates})`, 100) + 0.3; }
+  if (model.certifications.length) { head(); for (const c of model.certifications) n += wrap(c, 94); }
+  if (model.skills.length) { head(); for (const s of model.skills) n += wrap(s, 100) + 0.3; }
+  return Math.round(n);
 }
 
 /** The .docx bytes for a composed page. */

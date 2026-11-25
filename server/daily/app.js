@@ -32,6 +32,8 @@ import { tuneService, bankDir } from '../tune/service.js';
 import { workshop as resumeWorkshop } from '../resume/workshop.js';
 import { proposeFacts } from '../resume/extract.js';
 import { draftTracks } from '../resume/agent.js';
+import { postingTerms } from '../resume/posting-terms.js';
+import { vocabFor } from '../resume/vocab.js';
 import { createLlm } from '../resume/llm.js';
 import { renderOriginal, renderVersion } from './versions-page.js';
 
@@ -509,7 +511,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     let settings = {};
     try { settings = loadSettings({ dir }); } catch { settings = {}; }
     const where = bankDir({ dir, settings }) || (typeof settings.resumeDir === 'string' && settings.resumeDir.trim() ? settings.resumeDir : dir);
-    if (!workshops.has(where)) workshops.set(where, resumeWorkshop({ dir: where, llm: llmFactory, propose, draft, now: () => new Date(now()) }));
+    if (!workshops.has(where)) workshops.set(where, resumeWorkshop({ dir: where, llm: llmFactory, propose, draft, terms: (targets, bank) => postingTerms(store.db, targets, vocabFor(bank)), now: () => new Date(now()) }));
     return workshops.get(where);
   }
   async function postResume(req, res, op) {
@@ -517,7 +519,8 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     const body = await readBody(req, op === 'upload' ? 2 * 1024 * 1024 : op === 'notes' ? TUNE_BODY : MAX_BODY);
     const w = shop();
     if (op === 'goals') w.setGoals({ roles: body.roles, notes: body.notes });
-    else if (op === 'identity') w.setIdentity({ name: body.name, headline: body.headline, contact: body.contact });
+    else if (op === 'identity') w.setIdentity({ name: body.name, headline: body.headline, contact: body.contact, availability: body.availability });
+    else if (op === 'role') w.setRole(typeof body.id === 'string' ? body.id : '', { start: body.start, end: body.end, sections: body.sections });
     else if (op === 'fact') w.setFact(body.id, body.decision);
     else if (op === 'line') w.setLine(body.id, body.decision, { force: body.force === true });
     else if (op === 'reword') return json(res, 200, { ok: true, ...w.reword(body.id, body.text) });
@@ -654,7 +657,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         if (url.pathname === '/api/learned') return await postLearned(req, res);
         const tm = url.pathname.match(/^[/]api[/]tune(?:[/](save|pairing|used|brief|claim))?$/);
         if (tm) return await postTune(req, res, tm[1] || 'run');
-        const rm = url.pathname.match(/^[/]api[/]resume[/](goals|identity|fact|line|reword|page|notes|run|upload|confirm-all)$/);
+        const rm = url.pathname.match(/^[/]api[/]resume[/](goals|identity|role|fact|line|reword|page|notes|run|upload|confirm-all)$/);
         if (rm) return await postResume(req, res, rm[1]);
         return send(res, 404, 'text/plain', 'not found');
       }

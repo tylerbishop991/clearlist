@@ -73,6 +73,12 @@ export function checkLine(bank, line, now = new Date()) {
     const r = checkBullet(line, facts, { ...base, summary: true, maxWords: LIMITS.summary });
     errors.push(...r.errors); flags.push(...r.flags);
   } else if (line.kind === 'skills') {
+    // Words of a method, against what the confirmed facts say (claim and quote), ignoring "and", "or" and "testing" alone.
+    const said = [...usable(bank).values()].filter((f) => f.kind !== 'exclusion').map((f) => `${f.claim || ''} ${f.source?.quote || ''}`.toLowerCase()).join(' \n ');
+    const statedMethod = (item) => {
+      const ws = item.toLowerCase().replace(/^(?:and|or)\s+/, '').split(/[^a-z0-9#+-]+/).filter((w) => w && !['and', 'or', 'the', 'a', 'of'].includes(w));
+      return ws.length > 0 && ws.every((w) => new RegExp(`\\b${w.replace(/[^a-z0-9]/g, '')}`).test(said));
+    };
     // An allowlist: every item must name a tool a confirmed fact names (or a broader name for one).
     for (const item of skillItems(text)) {
       const tools = findTools(item, vocab);
@@ -80,7 +86,8 @@ export function checkLine(bank, line, now = new Date()) {
         if (NOT_TOOLS.test(item)) continue;
         // A capitalised name the vocabulary doesn't know is a tool claim nothing backs; a plain skill phrase is a note.
         if (/(^|\s)[A-Z][A-Za-z0-9+#.]*[A-Z0-9+#]|^[A-Z][a-z]+[A-Z]|[A-Z][a-z]+\s[A-Z][a-z]+/.test(item) || /^[A-Z][a-z]+$/.test(item)) errors.push(`"${item}" is not a tool any confirmed fact names (add it to your tools with "tool", and to the fact with "facttool", if it is one)`);
-        else flags.push(`"${item}" is not a tool: check a fact backs it`);
+        // A method your confirmed notes state in so many words ("regression testing") needs no second look.
+        else if (!statedMethod(item)) flags.push(`"${item}" is not a tool: check a fact backs it`);
         continue;
       }
       for (const t of tools) {

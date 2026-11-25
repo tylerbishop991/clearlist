@@ -164,7 +164,8 @@ export function checkBullet(bullet, facts, { excluded = new Set(), excludedPhras
   if (missing.length) errors.push(`cites facts that are not confirmed: ${missing.join(', ')}`);
   if (!cited.length) return { ok: false, errors, flags };
   const primary = cited[0];
-  if (!summary && cited.length > 2) flags.push('rests on three or more facts');
+  // Two or three facts in one bullet is normal (one task, its tool, its result); four or more usually means two tasks.
+  if (!summary && cited.length > 3) flags.push('rests on four or more facts');
   const factText = (f) => `${f.claim} ${f.source?.quote || ''} ${(f.variants || []).join(' ')}`;
   const factWords = (fs) => new Set(fs.flatMap((f) => words(factText(f)).map(bare)));
   const citedWords = factWords(cited);

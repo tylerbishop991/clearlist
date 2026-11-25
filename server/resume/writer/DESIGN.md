@@ -118,3 +118,18 @@ The first rewrite fixed the over-merging in section 5 and overshot: 18 bullets, 
 - `AGENT.md`: rules for replacing an existing draft.
 
 The prompt files total about 9,550 words.
+
+## 8. Evidence review changes (2026-11-25)
+
+Each rule was checked against outside evidence. `EVIDENCE.md` (not sent to the model) tags every rule as evidence-backed, convention or product choice. Scorer output is a prompt to look, never a target; a new rule needs a source or is marked product choice.
+
+- `summary.md`, rubric C and J: the summary may carry the best result with its figure (short form, hedge kept). Only a copied sentence or clause fails. The claim that screening tools flag repeated phrases is deleted: it had no source, and the ban caused a trial failure (L58). This restores the trial 1 rule in section 7.
+- `AGENT.md`, `summary.md`, rubric 4: one number rule. The fact that owns a number is cited first, because the check reads the first cited fact.
+- `style.md`, `bullets.md`: the flat weak-opener list is gone. Both point to rubric item 9: a vague opener fails only when the facts support a more specific action. "Assisted" and "Supported" stay as honest hedges.
+- `support-operations.md`: the reading order no longer promises skills after the summary. The app prints Skills last.
+- Rubric D, `one-page-fit.md`, `AGENT.md`, template totals: no length floor. Only an over-length page fails. A short page gets a line in `notes`, never padding. "Skim in ten seconds" is reworded (no sourced timing figure exists).
+- `AGENT.md`, `choosing.md`: sections may carry dates. A single long job shows growth through its real sections and the scope the facts state, and never implies a promotion or title change.
+- `tailoring.md`: a new part on "terms these postings use". A posting's exact spelling only where a fact backs the term, strong unbacked terms listed as gaps in `notes`, no stuffing.
+- Duplicate wording trimmed to make room (`one-page-fit.md` do-not list and examples, `style.md`, `skills-section.md`). No rule was removed by the trims.
+
+The prompt files total about 9,590 words.

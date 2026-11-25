@@ -22,7 +22,7 @@ const ICON = {
 export function paper(m) {
   const list = (xs) => (xs.length ? `<ul>${xs.map((b) => `<li>${esc(b)}</li>`).join('')}</ul>` : '');
   const roles = m.roles.map((r) => `<div class="rrole"><p class="rrh"><span><b>${esc(r.title)}</b>, ${esc(r.employer)}${r.location ? ` · ${esc(r.location)}` : ''}</span><span>${esc(r.dates)}</span></p>${list(r.bullets)}${r.sections.map((s) => `<p class="rsec">${esc(s.label)}</p>${list(s.bullets)}`).join('')}</div>`).join('');
-  return `<div class="rpaper"><p class="rname">${esc(m.header.name)}</p>${m.header.headline ? `<p class="rhead">${esc(m.header.headline)}</p>` : ''}${m.header.contact.length ? `<p class="rcontact">${m.header.contact.map(esc).join(' · ')}</p>` : ''}
+  return `<div class="rpaper"><p class="rname">${esc(m.header.name)}</p>${m.header.headline ? `<p class="rhead">${esc(m.header.headline)}</p>` : ''}${m.header.contact.length ? `<p class="rcontact">${m.header.contact.map(esc).join(' · ')}</p>` : ''}${m.header.availability ? `<p class="rcontact">${esc(m.header.availability)}</p>` : ''}
 ${m.summary.length ? `<h4>Summary</h4><p>${esc(m.summary.join(' '))}</p>` : ''}
 ${roles ? `<h4>Experience</h4>${roles}` : ''}${m.projects.length ? `<h4>Projects</h4>${list(m.projects)}` : ''}
 ${m.education.length ? `<h4>Education</h4>${m.education.map((e) => `<p class="rrh"><span><b>${esc(e.credential)}</b>, ${esc(e.school)}</span><span>${esc(e.dates)}</span></p>`).join('')}` : ''}
@@ -87,6 +87,7 @@ function detailsCard(identity) {
 <button class="ob sm" type="button" data-toggle="r-idform" aria-expanded="false">Edit</button>
 <form class="rform" data-identity id="r-idform" hidden><label for="r-name">Name</label><input id="r-name" name="name" maxlength="80" value="${esc(name)}" autocomplete="name">
 <label for="r-contact">Contact, one per line (city, email, phone, LinkedIn)</label><textarea id="r-contact" name="contact" rows="3" maxlength="800">${esc(contact.join('\n'))}</textarea>
+<label for="r-avail">Work authorization or relocation (optional, printed under your contact line)</label><input id="r-avail" name="availability" maxlength="120" placeholder="For example: US citizen · Open to relocation" value="${esc(identity?.availability || '')}">
 <div class="rbtns"><button class="cb" type="submit">Save</button></div></form></section>`;
 }
 
@@ -122,7 +123,7 @@ document.addEventListener('submit', async (e) => {
   btn.disabled = true;
   try {
     if (f.matches('form[data-identity]')) {
-      await post('/api/resume/identity', { name: f.elements.name.value, contact: lines(f.elements.contact.value) });
+      await post('/api/resume/identity', { name: f.elements.name.value, contact: lines(f.elements.contact.value), availability: f.elements.availability ? f.elements.availability.value : undefined });
       store.set('clearlist.toast', { msg: 'Saved' });
     } else if (f.matches('form[data-version]')) {
       await post('/api/resume/run', { kind: 'version', name: f.elements.name.value, targets: lines(f.elements.targets.value) });

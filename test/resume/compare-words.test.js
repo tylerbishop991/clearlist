@@ -17,10 +17,10 @@ test('cleanNote drops markdown bold, bullets, numbering and headings', () => {
   assert.equal(cleanNote('Plain line'), 'Plain line');
 });
 
-test('checks read as plain advice; "not a tool" notes are grouped and "three or more facts" is dropped', () => {
+test('checks read as plain advice; "not a tool" notes are grouped and a many-fact line reads as a hint', () => {
   const c = plainChecks(
     ['"migrated" claims more ownership than F3 supports (at most "used"-level verbs)', 'Excel is not in the cited facts', 'Splunk is not in any confirmed fact', 'something else entirely'],
-    ['rests on three or more facts', '"functional" is not a tool: check a fact backs it', '"positive" is not a tool: check a fact backs it', 'starts with "Parsed", which the verb list doesn\'t rate: check it claims no more than the fact'],
+    ['rests on four or more facts', '"functional" is not a tool: check a fact backs it', '"positive" is not a tool: check a fact backs it', 'starts with "Parsed", which the verb list doesn\'t rate: check it claims no more than the fact'],
   );
   assert.deepEqual(c.fix, [
     '"migrated" may sound like more than you did. Your notes back verbs like "used".',
@@ -31,5 +31,5 @@ test('checks read as plain advice; "not a tool" notes are grouped and "three or 
   const tool = plainChecks(['"Grafana" is not a tool any confirmed fact names (add it with tool)'], []);
   assert.deepEqual(tool.fix, ['"Grafana" isn\'t a tool any of your confirmed notes name.'], 'a blocking error stays under Check before accepting');
   assert.deepEqual(tool.look, []);
-  assert.deepEqual(c.look, ['Starts with "Parsed": make sure it doesn\'t claim more than you did.', 'Not tool names: functional, positive. Fine on a skills line if true; Edit to drop them.']);
+  assert.deepEqual(c.look, ['Combines four or more notes: it may be two tasks in one line.', 'Starts with "Parsed": make sure it doesn\'t claim more than you did.', 'Not tool names: functional, positive. Fine on a skills line if true; Edit to drop them.']);
 });

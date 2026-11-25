@@ -16,7 +16,8 @@ When two fit, prefer the earlier one in this list. The same person may use diffe
 
 ## Adjusting a template to the bank
 
-- **One job only**: move the other jobs' budget into the main job and its sections: 11 to 13 bullets in total, never more than 14, each in the main job's word range. Group them into two to four themes by order.
+- **One job only**: move the other jobs' budget into the main job and its sections: 9 to 11 bullets in total, never more than 12 (more will not fit one printed page), split between the job and its dated sections. Group them into two to four themes by order.
+- **One long job**: show growth honestly. Use the job's real sections (the app prints "Section label, Mon YYYY - Mon YYYY" when the person set dates) and let scope the facts state for each period (team size, systems, volume) show the change. Never invent a section or imply a promotion or title change the facts do not state.
 - **Many jobs (five or more)**: give the two most relevant jobs full budgets, the rest one or two bullets each, and leave out jobs older than about ten years unless they are the only evidence for a target.
 - Budgets are ranges. Stay within them unless the facts run out; then follow `skills/one-page-fit.md`.
 - A bullet count is a cap even when facts are plentiful. With more relevant facts than bullets, work related facts into fuller bullets. A page of many short bullets reads as a task list.

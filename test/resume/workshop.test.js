@@ -305,7 +305,7 @@ test('a full page: the writer is told the rules, a short version says so, and Re
   const { writerPrompt, draftTracks, pageWords, PAGE_WORDS } = await import('../../server/resume/agent.js');
   const rules = writerPrompt('one');
   assert.match(rules, /# The résumé writer/);
-  assert.match(rules, /475 to 600 words/);
+  assert.match(rules, /at most about 430 words/);
   assert.match(rules, /# Skill: summary/);
   const bank = bankWithFinalTrack(new Date(NOW));
   const words = pageWords(bank, 'qa', new Date(NOW));
@@ -314,7 +314,7 @@ test('a full page: the writer is told the rules, a short version says so, and Re
   let asked = '', prompt = '';
   const llm = { spent: 0, call: async (step, { user, skill: sk }) => { asked = user; prompt = sk; return { value: { tracks: [{ name: 'x', why: 'w', targets: [], headline: 'QA Analyst | Regression testing', summary: [], bullets: [{ roleId: 'qa', sectionId: null, factIds: ['F1'], text: bank.facts[0].variants[0] }], skills: [] }], notes: [] }, usage: {} }; } };
   const out = await draftTracks({ bank, llm, now: new Date(NOW), only: { name: 'Backend QA', targets: ['QA Analyst'], replace: 'qa' } });
-  assert.match(asked, /This replaces their current draft of this version\. It came to about \d+ words, short of a full page/);
+  assert.match(asked, /This replaces their current draft of this version\. It came to about \d+ words, with room left on the page/);
   assert.match(asked, /The current draft:\n- L\d+ \(/, 'the rewrite sees the lines it replaces');
   assert.equal(prompt, writerPrompt('one'), 'one version gets the writer without the choosing-tracks step');
   assert.deepEqual(out.tracks, ['qa']);
@@ -323,7 +323,7 @@ test('a full page: the writer is told the rules, a short version says so, and Re
   assert.equal(t.status, 'proposed');
   assert.equal(t.page, null);
   assert.deepEqual(t.previous.bulletIds, bank.tracks.find((x) => x.id === 'qa').bulletIds, 'the replaced lines are remembered');
-  assert.ok(out.notes.some((n) => /short of a full page/.test(n)), 'a short result says so');
+  assert.ok(out.notes.some((n) => /room left on the page/.test(n)), 'a short result says so');
   // Over HTTP: the version page shows how much of a page it fills and offers the rewrite.
   const C = await boot();
   const page = (await C.req('GET', '/resumes/version/qa')).text;
@@ -385,4 +385,51 @@ test('a line the rewrite kept stays Unchanged even when an earlier new line look
   const cmp = workshop({ dir: C.dir, now: () => new Date(NOW) }).compare('qa');
   assert.equal(cmp.rows.find((r) => r.id === kept.id).change, 'unchanged');
   assert.equal(cmp.rows.find((r) => r.id === 'L950').change, 'new');
+});
+
+test('job dates and dated sections are yours to set: month and year, checked, shown on the page', async () => {
+  const C = await boot();
+  const set = (body) => C.req('POST', '/api/resume/role', body);
+  assert.equal((await set({ id: 'qa', start: '2022', end: null })).status, 400, 'a year alone is refused: parsers read month and year');
+  assert.equal((await set({ id: 'qa', start: '2024-05', end: '2022-03' })).status, 400, 'end before start');
+  assert.equal((await set({ id: 'nope', start: '2022-03' })).status, 404);
+  assert.equal((await set({ id: 'qa', start: '2022-03', end: '2026-04', sections: [{ id: 'sre', label: 'Pre-production support alongside QA', start: '2025-08', end: '2026-04' }, { label: 'Release checks', start: '2025-01' }] })).status, 200);
+  const role = C.bank().roles.find((r) => r.id === 'qa');
+  assert.deepEqual(role.sections, [{ id: 'sre', label: 'Pre-production support alongside QA', start: '2025-08', end: '2026-04' }, { id: 'release-checks', label: 'Release checks', start: '2025-01', end: null }], 'the old section keeps its id; a new one gets one from its label');
+  assert.match((await C.req('GET', '/resumes/original')).text, /data-roleform="qa"/);
+  // The section with a line under it (L5) can't be dropped from here; the empty one can.
+  assert.equal((await set({ id: 'qa', start: '2022-03', end: '2026-04', sections: [] })).status, 400);
+  assert.equal((await set({ id: 'qa', start: '2022-03', end: '2026-04', sections: [{ id: 'sre', label: 'Pre-production support alongside QA' }] })).status, 200);
+  assert.deepEqual(C.bank().roles.find((r) => r.id === 'qa').sections.map((x) => x.id), ['sre']);
+});
+
+test('the optional work-authorization line is saved, capped, and printed under your contact line', async () => {
+  const C = await boot();
+  const id = C.bank().identity;
+  assert.equal((await C.req('POST', '/api/resume/identity', { name: id.name, contact: id.contact, availability: 'x'.repeat(121) })).status, 400);
+  assert.equal((await C.req('POST', '/api/resume/identity', { name: id.name, contact: id.contact, availability: 'US citizen · Open to relocation' })).status, 200);
+  assert.equal(C.bank().identity.availability, 'US citizen · Open to relocation');
+  assert.match((await C.req('GET', '/resumes')).text, /<p class="rcontact">US citizen · Open to relocation<\/p>/);
+});
+
+test('a new version is told what saved postings for its titles ask for, and only to use what a fact backs', async () => {
+  const { postingTerms, titleMatches } = await import('../../server/resume/posting-terms.js');
+  const { vocabFor } = await import('../../server/resume/vocab.js');
+  assert.equal(titleMatches('Senior QA Analyst II', ['QA Analyst']), true);
+  assert.equal(titleMatches('Data Analyst', ['QA Analyst']), false);
+  const desc = 'Requirements: experience with Jenkins and Postman. Strong SQL skills required for this role, with test automation experience in a regulated environment.';
+  const rows = ['QA Analyst', 'QA Analyst II', 'Data Analyst'].map((title) => ({ title, company: 'Acme', description: desc }));
+  let sql = '';
+  const db = { prepare: (q) => { sql = q; return { all: () => rows }; } };
+  const r = postingTerms(db, ['QA Analyst'], vocabFor(bankWithFinalTrack(new Date(NOW))), { min: 2 });
+  assert.equal(r.postings, 2, 'only matching titles count');
+  assert.match(sql, /closed_at IS NULL/, 'open postings only');
+  assert.doesNotMatch(sql, /\?|\$\{/, 'no values in the query: titles are matched in code');
+  assert.ok(r.terms.some((t) => t.term === 'Jenkins' && t.postings === 2), JSON.stringify(r.terms));
+  const { draftTracks } = await import('../../server/resume/agent.js');
+  let asked = '';
+  const llm = { spent: 0, call: async (s, { user }) => { asked = user; return { value: { tracks: [], notes: [] }, usage: {} }; } };
+  await draftTracks({ bank: bankWithFinalTrack(new Date(NOW)), llm, now: new Date(NOW), only: { name: 'QA two', targets: ['QA Analyst'], postingTerms: r } });
+  assert.match(asked, /Terms these postings use \(2 saved postings[^)]*\): .*Jenkins \(2\)/);
+  assert.match(asked, /only where a confirmed fact backs it/);
 });

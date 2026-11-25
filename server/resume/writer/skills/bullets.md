@@ -25,9 +25,9 @@ A recruiter reads three or four bullets, not all of them. Each must make sense a
 - **It is worth saying.** "Checked printer queues" is a keystroke. Attach a routine action to the task it served, or leave the tool to the skills section.
 - **No two bullets describe the same task.** If two would share their object and their tool, write one.
 
-## Weak openers
+## Vague openers
 
-"Performed", "Participated in", "Worked on", "Helped with", "Was involved in" and "Responsible for" hide the action. Use them only when the fact gives nothing more exact. If the fact says the person took part in a larger effort, say what their part was: "Ran the nightly batch for the team's regression cycle", not "Participated in regression cycles".
+Vague openers hide the action (rubric item 9 lists them). Use one only when the fact gives nothing more exact. If the person took part in a larger effort, say what their part was: "Ran the nightly batch for the team's regression cycle", not "Participated in regression cycles".
 
 ## One tail at most
 

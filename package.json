@@ -1,6 +1,6 @@
 {
   "name": "clearlist",
-  "version": "0.22.1",
+  "version": "0.23.0",
   "private": true,
   "type": "module",
   "description": "Finds IT jobs straight from Dallas-Fort Worth employers' own job systems, politely (robots.txt, rate limits), with tests and run metrics.",

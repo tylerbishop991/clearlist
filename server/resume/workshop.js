@@ -9,6 +9,7 @@ import { loadBank, saveBank, setStatus, quoteProblems, metadataProblems, conflic
 import { addLine, setLineStatus, approvalProblem } from './lines.js';
 import { trackPage, approvePage } from './tracks.js';
 import { pageWords, PAGE_WORDS } from './agent.js';
+import { estimateLines, PAGE_LINES } from '../tune/build.js';
 import { unzip, partsOf } from '../tune/docx.js';
 import { lemma } from './vocab.js';
 import { aiMode } from './llm.js';
@@ -149,7 +150,7 @@ const lineIdsOf = (t) => [t.headlineId, ...(t.summaryIds || []), ...(t.bulletIds
  * @param {{ dir: string, llm?: () => object, propose?: Function, draft?: Function, now?: () => Date }} o
  *   dir: the folder holding resume/bank.json. llm/propose/draft are injected so tests need no API.
  */
-export function workshop({ dir, llm, propose, draft, now = () => new Date() }) {
+export function workshop({ dir, llm, propose, draft, terms = null, now = () => new Date() }) {
   let run = null; // the AI step in progress or last finished: { kind, state, message, spent, at }
 
   function state() {
@@ -196,11 +197,48 @@ export function workshop({ dir, llm, propose, draft, now = () => new Date() }) {
   });
 
   /** Your name, the default header line and your contact lines, as they go at the top of every page. */
-  const setIdentity = ({ name, headline, contact }) => change((bank) => {
+  const setIdentity = ({ name, headline, contact, availability }) => change((bank) => {
     const one = (v, what, max) => { if (typeof v !== 'string' || v.length > max) throw bad(`${what} must be text up to ${max} characters`); return v.replace(/\s+/g, ' ').trim(); };
     const lines = (Array.isArray(contact) ? contact : []).map((c) => one(String(c), 'a contact line', 120)).filter(Boolean).slice(0, 6);
     bank.identity = { ...bank.identity, name: one(name ?? '', 'your name', 80), headlineDefault: headline === undefined ? bank.identity.headlineDefault || '' : one(headline, 'the header line', 160), contact: lines };
+    if (availability !== undefined) bank.identity.availability = one(availability, 'the work authorization line', 120);
     if (!bank.identity.name) throw bad('your name goes at the top of every page');
+  });
+
+  /**
+   * A job's dates (month and year) and the dated sections under it, as you enter them: the AI never sets
+   * these. Sections keep their ids (lines point at them); a new one gets an id from its label.
+   */
+  const setRole = (roleId, { start, end, sections } = {}) => change((bank) => {
+    const role = (bank.roles || []).find((r) => r.id === roleId);
+    if (!role) throw bad('which job?', 404);
+    const ym = (v, what, { required = false } = {}) => {
+      if (v === null || v === undefined || v === '') { if (required) throw bad(`${what} needs a month and year`); return null; }
+      if (typeof v !== 'string' || !/^(19|20)\d\d-(0[1-9]|1[0-2])$/.test(v)) throw bad(`${what} must be a month and year (YYYY-MM)`);
+      return v;
+    };
+    const s0 = ym(start, 'the start', { required: role.kind !== 'education' }), e0 = ym(end, 'the end');
+    if (s0 && e0 && e0 < s0) throw bad('the end is before the start');
+    role.start = s0; role.end = e0;
+    if (sections !== undefined) {
+      if (!Array.isArray(sections) || sections.length > 6) throw bad('up to 6 sections');
+      const used = new Set((bank.lines || []).filter((l) => l.roleId === roleId && l.sectionId).map((l) => l.sectionId));
+      const out = [];
+      for (const s of sections) {
+        const label = typeof s?.label === 'string' ? s.label.replace(/\s+/g, ' ').trim() : '';
+        if (!label) { if (s?.id && used.has(s.id)) throw bad(`the section "${(role.sections || []).find((x) => x.id === s.id)?.label || s.id}" has lines: give it a label`); continue; }
+        if (label.length > 80) throw bad('a section label is at most 80 characters');
+        const old = s.id ? (role.sections || []).find((x) => x.id === s.id) : null;
+        let id = old ? old.id : label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24) || 'section';
+        for (let i = 2; !old && [...(role.sections || []), ...out].some((x) => x.id === id); i++) id = `${id.replace(/-\d+$/, '')}-${i}`;
+        const ss = ym(s.start, `${label}: the start`), se = ym(s.end, `${label}: the end`);
+        if (ss && se && se < ss) throw bad(`${label}: the end is before the start`);
+        if (se && !ss) throw bad(`${label}: give a start with the end`);
+        out.push({ id, label, ...(ss ? { start: ss, end: se } : {}) });
+      }
+      for (const id of used) if (!out.some((x) => x.id === id)) throw bad('a section with lines under it can\'t be removed here');
+      role.sections = out;
+    }
   });
 
   const setFact = (id, decision) => change((bank) => {
@@ -404,7 +442,7 @@ export function workshop({ dir, llm, propose, draft, now = () => new Date() }) {
     const left = olines.filter((o) => !o.heading && !used.has(o.n) && (o.n > firstHeading || firstHeading === Infinity) && o.section !== 'skills' && o.section !== 'education');
     let page = null;
     try { page = trackPage(bank, trackId, { preview: true, now: now() }); } catch { page = null; }
-    return { track: { id: t.id, name: t.name, targets: t.targets || [], ok: Boolean(page?.ok), todo: page?.problems || [], approved: Boolean(page?.pageApproved), model: page?.model || null, words: pageWords(bank, t.id, now()), page: PAGE_WORDS },
+    return { track: { id: t.id, name: t.name, targets: t.targets || [], ok: Boolean(page?.ok), todo: page?.problems || [], approved: Boolean(page?.pageApproved), model: page?.model || null, words: pageWords(bank, t.id, now()), page: PAGE_WORDS, lines: page?.model ? estimateLines(page.model) : null, pageLines: PAGE_LINES },
       // Notes hold much more than a résumé, so "left out" is listed only against an uploaded original.
       original: orig, rows, rewritten: Boolean(prevLines), removed, left: orig?.notes ? [] : left.map((o) => ({ section: o.section, text: o.text })) };
   }
@@ -425,6 +463,8 @@ export function workshop({ dir, llm, propose, draft, now = () => new Date() }) {
       if (!n || n.length > 60) throw bad('name the version (up to 60 characters), for example App Support');
       if (!ts.length || ts.some((x) => x.length > 80)) throw bad('name at least one job title it is aimed at');
       only = { name: n, targets: ts, ...(replace ? { replace: String(replace) } : {}) };
+      // What real postings for these titles ask for (read-only from the job store); never blocks a draft.
+      if (terms) { try { const pt = terms(ts, loadBank(dir)); if (pt?.postings) only.postingTerms = pt; } catch { /* the writer works without them */ } }
     }
     if (run?.state === 'running') throw bad('an AI step is already running', 409);
     assertUnlocked(dir);
@@ -462,5 +502,5 @@ export function workshop({ dir, llm, propose, draft, now = () => new Date() }) {
     return { ...run };
   }
 
-  return { state, setIdentity, setGoals, setFact, setLine, confirmAll, reword, approve, addNotes, upload, original, compare, start, get run() { return run; } };
+  return { state, setIdentity, setRole, setGoals, setFact, setLine, confirmAll, reword, approve, addNotes, upload, original, compare, start, get run() { return run; } };
 }

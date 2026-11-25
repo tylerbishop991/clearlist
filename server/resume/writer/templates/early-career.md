@@ -13,7 +13,7 @@
 | Each other job | 2 to 3 bullets, 14 to 22 words | Reliability, volume, handling money or people, training others |
 | Skills | 2 to 3 lines, 30 to 60 words | Only tools named in project, course or job facts |
 
-Lines total: about 400 to 500 words. A truthful early-career page often lands at the low end. Do not pad it.
+Lines total: at most about 380 words. A truthful early-career page is often shorter. Do not pad it.
 
 **Emphasis**
 - Project bullets go under projects and must cite project facts. A bullet placed under a school is not shown.

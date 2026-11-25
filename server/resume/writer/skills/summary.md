@@ -8,8 +8,8 @@ The summary is two or three sentences under the headline. A recruiter reads it t
 - **Sentence 2: the strongest proof.** The one or two facts a hiring manager for these titles most wants to see, with the main tool or method.
 - **Sentence 3 (optional): the second angle.** A further strength, a credential, or the range of the work. Leave it out if it would only repeat sentence 2.
 - 45 to 75 words in total. No sentence over 40 words.
-- Every sentence cites the facts it draws on. A number in the summary must come from a cited fact.
-- The summary promises; the bullets prove. Never repeat a bullet's wording in the summary: no phrase of four or more words, and no figure written the same way. Screening tools flag repeated phrases, and readers notice. To point at the page's best result, name it in different words ("automation that more than halved a regression run") and leave the exact figure to the bullet. If the result can't be named without the figure, leave it to the bullet.
+- Every sentence cites the facts it draws on. A sentence with a number cites the fact that owns the number first.
+- The summary promises; the bullets prove. Do not copy a sentence or clause from a bullet. The summary may carry the page's best result with its figure, in short form with the hedge kept ("cut re-counts by about a third").
 - Verbs stay at the lowest ceiling among the cited facts, unless a higher-ceiling fact itself uses the verb. That covers every verb form, including a purpose after "to" ("to lead", "to manage").
 
 ## Voice and tense
@@ -37,7 +37,6 @@ Write in implied first person with no pronoun: no "I", no "he", no "she", no nam
 - Bad: Instructional designer with 8 years of experience creating engaging learning solutions.
 - Good: High school science teacher with 8 years of classroom experience who wrote online lab modules in Canvas for about 150 students a year. Completed a certificate in instructional design in 2025, including a storyboarded e-learning course built in Articulate Storyline.
 
-**4. Do not repeat the bullet**
-- Bullet on the page: "Built a spreadsheet to track damaged pallets, cutting re-counts by about a third."
-- Bad sentence: "Built a spreadsheet to track damaged pallets that cut re-counts by about a third."
-- Good sentence: "Tracks and reports inventory damage for a 40-dock warehouse, and built a pallet tracker that greatly reduced re-counts." (Same fact, named in other words; the bullet keeps the figure.)
+**4. Carry the result, do not copy the bullet**
+- Bullet on the page, and bad as a summary sentence: "Built a spreadsheet to track damaged pallets, cutting re-counts by about a third."
+- Good sentence: "Tracked and reported inventory damage for a 40-dock warehouse, with a pallet tracker that cut re-counts by about a third." (Same result and figure, hedge kept, new sentence.)

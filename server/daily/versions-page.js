@@ -28,7 +28,7 @@ export function plainChecks(errors = [], flags = []) {
     if ((x = m.match(/^"(.+?)" is not a tool any confirmed fact names/))) return [`"${x[1]}" isn't a tool any of your confirmed notes name.`];
     if ((x = m.match(/^starts with "(.+?)"/))) return [`Starts with "${x[1]}": make sure it doesn't claim more than you did.`];
     if ((x = m.match(/^"(.+?)" adds no information/))) return [`"${x[1]}" adds nothing; you could cut it.`];
-    if (/^rests on three or more facts$/.test(m)) return null;
+    if (/^rests on (?:three|four) or more facts$/.test(m)) return ['Combines four or more notes: it may be two tasks in one line.'];
     return [m.charAt(0).toUpperCase() + m.slice(1) + '.'];
   };
   for (const e of errors) { const s = say(e); if (s) fix.push(...s); }
@@ -101,7 +101,15 @@ export function renderOriginal({ status, nav, now, nonce, model }) {
   const btn = (id, d, label, cls, icon) => `<button type="button" class="${cls}" data-fact="${esc(id)}" data-decision="${d}">${icon}${label}</button>`;
   const pill = (s) => `<span class="vpill ${esc(s)}">${esc(s === 'proposed' ? 'to confirm' : s)}</span>`;
   const decide = (id, s) => `<div class="vseg">${s !== 'confirmed' ? btn(id, 'confirmed', 'Confirm', 'vok', ICON.ok) : ''}${s !== 'rejected' ? btn(id, 'rejected', 'Reject', 'vno', ICON.no) : ''}</div>`;
-  const roleCard = (r) => { const s = r.status || 'proposed'; return `<li class="vjob ${esc(s)}"><div><p class="vjt">${pill(s)}<b>${esc(r.title)}</b></p><p class="vjm">${esc(r.employer)}${r.location ? ` · ${esc(r.location)}` : ''}</p><p class="vjd num">${esc(r.start || '?')} – ${esc(r.end || 'now')}${r.kind === 'education' ? ' · education' : ''}</p></div>${decide(`role:${r.id}`, s)}</li>`; };
+  // Dates in month and year (what parsers and recruiters read), and dated sections that show growth inside one job.
+  const month = (v) => (/^\d{4}-\d{2}$/.test(v || '') ? v : '');
+  const noMonth = (r) => (r.start && !month(r.start)) || (r.end && !month(r.end)) || (!r.start && r.kind !== 'education');
+  const secRow = (s, i) => `<div class="vsecrow"><input name="label" aria-label="Section ${i + 1} label" maxlength="80" placeholder="For example: SRE coverage alongside QA" value="${esc(s.label || '')}"><input type="month" name="start" aria-label="Section ${i + 1} start" value="${esc(month(s.start))}"><input type="month" name="end" aria-label="Section ${i + 1} end" value="${esc(month(s.end))}"><input type="hidden" name="id" value="${esc(s.id || '')}"></div>`;
+  const roleEdit = (r) => `<details class="vjedit"${noMonth(r) ? ' open' : ''}><summary>${noMonth(r) ? 'Add the month to these dates' : 'Dates and sections'}</summary><form data-roleform="${esc(r.id)}" class="vjform">
+<div class="vjdates"><label>Start<input type="month" name="start" value="${esc(month(r.start))}"${r.kind === 'education' ? '' : ' required'}></label><label>End <small>(blank = present)</small><input type="month" name="end" value="${esc(month(r.end))}"></label></div>
+${r.kind === 'education' ? '' : `<p class="vjhelp">Sections show growth inside this job, with their own dates (extra duties you took on). Only what really happened: never a promotion you didn't get.</p><div class="vsecs">${[...(r.sections || []), {}].map(secRow).join('')}</div>`}
+<button class="cb sm" type="submit">Save dates</button></form></details>`;
+  const roleCard = (r) => { const s = r.status || 'proposed'; return `<li class="vjob ${esc(s)}"><div><p class="vjt">${pill(s)}<b>${esc(r.title)}</b></p><p class="vjm">${esc(r.employer)}${r.location ? ` · ${esc(r.location)}` : ''}</p><p class="vjd num">${esc(r.start || '?')} – ${esc(r.end || 'now')}${r.kind === 'education' ? ' · education' : ''}</p>${(r.sections || []).map((x) => `<p class="vjsec">${esc(x.label)}${x.start ? ` · ${esc(x.start)} – ${esc(x.end || 'now')}` : ''}</p>`).join('')}${roleEdit(r)}</div>${decide(`role:${r.id}`, s)}</li>`; };
   const factRow = (f) => `<li class="vfact ${esc(f.status)}"><div><p class="vft">${pill(f.status)}${esc(f.claim)}</p><blockquote>${esc(f.quote)}</blockquote>${f.problems.length ? `<p class="vprob">${esc(f.problems.join('; '))}</p>` : ''}</div>${decide(f.id, f.status)}</li>`;
   const grouped = (list) => { const g = new Map(); for (const f of list) { const k = f.where || 'Other'; if (!g.has(k)) g.set(k, []); g.get(k).push(f); } return [...g].map(([k, fs]) => `<p class="vgrp">${esc(k)}</p><ul class="vfacts">${fs.map(factRow).join('')}</ul>`).join(''); };
   const decided = facts.filter((x) => x.status !== 'proposed');
@@ -142,11 +150,13 @@ ${chk.fix.length ? `<div class="vcheck fix"><p>${ICON.warn}Check before acceptin
 
 /** How much of one page this version fills, as a bar (SVG attributes only) and in words. */
 function fill(t) {
-  const w = t.words || 0, p = t.page || { min: 450, target: 475, max: 650 };
-  const pct = Math.min(100, Math.round((100 * w) / p.target));
-  const short = w < p.min, long = w > p.max;
+  const w = t.words || 0, p = t.page || { min: 320, target: 380, max: 430 };
+  const L = t.pageLines || 55;
+  const pct = t.lines != null ? Math.min(100, Math.round((100 * t.lines) / L)) : Math.min(100, Math.round((100 * w) / p.target));
+  const long = t.lines != null ? t.lines > L : w > p.max;
+  const short = !long && (t.lines != null ? t.lines < L * 0.75 : w < p.min);
   const say = short ? (pct < 40 ? 'Under half a page' : pct < 75 ? 'About half to three quarters of a page' : 'Almost a full page') : long ? 'Over one page' : 'A full page';
-  return `<div class="vfill${short || long ? ' warn' : ''}"><div><b>${say}</b><small class="num">about ${w} words · a full page is ${p.target} to ${p.max - 50}</small></div><svg class="vfillbar" viewBox="0 0 100 8" preserveAspectRatio="none" role="img" aria-label="${pct}% of a page"><rect width="100" height="8" rx="4" class="vfb-bg"/><rect width="${pct}" height="8" rx="4" class="vfb-fg"/></svg>${short ? `<button type="button" class="cb sm" data-rewrite="${esc(t.id)}">Rewrite to fill the page (${aiMode() === 'api' ? 'AI, up to $2.50' : 'résumé agent, on your plan'})</button>` : `<button type="button" class="ob sm" data-rewrite="${esc(t.id)}">Rewrite this version</button>`}</div>`;
+  return `<div class="vfill${short || long ? ' warn' : ''}"><div><b>${say}</b><small class="num">about ${w} words${t.lines != null ? ` · about ${t.lines} of ${L} printed lines` : ''}</small></div><svg class="vfillbar" viewBox="0 0 100 8" preserveAspectRatio="none" role="img" aria-label="${pct}% of a page"><rect width="100" height="8" rx="4" class="vfb-bg"/><rect width="${pct}" height="8" rx="4" class="vfb-fg"/></svg>${short || long ? `<button type="button" class="cb sm" data-rewrite="${esc(t.id)}">${long ? 'Rewrite to fit one page' : 'Rewrite to fill the page'} (${aiMode() === 'api' ? 'AI, up to $2.50' : 'résumé agent, on your plan'})</button>` : `<button type="button" class="ob sm" data-rewrite="${esc(t.id)}">Rewrite this version</button>`}</div>`;
 }
 
 const GROUP = (r) => (r.kind === 'headline' ? 'Header' : r.kind === 'summary' ? 'Summary' : r.kind === 'skills' ? 'Skills' : r.where || 'Experience');
@@ -269,6 +279,11 @@ document.addEventListener('keydown', (e) => {
 });
 document.addEventListener('submit', (e) => {
   const f = e.target;
+  if (f.matches('form[data-roleform]')) {
+    e.preventDefault();
+    const sections = [...f.querySelectorAll('.vsecrow')].map((row) => ({ id: row.querySelector('[name=id]').value || undefined, label: row.querySelector('[name=label]').value, start: row.querySelector('[name=start]').value || null, end: row.querySelector('[name=end]').value || null })).filter((s) => s.id || s.label.trim());
+    return send('/api/resume/role', { id: f.dataset.roleform, start: f.elements.start.value || null, end: f.elements.end.value || null, ...(f.querySelector('.vsecs') ? { sections } : {}) }, 'Dates saved', f.querySelector('button[type=submit]'));
+  }
   if (f.matches('form[data-rewordform]')) { e.preventDefault(); store.set('clearlist.vrow', f.dataset.rewordform); return send('/api/resume/reword', { id: f.dataset.rewordform, text: f.text.value }, 'Saved your wording: accept it when you are happy', f.querySelector('button[type=submit]')); }
 });
 if (document.querySelector('[data-run="running"]')) {
@@ -362,6 +377,10 @@ const CSS = `
 .vers .vjobs, .vers .vfacts { list-style:none; margin:0; padding:0; display:grid; gap:8px; }
 .vers .vjob, .vers .vfact { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; padding:12px 14px; border:1px solid var(--line); border-radius:14px; background:#FFFFFF; }
 .vers .vjob > div:first-child, .vers .vfact > div:first-child { flex:1 1 240px; min-width:0; display:grid; gap:4px; }
+.vers .vjsec { font-size:13px; color:#393D47; } .vers .vjedit { margin-top:6px; font-size:13.5px; } .vers .vjedit summary { cursor:pointer; font-weight:600; color:var(--blue); width:max-content; }
+.vers .vjform { display:grid; gap:10px; margin-top:10px; } .vers .vjdates { display:flex; gap:12px; flex-wrap:wrap; } .vers .vjdates label { display:grid; gap:4px; font-size:12.5px; color:var(--muted); }
+.vers .vjform input { font:inherit; padding:7px 9px; border:1px solid var(--line); border-radius:9px; background:#FFFFFF; min-width:0; } .vers .vjhelp { font-size:12.5px; color:var(--muted); text-wrap:pretty; }
+.vers .vsecs { display:grid; gap:6px; } .vers .vsecrow { display:grid; grid-template-columns:minmax(0,1fr) 150px 150px; gap:6px; } @media (max-width:700px) { .vers .vsecrow { grid-template-columns:1fr 1fr; } .vers .vsecrow input[name=label] { grid-column:1 / -1; } }
 .vers .vjob p, .vers .vfact p { margin:0; } .vers .vjt { display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:15px; } .vers .vjm { font-size:13.5px; color:#393D47; } .vers .vjd { font:500 12.5px var(--mono); color:var(--muted); }
 .vers .vft { display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; font-size:14.5px; color:var(--ink); }
 .vers .vfact blockquote { margin:0; padding:2px 0 2px 10px; border-left:3px solid var(--line); font-size:13px; color:var(--muted); overflow-wrap:anywhere; }

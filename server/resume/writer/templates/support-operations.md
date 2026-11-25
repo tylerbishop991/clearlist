@@ -2,7 +2,7 @@
 
 **Choose when** the targets are support, service desk, application or production support, operations, administration, dispatch, or similar roles built around handling a steady flow of requests, incidents or transactions.
 
-**Reading order**: summary, then skills as evidence of systems handled, then the main job. Readers look for systems known, volume handled, how problems were investigated, and how handoffs were done.
+**Reading order**: summary, then the main job, then earlier jobs. The app always prints Skills last, so name the main systems in the summary and the first bullets. Readers look for systems known, volume handled, how problems were investigated, and how handoffs were done.
 
 | Part | Budget | Notes |
 |---|---|---|
@@ -13,7 +13,7 @@
 | Projects | 0 to 2 bullets | Home labs, scripts, coursework, if facts exist |
 | Skills | 3 to 4 lines, 40 to 80 words | The fullest skills section of any template: systems, monitoring or ticketing tools, platforms, languages |
 
-Lines total: about 430 to 530 words.
+Lines total: at most about 400 words.
 
 **Theme order within the main job**
 1. What was supported, for whom, at what volume.

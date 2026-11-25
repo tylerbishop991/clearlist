@@ -4,13 +4,13 @@ A track is aimed at a family of job titles, not one posting. Tailoring decides w
 
 ## Reading target titles
 
-You get titles, not postings. Read each title for three things:
+You get titles and, for some families, "terms these postings use": terms that recur in real postings the person saved. Read each title for three things:
 
 - **The function**: what the person in that job does most days (an "Accounts Payable Clerk" processes invoices; an "Application Support Analyst" investigates tickets and reads logs; a "Marketing Coordinator" schedules and produces campaign pieces).
 - **The level**: clerk, coordinator, analyst, specialist, junior, associate, senior. This tells you how much independence the reader expects. Do not write above the level the facts support.
 - **The setting words**: "Backend", "Inpatient", "B2B", "Field", "Clinical". These name the part of the person's experience to lead with.
 
-Then write down, for the family, the three to five things a hiring manager screens for first. Use common knowledge of the job. Example for "Staff Accountant": reconciliations, month-end close, journal entries, the accounting system, accuracy at volume.
+Then write down, for the family, the three to five things a hiring manager screens for first. Use common knowledge of the job and any posting terms given. Example for "Staff Accountant": reconciliations, month-end close, journal entries, the accounting system, accuracy at volume.
 
 Group titles into one family when they would use nearly the same facts in nearly the same order. Split them when the lead facts differ.
 
@@ -46,6 +46,14 @@ Use the words the target family uses, only where they are another true name for 
 Test: if the interviewer said "tell me about your [term] experience", could the person answer from this fact without stretching? If not, use the fact's own words.
 
 When the family expects something the person lacks, leave it off the page and mention the gap in `notes`.
+
+## Terms these postings use
+
+When the message lists them for a family:
+
+- Use a posting's exact spelling of a term only where a confirmed fact backs the term by the test above.
+- A strong term with no fact behind it stays off the page. List it as a gap in `notes`.
+- Never stuff. A term appears where the work is described, not repeated or listed to raise a match.
 
 ## Example
 

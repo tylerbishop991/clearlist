@@ -13,7 +13,7 @@
 | Projects | 0 to 3 bullets | If project facts exist and serve the targets |
 | Skills | 2 to 3 lines, 30 to 70 words | |
 
-Lines total: about 420 to 520 words.
+Lines total: at most about 400 words.
 
 **Emphasis**
 - "Most relevant job" need not be the most recent. The app still prints jobs newest first, so give the relevant job the larger budget wherever it falls.

@@ -11,10 +11,13 @@ import { citable, PROJECTS } from './compose.js';
 import { confirmedRoles, shapeProblems, conflicts, squash } from './facts.js';
 import { addLine, checkLine } from './lines.js';
 import { trackPage } from './tracks.js';
+import { estimateLines, PAGE_LINES } from '../tune/build.js';
 import { pageText } from './compose.js';
 
 /** A full one-page résumé is about this many words (header, summary, bullets and skills together). */
-export const PAGE_WORDS = { min: 450, target: 475, max: 650 };
+// Calibrated against rendered pages (2026-11-25): with this layout about 410 counted words fill one page;
+// the line estimate (server/tune/build.js estimateLines) is the real fit check.
+export const PAGE_WORDS = { min: 320, target: 380, max: 430 };
 /** How many words a track's page comes to. */
 export function pageWords(bank, trackId, now = new Date()) {
   try { return pageText(trackPage(bank, trackId, { preview: true, now }).model).split(/\s+/).filter(Boolean).length; } catch { return 0; }
@@ -71,7 +74,10 @@ export function rewriteBrief(bank, track, now = new Date()) {
     const failed = errs.length ? (l.status === 'approved' ? `\n  checks failed, but the person accepted it anyway: ${errs.join('; ')}` : `\n  checks failed: ${errs.join('; ')}`) : '';
     return `- ${l.id} (${l.kind}, ${l.status}${(l.factIds || []).length ? `, cites ${l.factIds.join(' ')}` : ''}): ${l.text}${failed}${flags.length ? `\n  worth a look: ${flags.join('; ')}` : ''}`;
   };
-  const fit = words < PAGE_WORDS.min ? `It came to about ${words} words, short of a full page (${PAGE_WORDS.min} to ${PAGE_WORDS.max}).` : words > PAGE_WORDS.max ? `It came to about ${words} words, over one page.` : `It came to about ${words} words.`;
+  let printed = null;
+  try { printed = estimateLines(trackPage(bank, track.id, { preview: true, now }).model); } catch { printed = null; }
+  const over = printed != null && printed > PAGE_LINES;
+  const fit = over ? `It came to about ${words} words and about ${printed} printed lines: OVER one page (a page holds about ${PAGE_LINES}). Cut it to fit before anything else.` : words < PAGE_WORDS.min ? `It came to about ${words} words, with room left on the page.` : `It came to about ${words} words${printed != null ? ` and about ${printed} of ${PAGE_LINES} printed lines` : ''}.`;
   const bullets = lines.filter((l) => l.kind === 'bullet');
   const avg = bullets.length ? Math.round(bullets.reduce((n, l) => n + l.text.split(/\s+/).length, 0) / bullets.length) : 0;
   return [`This replaces their current draft of this version. ${fit} It has ${bullets.length} bullets averaging ${avg} words. Make it better, not longer: reuse its approved lines word for word where they still fit; fix lines whose checks failed with the smallest change; work left-out facts into existing bullets where they add real detail, or into new bullets only within the template's cap.`,
@@ -115,7 +121,7 @@ export async function draftTracks({ bank: previous, llm, now = new Date(), onSte
   if (!room) throw Object.assign(new Error(`you already have ${(bank.tracks || []).length} tracks, your limit; raise it with "goals --max-tracks" or remove one first`), { status: 400 });
   onStep('draft');
   const ask = only
-    ? `Draft exactly one track, named "${only.name}", aimed at these job titles: ${only.targets.join(', ')}. Make it a complete, full one-page résumé for those titles: pick the template that fits this person, follow the skills, and check every line and the whole page against the rubric before you answer. Leave out whole jobs, projects or bullets that don't serve them.${redo ? `\n\n${rewriteBrief(bank, redo, now)}` : ''}`
+    ? `Draft exactly one track, named "${only.name}", aimed at these job titles: ${only.targets.join(', ')}. Make it a complete, full one-page résumé for those titles: pick the template that fits this person, follow the skills, and check every line and the whole page against the rubric before you answer. Leave out whole jobs, projects or bullets that don't serve them.${only.postingTerms?.terms?.length ? `\n\nTerms these postings use (${only.postingTerms.postings} saved postings for these titles; number of postings naming each): ${only.postingTerms.terms.map((t) => `${t.term} (${t.postings})`).join(', ')}. Use a posting's spelling of a term only where a confirmed fact backs it. List strong terms no fact backs as gaps in notes. Never add a term to fill space.` : ''}${redo ? `\n\n${rewriteBrief(bank, redo, now)}` : ''}`
     : `Draft this person's tracks. They already have ${(bank.tracks || []).length} track(s); propose only tracks they don't have, at most ${room} more.`;
   const seen = only ? { ...bank, goals: { ...(bank.goals || {}), targetRoles: only.targets } } : bank;
   const { value, usage } = await llm.call('draft', { skill: writerPrompt(only ? 'one' : 'all'), bank: draftContext(seen, now), user: ask, schema: DRAFT_SCHEMA, effort: 'high', maxTokens: 16000 });
@@ -153,7 +159,10 @@ export async function draftTracks({ bank: previous, llm, now = new Date(), onSte
       made.push(id);
     }
     const words = pageWords(bank, made[made.length - 1], now);
-    if (words < PAGE_WORDS.min) notes.push(`"${d.name}" came to about ${words} words, short of a full page (${PAGE_WORDS.min} to ${PAGE_WORDS.max}): confirm more facts, then rewrite it`);
+    let lines = null;
+    try { lines = estimateLines(trackPage(bank, made[made.length - 1], { preview: true, now }).model); } catch { lines = null; }
+    if (lines != null && lines > PAGE_LINES) notes.push(`"${d.name}" runs to about ${lines} printed lines, over one page (about ${PAGE_LINES}): rewrite it to cut`);
+    else if (words < PAGE_WORDS.min) notes.push(`"${d.name}" came to about ${words} words, with room left on the page: confirming more facts would fill it`);
   }
   if ((value.tracks || []).length > room) notes.push(`${(value.tracks || []).length - room} more track(s) proposed than you have room for (at most ${maxTracks(bank)})`);
   return { bank, tracks: made, added, notes, usage };

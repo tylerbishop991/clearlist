@@ -13,7 +13,7 @@
 | Projects | 2 to 4 bullets, 18 to 26 words | Work done in the new field: coursework projects, volunteer work, self-built things |
 | Skills | 2 to 4 lines, 40 to 70 words | New-field tools first, if facts name them |
 
-Lines total: about 420 to 520 words.
+Lines total: at most about 400 words.
 
 **Emphasis**
 - Never give the person the target title, in the headline, summary or anywhere.
