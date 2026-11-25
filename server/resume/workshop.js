@@ -11,6 +11,7 @@ import { trackPage, approvePage } from './tracks.js';
 import { pageWords, PAGE_WORDS } from './agent.js';
 import { unzip, partsOf } from '../tune/docx.js';
 import { lemma } from './vocab.js';
+import { aiMode } from './llm.js';
 
 const HEADING = /^\s*(summary|profile|professional summary|about me|objective|skills|technical skills|core skills|key skills|skills (?:&|and) tools|technical proficiencies|tools|experience|work experience|professional experience|relevant experience|work history|career history|employment|employment history|education|education (?:&|and) certifications|certifications|licenses (?:&|and) certifications|training|projects|volunteer experience)\s*:?\s*$/i;
 const SECTION_OF = (h) => (/skill|tools|proficienc/i.test(h) ? 'skills' : /experience|employment|history/i.test(h) ? 'experience' : /summary|profile|about|objective/i.test(h) ? 'summary' : /education|certif|licen|training/i.test(h) ? 'education' : /project/i.test(h) ? 'projects' : 'other');
@@ -75,7 +76,7 @@ export function assertUnlocked(dir, note = () => {}) {
   try { lock = JSON.parse(fs.readFileSync(lockFile(dir), 'utf8') || '{}'); } catch { lock = {}; }
   const age = Date.now() - fs.statSync(lockFile(dir)).mtimeMs;
   const held = lock.pid ? alive(lock.pid) && age < LOCK_MAX_MS : age < 10000; // an empty lock is a run just starting
-  if (held) throw bad(`a paid run (process ${lock.pid || '?'}, started ${Math.round(age / 1000)} s ago) is updating the résumé bank; wait for it to finish, or if it isn't running, delete ${lockFile(dir)}`, 409);
+  if (held) throw bad(`an AI run (process ${lock.pid || '?'}, started ${Math.round(age / 1000)} s ago) is updating the résumé bank; wait for it to finish, or if it isn't running, delete ${lockFile(dir)}`, 409);
   fs.rmSync(lockFile(dir), { force: true });
   note('cleared a lock left by a run that stopped early');
 }
@@ -404,7 +405,7 @@ export function workshop({ dir, llm, propose, draft, now = () => new Date() }) {
       } catch (err) {
         mine.state = 'failed';
         mine.message = String(err.message || err).slice(0, 400);
-      } finally { mine.spent = client?.spent || 0; mine.billing = client?.billing || 'api'; }
+      } finally { mine.spent = client?.spent || 0; mine.billing = client?.billing || aiMode(); }
     })();
     return { ...run };
   }

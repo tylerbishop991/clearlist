@@ -27,7 +27,7 @@ const newer = (a, b) => { const x = semver(a), y = semver(b); for (let i = 0; i 
 export function findClaudeExe(env = process.env) {
   if (env.CLEARLIST_CLAUDE_EXE) return env.CLEARLIST_CLAUDE_EXE;
   try {
-    const hit = execFileSync(process.platform === 'win32' ? 'where.exe' : 'which', ['claude'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).split(/\r?\n/).find((l) => /claude(\.exe)?$/i.test(l.trim()));
+    const hit = execFileSync(process.platform === 'win32' ? 'where.exe' : 'which', ['claude'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).split(/\r?\n/).find((l) => (process.platform === 'win32' ? /claude\.exe$/i : /claude$/).test(l.trim()));
     if (hit) return hit.trim();
   } catch { /* not on PATH */ }
   const root = env.APPDATA ? join(env.APPDATA, 'Claude', 'claude-code') : null;
@@ -47,14 +47,36 @@ export function findClaudeExe(env = process.env) {
 function runCli(exe, args, { input, cwd, env, timeoutMs = TIMEOUT_MS }) {
   return new Promise((resolve, reject) => {
     const p = spawn(exe, args, { cwd, env, windowsHide: true });
-    let stdout = '', stderr = '';
-    const timer = setTimeout(() => { p.kill(); reject(new Error(`the résumé agent took longer than ${Math.round(timeoutMs / 60000)} minutes and was stopped`)); }, timeoutMs);
+    let stdout = '', stderr = '', timedOut = false;
+    // Whole characters only: an accented letter split across two chunks must not turn into junk.
+    p.stdout.setEncoding('utf8');
+    p.stderr.setEncoding('utf8');
+    const timer = setTimeout(() => {
+      timedOut = true;
+      p.kill();
+      // Stop the whole tree on Windows if it doesn't exit on its own.
+      setTimeout(() => { if (p.exitCode === null && process.platform === 'win32') spawn('taskkill', ['/T', '/F', '/PID', String(p.pid)], { windowsHide: true }).on('error', () => {}); }, 5000).unref();
+    }, timeoutMs);
     p.stdout.on('data', (d) => { stdout += d; });
     p.stderr.on('data', (d) => { stderr += d; });
     p.on('error', (e) => { clearTimeout(timer); reject(e); });
-    p.on('close', (code) => { clearTimeout(timer); resolve({ code, stdout, stderr }); });
+    p.on('close', (code) => {
+      clearTimeout(timer);
+      if (timedOut) reject(new Error(`the résumé agent took longer than ${Math.round(timeoutMs / 60000)} minutes and was stopped`));
+      else resolve({ code, stdout, stderr });
+    });
+    // If it exits before reading everything, the write fails; its exit code says why.
+    p.stdin.on('error', () => {});
     p.stdin.end(input);
   });
+}
+
+/** Which account Claude Code is signed in with, or null when it can't say. */
+async function signIn(run, bin, env, cwd) {
+  try {
+    const out = await run(bin, ['auth', 'status'], { input: '', cwd, env, timeoutMs: 30000 });
+    return JSON.parse(String(out.stdout).slice(String(out.stdout).indexOf('{')));
+  } catch { return null; }
 }
 
 /**
@@ -65,26 +87,40 @@ export function createClaudeCode({ exe = undefined, model = MODEL, capUsd = 2.5,
   if (!(Number.isFinite(capUsd) && capUsd > 0)) throw new Error(`the usage cap must be a positive number of dollars, not ${capUsd}`);
   const bin = exe === undefined ? findClaudeExe(env) : exe;
   let spent = 0;
+  let billing = 'plan';
+  let checked = false;
   return {
-    billing: 'plan',
+    get billing() { return billing; },
     get spent() { return spent; },
     async call(step, { skill, bank, user, schema, effort = 'high' }) {
       if (!bin) throw new SetupError('Claude Code was not found on this PC. Install the Claude desktop app (or Claude Code), sign in, then try again. Nothing was used.');
       const left = capUsd - spent;
       if (left <= 0.01) throw new BudgetError(`stopped before "${step}": this run has used $${spent.toFixed(2)} of its $${capUsd.toFixed(2)} cap`);
       // An empty folder of its own, so no project instructions or files are picked up.
-      const base = workRoot || join(tmpdir(), 'clearlist-agent');
-      mkdirSync(base, { recursive: true });
-      const cwd = mkdtempSync(join(base, 'run-'));
+      if (workRoot) mkdirSync(workRoot, { recursive: true });
+      const cwd = mkdtempSync(workRoot ? join(workRoot, 'run-') : join(tmpdir(), 'clearlist-agent-'));
       try {
         const agents = join(cwd, 'agents.json');
-        writeFileSync(agents, JSON.stringify({ [AGENT]: { description: 'Drafts and checks résumé content for Clearlist', prompt: GUARD + skill, tools: [], model } }));
+        writeFileSync(agents, JSON.stringify({ [AGENT]: { description: 'Drafts and checks résumé content for Clearlist', prompt: GUARD + skill, model } }));
         const args = ['-p', '--output-format', 'json', '--json-schema', JSON.stringify(schema), '--agents', agents, '--agent', AGENT,
           '--model', model, '--effort', effort, '--tools', '', '--max-budget-usd', left.toFixed(2),
-          '--no-session-persistence', '--strict-mcp-config', '--setting-sources', '', '--disable-slash-commands', '--permission-prompts', 'none'];
+          '--no-session-persistence', '--strict-mcp-config', '--setting-sources', '', '--disable-slash-commands', '--permission-prompts', 'none',
+          '--permission-mode', 'dontAsk', '--disallowed-tools', 'Bash,PowerShell,Edit,Write,NotebookEdit,WebFetch,WebSearch,Agent'];
         // Use the signed-in Claude plan: an API key in the environment would be billed instead.
         const childEnv = { ...env };
-        for (const k of Object.keys(childEnv)) if (k === 'ANTHROPIC_API_KEY' || k === 'ANTHROPIC_AUTH_TOKEN' || k === 'CLAUDECODE' || k.startsWith('CLAUDE_CODE_')) delete childEnv[k];
+        const keep = new Set(['CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_GIT_BASH_PATH']);
+        for (const k of Object.keys(childEnv)) {
+          const K = k.toUpperCase(); // Windows names ignore case
+          if (keep.has(K)) continue;
+          if (K === 'ANTHROPIC_API_KEY' || K === 'ANTHROPIC_AUTH_TOKEN' || K === 'ANTHROPIC_BASE_URL' || K === 'CLAUDECODE' || K.startsWith('CLAUDE_CODE_')) delete childEnv[k];
+        }
+        if (!checked) {
+          // Say "no API charge" only for a Claude plan sign-in; a Console sign-in is billed.
+          checked = true;
+          const who = await signIn(run, bin, childEnv, cwd);
+          if (who && who.loggedIn === false) throw new SetupError(LOGIN(bin));
+          if (who && who.authMethod && who.authMethod !== 'claude.ai') billing = 'console';
+        }
         const input = `Here is the person's bank:\n\n${bank}\n\n---\n\n${user}`;
         let out;
         try { out = await run(bin, args, { input, cwd, env: childEnv }); } catch (e) {
@@ -108,9 +144,9 @@ export function createClaudeCode({ exe = undefined, model = MODEL, capUsd = 2.5,
         if (value === undefined) {
           try { value = JSON.parse(said.replace(/^```(?:json)?\s*|\s*```$/g, '')); } catch { throw new Error(`the "${step}" answer was not valid JSON`); }
         }
-        return { value, usage: { ...(res.usage || {}), costUsd: used, billing: 'plan' } };
+        return { value, usage: { ...(res.usage || {}), costUsd: used, billing } };
       } finally {
-        rmSync(cwd, { recursive: true, force: true });
+        try { rmSync(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* a leftover temp folder is harmless */ }
       }
     },
   };

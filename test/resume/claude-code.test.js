@@ -9,8 +9,8 @@ const ok = (extra = {}) => ({ code: 0, stdout: JSON.stringify({ type: 'result', 
 
 test('runs the dedicated agent headless with no tools, no settings and no API key, and returns its JSON', async () => {
   let seen;
-  const run = async (exe, args, o) => { seen = { exe, args, o }; return ok(); };
-  const c = createClaudeCode({ exe: 'C:/x/claude.exe', run, env: { ANTHROPIC_API_KEY: 'sk-test', CLAUDE_CODE_ENTRYPOINT: 'x', PATH: 'p' } });
+  const run = async (exe, args, o) => { if (args[0] === 'auth') return { code: 0, stdout: '{"loggedIn":true,"authMethod":"claude.ai"}', stderr: '' }; seen = { exe, args, o }; return ok(); };
+  const c = createClaudeCode({ exe: 'C:/x/claude.exe', run, env: { Anthropic_Api_Key: 'sk-test', ANTHROPIC_BASE_URL: 'http://proxy', CLAUDE_CODE_ENTRYPOINT: 'x', CLAUDE_CODE_OAUTH_TOKEN: 'plan', PATH: 'p' } });
   const out = await c.call('draft', step);
   assert.deepEqual(out.value, { tracks: [] });
   assert.equal(out.usage.billing, 'plan');
@@ -24,19 +24,23 @@ test('runs the dedicated agent headless with no tools, no settings and no API ke
   assert.equal(val('--max-budget-usd'), '2.50');
   assert.ok(a.includes('--no-session-persistence') && a.includes('--strict-mcp-config') && a.includes('-p'));
   assert.equal(JSON.parse(val('--json-schema')).type, 'object');
-  assert.equal(seen.o.env.ANTHROPIC_API_KEY, undefined, 'an API key would be billed instead of the plan');
+  assert.equal(seen.o.env.Anthropic_Api_Key, undefined, 'an API key (any case) would be billed instead of the plan');
+  assert.equal(seen.o.env.ANTHROPIC_BASE_URL, undefined);
+  assert.equal(seen.o.env.CLAUDE_CODE_OAUTH_TOKEN, 'plan', 'a plan token is kept');
   assert.equal(seen.o.env.CLAUDE_CODE_ENTRYPOINT, undefined);
+  assert.equal(val('--permission-mode'), 'dontAsk');
+  assert.match(val('--disallowed-tools'), /Bash.*PowerShell.*Edit.*Write.*WebFetch/);
   assert.equal(seen.o.env.PATH, 'p');
   assert.match(seen.o.input, /BANK TEXT[\s\S]*USER TEXT/);
 });
 
-test('the agent prompt is the step skill behind a no-tools guard', async () => {
+test('the agent prompt is the step skill behind a no-tools guard, with no tools list (that would hide the JSON answer tool)', async () => {
   const fs = await import('node:fs');
   let agentFile;
-  const run = async (exe, args) => { agentFile = JSON.parse(fs.readFileSync(args[args.indexOf('--agents') + 1], 'utf8')); return ok(); };
+  const run = async (exe, args) => { if (args[0] !== 'auth') agentFile = JSON.parse(fs.readFileSync(args[args.indexOf('--agents') + 1], 'utf8')); return ok(); };
   await createClaudeCode({ exe: 'x', run, env: {} }).call('s', step);
   assert.match(agentFile[AGENT].prompt, /no tools[\s\S]*SKILL TEXT$/);
-  assert.deepEqual(agentFile[AGENT].tools, []);
+  assert.equal(agentFile[AGENT].tools, undefined);
 });
 
 test('a signed-out Claude Code says how to sign in, as a SetupError', async () => {
@@ -52,7 +56,7 @@ test('no Claude Code found, or a missing exe, is a SetupError', async () => {
 
 test('the usage cap carries across calls and stops the run', async () => {
   const budgets = [];
-  const run = async (exe, args) => { budgets.push(args[args.indexOf('--max-budget-usd') + 1]); return ok({ total_cost_usd: 1.5 }); };
+  const run = async (exe, args) => { if (args[0] !== 'auth') budgets.push(args[args.indexOf('--max-budget-usd') + 1]); return ok({ total_cost_usd: 1.5 }); };
   const c = createClaudeCode({ exe: 'x', run, env: {}, capUsd: 2.5 });
   await c.call('a', step);
   await c.call('b', step);
@@ -69,6 +73,17 @@ test('an answer in text is parsed; garbage and other failures are plain errors',
   await assert.rejects(createClaudeCode({ exe: 'x', run: junk, env: {} }).call('s', step), /no readable answer.*boom/);
   const limit = async () => ({ code: 1, stdout: JSON.stringify({ is_error: true, result: 'Claude usage limit reached', total_cost_usd: 0 }), stderr: '' });
   await assert.rejects(createClaudeCode({ exe: 'x', run: limit, env: {} }).call('s', step), /usage limit/);
+});
+
+test('a Console sign-in is labelled as billed; a signed-out status stops before the run', async () => {
+  const console_ = async (exe, args) => (args[0] === 'auth' ? { code: 0, stdout: '{"loggedIn":true,"authMethod":"console"}', stderr: '' } : ok());
+  const c = createClaudeCode({ exe: 'x', run: console_, env: {} });
+  assert.equal((await c.call('s', step)).usage.billing, 'console');
+  assert.equal(c.billing, 'console');
+  let ran = false;
+  const out = async (exe, args) => { if (args[0] !== 'auth') ran = true; return args[0] === 'auth' ? { code: 1, stdout: '{"loggedIn":false}', stderr: '' } : ok(); };
+  await assert.rejects(createClaudeCode({ exe: 'x', run: out, env: {} }).call('s', step), SetupError);
+  assert.equal(ran, false);
 });
 
 test('CLEARLIST_AI picks the route: the plan by default, the API only when asked', () => {

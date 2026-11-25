@@ -6,7 +6,7 @@ import { esc, safeUrl, pageLayout as layout, plural } from './render.js';
 import { aiCallText, aiMode } from '../resume/llm.js';
 
 /** What a finished run used: a bill for the API, a share of the plan for Claude Code. */
-export const costNote = (run) => (run.billing === 'plan' ? ` Ran on your Claude plan (about $${Number(run.spent || 0).toFixed(2)} of usage, no API charge).` : ` Cost $${Number(run.spent || 0).toFixed(2)}.`);
+export const costNote = (run) => (run.billing === 'plan' ? ` Ran on your Claude plan (about $${Number(run.spent || 0).toFixed(2)} of usage, no API charge).` : run.billing === 'console' ? ` Ran through Claude Code on a Console account: billed about $${Number(run.spent || 0).toFixed(2)}.` : ` Cost $${Number(run.spent || 0).toFixed(2)}.`);
 
 const shortDay = (iso) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 const ICON = {

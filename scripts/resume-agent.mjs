@@ -15,7 +15,8 @@
 //              track <id> ["<name>"] --target "<title>"   (rename or retarget; keeps the page approval)
 //              tracks · page <track> [--preview] · approve-page <track>
 //   Jobs       match --job <dedupe key> | --file <posting.txt> [title words] [--company "..."]   (no model call) · gaps
-// propose and draft need ANTHROPIC_API_KEY (or a saved `ant` login); each run stops at its cap.
+// propose and draft run the résumé agent through Claude Code on your plan (sign in once with
+// `claude auth login`), or with CLEARLIST_AI=api through ANTHROPIC_API_KEY; each run stops at its cap.
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -331,8 +332,8 @@ async function main() {
     }
     throw new Error('commands: propose, facts, confirm, reject, identity, goals, section, swap, tool, facttool, draft, lines, approve, addline, swapline, track, tracks, page, approve-page, match, gaps');
   } finally {
-    // Every paid run reports what it spent, even when it failed part-way.
-    if (llm) console.log(`Cost ${usd(llm.spent)} of the ${usd(cap)} cap.`);
+    // Every AI run reports what it used, even when it failed part-way.
+    if (llm) console.log(llm.billing === 'plan' ? `Used about ${usd(llm.spent)} of your Claude plan (cap ${usd(cap)}), no API charge.` : `Cost ${usd(llm.spent)} of the ${usd(cap)} cap.`);
   }
 }
 

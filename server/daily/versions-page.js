@@ -7,7 +7,7 @@
 // Every value goes through esc(); no style attributes (CSP): sizes are SVG attributes.
 import { esc, pageLayout as layout, plural } from './render.js';
 import { paper, costNote } from './resumes-page.js';
-import { aiCallText } from '../resume/llm.js';
+import { aiCallText, aiMode } from '../resume/llm.js';
 
 const KIND = { headline: 'Header line', summary: 'Summary', bullet: 'Bullet', skills: 'Skills line' };
 // Same: word for word. Reworded: only your original's words. Adds words: built on your original, with
@@ -88,7 +88,7 @@ function fill(t) {
   const pct = Math.min(100, Math.round((100 * w) / p.target));
   const short = w < p.min, long = w > p.max;
   const say = short ? (pct < 40 ? 'Under half a page' : pct < 75 ? 'About half to three quarters of a page' : 'Almost a full page') : long ? 'Over one page' : 'A full page';
-  return `<div class="vfill${short || long ? ' warn' : ''}"><div><b>${say}</b><small class="num">about ${w} words · a full page is ${p.target} to ${p.max - 50}</small></div><svg class="vfillbar" viewBox="0 0 100 8" preserveAspectRatio="none" role="img" aria-label="${pct}% of a page"><rect width="100" height="8" rx="4" class="vfb-bg"/><rect width="${pct}" height="8" rx="4" class="vfb-fg"/></svg>${short ? `<button type="button" class="cb sm" data-rewrite="${esc(t.id)}">Rewrite to fill the page (AI, up to $2.50)</button>` : ''}</div>`;
+  return `<div class="vfill${short || long ? ' warn' : ''}"><div><b>${say}</b><small class="num">about ${w} words · a full page is ${p.target} to ${p.max - 50}</small></div><svg class="vfillbar" viewBox="0 0 100 8" preserveAspectRatio="none" role="img" aria-label="${pct}% of a page"><rect width="100" height="8" rx="4" class="vfb-bg"/><rect width="${pct}" height="8" rx="4" class="vfb-fg"/></svg>${short ? `<button type="button" class="cb sm" data-rewrite="${esc(t.id)}">Rewrite to fill the page (${aiMode() === 'api' ? 'AI, up to $2.50' : 'résumé agent, on your plan'})</button>` : ''}</div>`;
 }
 
 const GROUP = (r) => (r.kind === 'headline' ? 'Header' : r.kind === 'summary' ? 'Summary' : r.kind === 'skills' ? 'Skills' : r.where || 'Experience');
