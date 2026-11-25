@@ -63,7 +63,7 @@ export async function draftTracks({ bank: previous, llm, now = new Date(), onSte
   const bank = structuredClone(previous);
   if (citable(bank, now).size <= 1) throw Object.assign(new Error('no confirmed facts yet: confirm your facts first'), { status: 400 });
   if (only && (bank.tracks || []).some((t) => squash(t.name) === squash(only.name))) throw Object.assign(new Error(`you already have a version named ${only.name}`), { status: 400 });
-  const room = only ? 1 : Math.max(0, maxTracks(bank) - (bank.tracks || []).length);
+  const room = only ? Math.min(1, Math.max(0, maxTracks(bank) - (bank.tracks || []).length)) : Math.max(0, maxTracks(bank) - (bank.tracks || []).length);
   // Nothing to pay for when there's no room for another track.
   if (!room) throw Object.assign(new Error(`you already have ${(bank.tracks || []).length} tracks, your limit; raise it with "goals --max-tracks" or remove one first`), { status: 400 });
   onStep('draft');

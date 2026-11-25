@@ -82,11 +82,16 @@ test('Version beside the original: each line paired with where it came from, lab
   assert.ok(labels.includes('reworded'), labels.join());
   const bullet = cmp.rows.find((r) => r.kind === 'bullet' && r.label === 'reworded');
   assert.ok(bullet.from[0].length > 10, 'paired with the original line it came from');
-  assert.ok(cmp.rows.filter((r) => r.kind === 'headline').every((r) => r.label === 'new'), 'a header with nothing behind it is a new claim');
+  const head = cmp.rows.find((r) => r.kind === 'headline');
+  assert.equal(head.label, 'adds', 'a header your original does not say');
+  assert.deepEqual(head.words.filter((x) => x.added).map((x) => x.w), ['QA', 'Analyst', 'Backend', 'integration', 'regression'], 'every word your original does not say is marked');
+  const eks = cmp.rows.find((r) => /EKS/.test(r.words.map((x) => x.w).join('')));
+  assert.equal(eks.label, 'adds');
+  assert.deepEqual(eks.words.filter((x) => x.added).map((x) => x.w), ['tracing', 'failures'], 'only words its original line does not say; cut/cutting is the same word');
   assert.ok(cmp.left.some((o) => /Oracle SQL Developer/.test(o.text)), 'an original line this version leaves out is listed');
   const page = await C.req('GET', '/resumes/version/qa');
   assert.match(page.text, /<span class="vtag vrew">Reworded<\/span>/);
-  assert.match(page.text, /<span class="vtag vnew">New claim<\/span>/);
+  assert.match(page.text, /<span class="vtag vadd">Adds words<\/span>/);
   assert.match(page.text, /Left out of this version · \d+/);
   assert.match(page.text, /<div class="vpaper"><div class="rpaper">/, 'the whole page under it');
   // Undo: a decided line goes back to waiting.
@@ -104,10 +109,61 @@ test('Confirm everything that matches word for word: jobs and quoted facts confi
   fs.writeFileSync(path.join(C.dir, 'resume', 'bank.json'), JSON.stringify(b));
   const r = await C.req('POST', '/api/resume/confirm-all', {});
   assert.equal(r.status, 200, r.text);
-  assert.equal(r.json().roles, 1);
+  assert.equal(r.json().roles, 0, 'jobs have no quote to check: each is confirmed on its own');
+  assert.equal(C.bank().roles.find((x) => x.id === 'help').status, 'proposed');
   assert.equal(r.json().facts, 1, 'F8 checks out');
   assert.equal(r.json().left.length, 1, 'F9 does not');
   assert.equal(C.bank().facts.find((f) => f.id === 'F9').status, 'proposed');
+});
+
+test('truthfulness: a cited fact from another file, numbers and short words are never passed as reworded', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clearlist-truth-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'resume'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'resume', 'bank.json'), JSON.stringify(bankWithFinalTrack(new Date(NOW))));
+    writeSampleOriginal(dir);
+    const b = JSON.parse(fs.readFileSync(path.join(dir, 'resume', 'bank.json'), 'utf8'));
+    b.facts.push({ ...b.facts.find((f) => f.id === 'F3'), id: 'F20', source: { file: 'other.md', quote: 'Led a team of 12' } });
+    const l3 = b.lines.find((l) => l.factIds?.includes('F3'));
+    l3.factIds = ['F3', 'F20'];
+    const hl = b.lines.find((l) => l.kind === 'headline');
+    hl.text = 'QA Analyst | 12 years, Go and AI';
+    fs.writeFileSync(path.join(dir, 'resume', 'bank.json'), JSON.stringify(b));
+    const cmp = workshop({ dir, now: () => new Date(NOW) }).compare('qa');
+    assert.equal(cmp.rows.find((r) => r.id === l3.id).label, 'new', 'part of it comes from outside your original');
+    const head = cmp.rows.find((r) => r.id === hl.id);
+    assert.equal(head.label, 'adds');
+    const marked = head.words.filter((x) => x.added).map((x) => x.w);
+    for (const w of ['12', 'Go', 'AI']) assert.ok(marked.includes(w), w);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('upload: a Word file with a table, tabs and hidden text becomes only its visible lines; replacing drops the old original', async () => {
+  const C = await boot();
+  const { zip } = await import('../../server/tune/docx.js');
+  const doc = '<w:document><w:body><w:p><w:r><w:t>Sam Sample</w:t></w:r></w:p><w:p><w:r><w:t>Experience</w:t></w:r></w:p><w:tbl><w:tr><w:tc><w:p><w:r><w:t>Acme</w:t><w:tab/><w:t>2019</w:t></w:r><w:r><w:rPr><w:vanish/></w:rPr><w:t>Kubernetes expert</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body></w:document>';
+  const bytes = zip([{ name: '[Content_Types].xml', data: Buffer.from('<Types/>') }, { name: 'word/document.xml', data: Buffer.from(doc) }]);
+  const first = await C.req('POST', '/api/resume/upload', { docx: bytes.toString('base64') });
+  assert.equal(first.status, 200, first.text);
+  const text = fs.readFileSync(path.join(C.dir, 'resume', 'notes', first.json().file), 'utf8');
+  assert.equal(text, 'Sam Sample\nExperience\nAcme 2019');
+  const second = await C.req('POST', '/api/resume/upload', { text: 'Sam Sample\nExperience\nAcme 2020' });
+  const sources = JSON.parse(fs.readFileSync(path.join(C.dir, 'resume', 'sources.json'), 'utf8')).map((f) => path.basename(f));
+  assert.ok(sources.includes(second.json().file));
+  assert.ok(!sources.includes(first.json().file), 'the replaced original is no longer a source');
+  assert.equal(C.bank().original.replaced, first.json().file);
+});
+
+test('approve a version only with your name on it', async () => {
+  const C = await boot();
+  const b = C.bank(); b.identity.name = ''; b.tracks[0].page = null; b.tracks[0].status = 'proposed';
+  fs.writeFileSync(path.join(C.dir, 'resume', 'bank.json'), JSON.stringify(b));
+  const r = await C.req('POST', '/api/resume/page', { track: 'qa' });
+  assert.equal(r.status, 400);
+  assert.match(r.text, /add your name first/);
+  assert.equal((await C.req('POST', '/api/resume/identity', { name: 'Sam Sample', contact: ['Dallas, TX'] })).status, 200);
+  assert.equal(C.bank().identity.headlineDefault, b.identity.headlineDefault, 'saving name and contact keeps the header line');
+  assert.equal((await C.req('POST', '/api/resume/page', { track: 'qa' })).status, 200);
 });
 
 test('New version: one capped AI call writes exactly one version for the titles you name', async () => {

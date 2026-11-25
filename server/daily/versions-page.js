@@ -9,7 +9,9 @@ import { esc, pageLayout as layout, plural } from './render.js';
 import { paper } from './resumes-page.js';
 
 const KIND = { headline: 'Header line', summary: 'Summary', bullet: 'Bullet', skills: 'Skills line' };
-const LABEL = { same: ['Same', 'vsame'], reworded: ['Reworded', 'vrew'], new: ['New claim', 'vnew'] };
+// Same: word for word. Reworded: only your original's words. Adds words: built on your original, with
+// words it doesn't say (marked: check each). New claim: nothing in your original behind it.
+const LABEL = { same: ['Same', 'vsame'], reworded: ['Reworded', 'vrew'], adds: ['Adds words', 'vadd'], new: ['New claim', 'vnew'] };
 const words = (ws) => ws.map((x) => (x.added ? `<mark title="Not in your original">${esc(x.w)}</mark>` : esc(x.w))).join('');
 const runLine = (run) => (run ? `<p class="brun ${esc(run.state)}" data-run="${esc(run.state)}" role="status">${esc(run.message)}${run.state !== 'running' ? ` Cost $${Number(run.spent || 0).toFixed(2)}.` : ''}</p>` : '');
 
@@ -30,12 +32,12 @@ export function renderOriginal({ status, nav, now, nonce, model }) {
   const roleLi = (r) => `<li class="${esc(r.status || 'proposed')}"><div><p><span class="bst">${esc(r.status || 'proposed')}</span><b>${esc(r.title)}</b>, ${esc(r.employer)}</p><small>${esc(r.start || '')} to ${esc(r.end || 'now')}${r.kind === 'education' ? ' · education' : ''}</small></div><div class="bbtn">${(r.status || 'proposed') !== 'confirmed' ? btn(`role:${r.id}`, 'confirmed', 'Confirm', 'cb') : ''}${r.status !== 'rejected' ? btn(`role:${r.id}`, 'rejected', 'Reject', 'ob') : ''}</div></li>`;
   const factLi = (f) => `<li class="${esc(f.status)}"><div><p><span class="bst">${esc(f.status)}</span>${esc(f.claim)}</p><small>${f.where ? `${esc(f.where)} · ` : ''}“${esc(f.quote)}”</small>${f.problems.length ? `<p class="vprob">${esc(f.problems.join('; '))}</p>` : ''}</div><div class="bbtn">${f.status !== 'confirmed' ? btn(f.id, 'confirmed', 'Confirm', 'cb') : ''}${f.status !== 'rejected' ? btn(f.id, 'rejected', 'Reject', 'ob') : ''}</div></li>`;
   const read = state ? `${runLine(state.run)}
-<div class="vbar"><p><b>${todo ? `${plural(todo, 'item')} to confirm` : 'Everything read is decided'}</b></p><div class="bbtn">${todo ? '<button type="button" class="cb" data-confirm-all>Confirm everything that matches word for word</button>' : ''}<button type="button" class="ob" data-run-start="propose">Read it again (AI, up to $2.50)</button></div></div>
+<div class="vbar"><p><b>${todo ? `${plural(todo, 'item')} to confirm` : 'Everything read is decided'}</b></p><div class="bbtn">${todo ? '<button type="button" class="cb" data-confirm-all>Confirm the facts whose quotes match word for word</button>' : ''}<button type="button" class="ob" data-run-start="propose">Read it again (AI, up to $2.50)</button></div></div>
 <h3 class="vh3">Jobs and schooling</h3>${roles.length ? `<ul class="vlist">${roles.map(roleLi).join('')}</ul>` : '<p class="vnote">Nothing read yet. Press <b>Read it</b>.</p>'}
 <h3 class="vh3">Facts, each quoted from your résumé</h3>${facts.length ? `<ul class="vlist">${[...factsTodo, ...facts.filter((f) => f.status !== 'proposed')].map(factLi).join('')}</ul>` : ''}` : `<p class="vprob">${esc(problem || 'The résumé bank could not be read.')}</p>`;
   const body = `<style nonce="${nonce}">${CSS}</style><div class="board vers">
 <p class="crumbs"><a href="/resumes">Résumés</a> / <span>Your original</span></p>
-<div class="bh1"><div><h1>What we read</h1><p class="sub">Your résumé on the left; what Clearlist read from it on the right. Confirm what's right. Versions are written only from what you confirm.</p></div></div>
+<div class="bh1"><div><h1>What we read</h1><p class="sub">Your résumé on the left; what Clearlist read from it on the right. Confirm each job (employer, title and dates go on the page as they are) and the facts. Versions are written only from what you confirm.</p></div></div>
 <div class="vsplit"><section class="card" aria-labelledby="v-o"><h2 id="v-o" class="cardh">Your original${original?.file ? ` · ${esc(original.file)}` : ''}</h2>${originalCol(original)}</section>
 <section class="card" aria-labelledby="v-r"><h2 id="v-r" class="cardh">What we read</h2>${read}</section></div></div>`;
   return layout({ title: 'Your original', active: '/resumes', status, nav, now, body, nonce, theme: 'clean', script: JS });
@@ -50,7 +52,7 @@ function row(r) {
 <div class="vl">${r.from.length ? r.from.map((t) => `<p>${esc(t)}</p>`).join('') : `<p class="vnote">${r.label === 'new' ? 'Not in your original' : '—'}</p>`}</div>
 <div class="vr"><p class="vk"><span class="vtag ${cls}">${label}</span><span class="bst">${esc(state)}</span>${esc(KIND[r.kind] || r.kind)}${r.where ? ` · ${esc(r.where)}` : ''}</p>
 <p class="vtext">${words(r.words)}</p>
-${[...r.errors.map((e) => `<p class="vprob">${esc(e)}</p>`), r.stale ? `<p class="vflag bstale">${esc(r.stale)}</p>` : ''].join('')}
+${[...r.errors.map((e) => `<p class="vprob">${esc(e)}</p>`), ...r.flags.map((n) => `<p class="vflag">${esc(n)}</p>`), r.stale ? `<p class="vflag">${esc(r.stale)}</p>` : ''].join('')}
 <form class="vedit" data-rewordform="${esc(r.id)}" hidden><label for="rw-${esc(r.id)}">Your wording</label><textarea id="rw-${esc(r.id)}" name="text" rows="2" maxlength="400">${esc(r.words.map((x) => x.w).join(''))}</textarea><button class="cb sm" type="submit">Save my wording</button></form>
 <div class="bbtn">${todo || r.status === 'rejected' ? `<button type="button" class="cb sm" data-line="${esc(r.id)}" data-decision="approved"${r.errors.length ? ' data-force' : ''}>${r.errors.length ? 'Accept anyway' : 'Accept'}</button>` : ''}${r.status !== 'rejected' ? `<button type="button" class="ob sm" data-line="${esc(r.id)}" data-decision="rejected">Reject</button>` : ''}<button type="button" class="ob sm" data-reword="${esc(r.id)}">Edit</button>${!todo ? `<button type="button" class="ob sm" data-line="${esc(r.id)}" data-decision="proposed">Undo</button>` : ''}</div></div></li>`;
 }
@@ -59,9 +61,9 @@ export function renderVersion({ status, nav, now, nonce, model }) {
   const { cmp, run } = model;
   const t = cmp.track;
   const todo = cmp.rows.filter((r) => r.status === 'proposed' || r.stale).length;
-  const counts = { same: 0, reworded: 0, new: 0 };
+  const counts = { same: 0, reworded: 0, adds: 0, new: 0 };
   for (const r of cmp.rows) counts[r.label]++;
-  const summary = `${plural(cmp.rows.length, 'line')}: ${counts.same} same, ${counts.reworded} reworded, <b class="vnewc">${plural(counts.new, 'new claim')}</b>${cmp.left.length ? `, ${cmp.left.length} left out` : ''}`;
+  const summary = `${plural(cmp.rows.length, 'line')}: ${counts.same} same, ${counts.reworded} reworded, <b class="vaddc">${counts.adds} adding words</b>, <b class="vnewc">${plural(counts.new, 'new claim')}</b>${cmp.left.length ? `, ${cmp.left.length} left out` : ''}`;
   const approve = t.ok ? '<span class="vdone">Approved: this version is used for jobs</span>'
     : t.todo.length ? `<span class="vnote">To approve: ${esc(t.todo[0])}${t.todo.length > 1 ? ` (+${t.todo.length - 1} more)` : ''}</span>`
       : `<button type="button" class="cb" data-page="${esc(t.id)}">Approve this version</button>`;
@@ -119,14 +121,15 @@ root.addEventListener('click', async (e) => {
     const same = rows.filter((x) => x.hasAttribute('data-todo') && x.querySelector('.vsame') && !x.hasAttribute('data-errors'));
     if (!same.length) return toast('No undecided Same lines');
     sf.disabled = true;
-    try { for (const x of same) await post('/api/resume/line', { id: x.dataset.lineId, decision: 'approved' }); }
-    catch (err) { toast('Stopped: ' + err.message); }
-    return done('Accepted ' + same.length + ' line(s) that match your original');
+    let n = 0;
+    try { for (const x of same) { await post('/api/resume/line', { id: x.dataset.lineId, decision: 'approved' }); n++; } }
+    catch (err) { return done('Accepted ' + n + ' of ' + same.length + '; stopped at one that needs a look: ' + err.message); }
+    return done('Accepted ' + n + ' line(s) that match your original word for word');
   }
   const p = e.target.closest('button[data-page]'); if (p) return send('/api/resume/page', { track: p.dataset.page }, 'Approved: this version is used for jobs now', p);
   const f = e.target.closest('button[data-fact]'); if (f) return send('/api/resume/fact', { id: f.dataset.fact, decision: f.dataset.decision }, f.dataset.decision === 'confirmed' ? 'Confirmed' : 'Rejected', f);
   const ca = e.target.closest('button[data-confirm-all]');
-  if (ca) return send('/api/resume/confirm-all', {}, (o) => 'Confirmed ' + o.roles + ' job(s) and ' + o.facts + ' fact(s)' + (o.left.length ? '; ' + o.left.length + ' need a look' : ''), ca);
+  if (ca) return send('/api/resume/confirm-all', {}, (o) => 'Confirmed ' + o.facts + ' fact(s)' + (o.left.length ? '; ' + o.left.length + ' need a look' : '') + '. Confirm each job yourself.', ca);
   const s = e.target.closest('button[data-run-start]');
   if (s) { if (!confirm('This makes a paid AI call (at most $2.50). Go ahead?')) return; return send('/api/resume/run', { kind: s.dataset.runStart }, 'Started. This page updates when it finishes.', s); }
 });
@@ -176,7 +179,7 @@ const CSS = `
 .vers .vr { min-width:0; display:grid; gap:6px; } .vers .vr p { margin:0; } .vers .vk { font-size:12.5px; color:#5A5F6B; }
 .vers .vtext { font-size:15px; line-height:1.5; color:#101114; overflow-wrap:anywhere; } .vers .vtext mark { background:#FFE6D0; color:#5C2B05; border-radius:3px; padding:0 2px; }
 .vers .vtag { display:inline-block; margin-right:6px; font:600 11px var(--sans); border-radius:6px; padding:1px 7px; } .vers .vsame { background:#EEF0F3; color:#393D47; } .vers .vrew { background:#E3ECFB; color:#1F3F8C; } .vers .vnew { background:#FDE4E1; color:#8A2B1D; }
-.vers .vnewc { color:#8A2B1D; }
+.vers .vnewc { color:#8A2B1D; } .vers .vaddc { color:#6B4500; } .vers .vadd { background:#F5EAD3; color:#6B4500; }
 .vers .vedit { display:grid; gap:6px; } .vers .vedit[hidden] { display:none; } .vers .vedit label { font:500 12.5px var(--sans); color:#393D47; }
 .vers textarea { width:100%; box-sizing:border-box; min-height:44px; padding:8px 10px; border:1px solid #C9CDD5; border-radius:10px; font:14px/1.45 var(--sans); color:#101114; background:#FFFFFF; resize:vertical; }
 .vers .vleft { list-style:none; margin:0; padding:0; display:grid; gap:6px; font-size:14px; color:#393D47; } .vers .vleft span { display:inline-block; min-width:90px; margin-right:8px; font:500 11px var(--mono); text-transform:uppercase; color:#5A5F6B; }

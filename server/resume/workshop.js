@@ -8,17 +8,53 @@ import path from 'node:path';
 import { loadBank, saveBank, setStatus, quoteProblems, metadataProblems, conflicts, shapeProblems } from './facts.js';
 import { addLine, setLineStatus, approvalProblem } from './lines.js';
 import { trackPage, approvePage } from './tracks.js';
-import { unzip, partsOf, paragraphs } from '../tune/docx.js';
+import { unzip, partsOf } from '../tune/docx.js';
+import { lemma } from './vocab.js';
 
-const HEADING = /^\s*(summary|profile|professional summary|skills|technical skills|core skills|experience|work experience|professional experience|employment|education|certifications|projects)\s*:?\s*$/i;
-const SECTION_OF = (h) => (/skill/i.test(h) ? 'skills' : /experience|employment/i.test(h) ? 'experience' : /summary|profile/i.test(h) ? 'summary' : h.toLowerCase());
+const HEADING = /^\s*(summary|profile|professional summary|about me|objective|skills|technical skills|core skills|key skills|skills (?:&|and) tools|technical proficiencies|tools|experience|work experience|professional experience|relevant experience|work history|career history|employment|employment history|education|education (?:&|and) certifications|certifications|licenses (?:&|and) certifications|training|projects|volunteer experience)\s*:?\s*$/i;
+const SECTION_OF = (h) => (/skill|tools|proficienc/i.test(h) ? 'skills' : /experience|employment|history/i.test(h) ? 'experience' : /summary|profile|about|objective/i.test(h) ? 'summary' : /education|certif|licen|training/i.test(h) ? 'education' : /project/i.test(h) ? 'projects' : 'other');
 const normText = (s) => String(s).toLowerCase().replace(/^[-*\u2022\s]+/, '').replace(/[^a-z0-9#+%]+/g, ' ').trim();
-/** Your original résumé as lines, each tagged with the section it sits under (null before the first heading). */
+/** Your original résumé as lines, each tagged with the section it sits under ('other' before the first heading). */
 export function originalLines(text) {
-  let sec = null;
+  let sec = 'other';
   return String(text).split(/\r?\n/).map((t) => t.trim()).filter(Boolean).map((t, n) => {
     if (HEADING.test(t)) { sec = SECTION_OF(t.replace(/:\s*$/, '').trim()); return { n, text: t, heading: true, section: sec }; }
     return { n, text: t, heading: false, section: sec };
+  });
+}
+
+/**
+ * The visible text of a Word file, one line per paragraph, tables and text boxes included (a cell's
+ * paragraphs are lines too): tabs become spaces, line breaks new lines, and hidden runs are left out,
+ * so nothing you can't see on the page can become part of your "original".
+ */
+export function docxText(documentXml) {
+  const out = [];
+  for (const p of String(documentXml).match(/<w:p[\s>][\s\S]*?<\/w:p>/g) || []) {
+    let line = '';
+    for (const r of p.match(/<w:r[\s>][\s\S]*?<\/w:r>/g) || []) {
+      if (/<w:vanish\s*\/>|<w:vanish\s+w:val="(?:1|true|on)"/.test(r)) continue;
+      for (const m of r.matchAll(/<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>|<w:(tab|br|cr)\s*\/>/g)) {
+        if (m[2] === 'tab') line += ' ';
+        else if (m[2]) line += '\n';
+        else line += m[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
+      }
+    }
+    out.push(line);
+  }
+  return out.join('\n');
+}
+
+// Words that carry no claim, so a line can use them without your original saying them.
+const FILLER = new Set(['a', 'an', 'and', 'the', 'of', 'in', 'on', 'for', 'to', 'with', 'by', 'at', 'as', 'or', 'from', 'into', 'across', 'via', 'using', 'while', 'their', 'its', 'my', 'our', 'is', 'was', 'were', 'be', 'that', 'this', 'each', 'every', 'per', 'who', 'which', 'them', 'it', 'through', 'tools', 'skills', 'technologies']);
+// The same word in another form (cut / cutting, tracked / tracks) is not a new word; numbers must match exactly.
+const stem = (p) => (/\d/.test(p) ? p : lemma(p));
+/** A line's words, each marked when it (any length, numbers too) is not among the allowed words. */
+function markAgainst(text, allowed) {
+  const ok = new Set([...allowed].map(stem));
+  return String(text).split(/(\s+)/).filter((w) => w !== '').map((w) => {
+    const k = normText(w);
+    return { w, added: Boolean(k) && k.split(' ').some((p) => p && !FILLER.has(p) && !ok.has(stem(p))) };
   });
 }
 
@@ -131,7 +167,7 @@ export function workshop({ dir, llm, propose, draft, now = () => new Date() }) {
   const setIdentity = ({ name, headline, contact }) => change((bank) => {
     const one = (v, what, max) => { if (typeof v !== 'string' || v.length > max) throw bad(`${what} must be text up to ${max} characters`); return v.replace(/\s+/g, ' ').trim(); };
     const lines = (Array.isArray(contact) ? contact : []).map((c) => one(String(c), 'a contact line', 120)).filter(Boolean).slice(0, 6);
-    bank.identity = { ...bank.identity, name: one(name ?? '', 'your name', 80), headlineDefault: one(headline ?? '', 'the header line', 160), contact: lines };
+    bank.identity = { ...bank.identity, name: one(name ?? '', 'your name', 80), headlineDefault: headline === undefined ? bank.identity.headlineDefault || '' : one(headline, 'the header line', 160), contact: lines };
     if (!bank.identity.name) throw bad('your name goes at the top of every page');
   });
 
@@ -154,9 +190,10 @@ export function workshop({ dir, llm, propose, draft, now = () => new Date() }) {
    */
   const confirmAll = () => change((bank) => {
     const sources = readSources(knownSources(dir));
-    let roles = 0, facts = 0;
+    let facts = 0;
     const left = [];
-    for (const r of bank.roles) if ((r.status || 'proposed') === 'proposed') { setStatus(bank, `role:${r.id}`, 'confirmed'); roles++; }
+    // Jobs carry no quote to check (employer, title and dates go on the page as they are), so each one is yours to confirm on its own.
+    const roles = 0;
     for (const f of bank.facts) {
       if (f.status !== 'proposed') continue;
       try { setStatus(bank, f.id, 'confirmed', sources); facts++; } catch (err) { left.push(`${f.id}: ${err.message}`); }
@@ -182,7 +219,10 @@ export function workshop({ dir, llm, propose, draft, now = () => new Date() }) {
     return { id: out.line.id, added: out.added };
   });
 
-  const approve = (trackId) => change((bank) => { approvePage(bank, String(trackId), now()); });
+  const approve = (trackId) => change((bank) => {
+    if (!String(bank.identity?.name || '').trim()) throw bad('add your name first: it goes at the top of the page');
+    approvePage(bank, String(trackId), now());
+  });
 
   /** Pasted notes become a notes file the facts quote from (kept with the bank, never sent anywhere else). */
   function addNotes(text, prefix = 'notes') {
@@ -216,12 +256,21 @@ export function workshop({ dir, llm, propose, draft, now = () => new Date() }) {
       try { entries = unzip(Buffer.from(docx, 'base64')); } catch { throw bad('that file is not a Word document (.docx)'); }
       const parts = partsOf(entries);
       if (!parts['word/document.xml']) throw bad('that file is not a Word document (.docx)');
-      body = paragraphs(parts['word/document.xml'], parts['word/styles.xml']).map((p) => p.text).join('\n');
+      body = docxText(parts['word/document.xml']);
     }
     if (typeof body !== 'string' || !body.trim()) throw bad('paste your résumé, or choose a Word file');
     if (body.length > NOTES_MAX) throw bad(`a résumé is at most ${NOTES_MAX} characters`);
+    const before = loadBank(dir).original?.file || null;
     const { file } = addNotes(body, 'original');
-    change((bank) => { bank.original = { file, at: now().toISOString() }; });
+    change((bank) => { bank.original = { file, at: now().toISOString(), replaced: before }; });
+    // A replaced original stops being a source: facts quoted only from it can't be confirmed again
+    // until "Read it" finds them in the new one, and drafts never mix the two.
+    if (before) {
+      const list = knownSources(dir).filter((f) => path.basename(f) !== before);
+      const tmp = `${sourcesFile(dir)}.${process.pid}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(list, null, 2));
+      fs.renameSync(tmp, sourcesFile(dir));
+    }
     return { file, lines: originalLines(body).length };
   }
 
@@ -255,24 +304,33 @@ export function workshop({ dir, llm, propose, draft, now = () => new Date() }) {
     };
     const used = new Set();
     const rows = lineIdsOf(t).map((id) => (bank.lines || []).find((l) => l.id === id)).filter(Boolean).map((l) => {
-      let from = [...new Set((l.factIds || []).flatMap((fid) => { const f = facts.get(fid); return f && orig && f.source?.file === orig.file ? find(f.source?.quote || '') : []; }))];
+      const cited = (l.factIds || []).map((fid) => facts.get(fid)).filter(Boolean);
+      // A fact quoted from some other notes file has nothing in your original behind it.
+      const elsewhere = Boolean(orig) && cited.some((f) => f.kind !== 'exclusion' && f.source?.file !== orig.file);
+      let from = [...new Set(cited.flatMap((f) => (orig && f.source?.file === orig.file ? find(f.source?.quote || '') : [])))];
       const exact = olines.filter((o) => !o.heading && normText(o.text) === normText(l.text)).map((o) => o.n);
       if (exact.length) from = [...new Set([...exact, ...from])];
       for (const n of from) used.add(n);
-      // A header or skills line cites no single original line: it is "reworded" when every word in
-      // it is somewhere in your original, and a new claim otherwise (the words that aren't are marked).
-      let words = markedWords(bank, l);
-      let label = exact.length ? 'same' : from.length ? 'reworded' : 'new';
-      if (label === 'new' && !(l.factIds || []).length && olines.length) {
-        const all = new Set(olines.flatMap((o) => normText(o.text).split(' ')));
-        words = l.text.split(/(\s+)/).filter((w) => w !== '').map((w) => { const k = normText(w); return { w, added: Boolean(k) && k.split(' ').some((p) => p.length >= 3 && !all.has(p)) }; });
-        if (!words.some((x) => x.added)) label = 'reworded';
-      }
+      // Words are checked against the original lines this one comes from, every word of any length
+      // (numbers and short tool names too). A header or skills line comes from no one line, so its words
+      // are checked against your whole original, and any number in it is marked for you to check.
+      let words, label;
+      if (exact.length) { words = markAgainst(l.text, new Set(normText(l.text).split(' '))); label = 'same'; }
+      else if (from.length) {
+        words = markAgainst(l.text, new Set(from.flatMap((n) => normText(olines.find((o) => o.n === n)?.text || '').split(' '))));
+        label = elsewhere ? 'new' : words.some((x) => x.added) ? 'adds' : 'reworded';
+      } else if (!cited.length && olines.length) {
+        const all = new Set(olines.filter((o) => !o.heading).flatMap((o) => normText(o.text).split(' ')).filter((p) => !/\d/.test(p)));
+        words = markAgainst(l.text, all);
+        label = words.some((x) => x.added) ? 'adds' : 'reworded';
+      } else { words = markAgainst(l.text, new Set()); label = 'new'; }
       return { id: l.id, kind: l.kind, status: l.status, stale: l.status === 'approved' ? approvalProblem(bank, l, now()) : null,
         where: roles.get(l.roleId) ? `${roles.get(l.roleId).title}, ${roles.get(l.roleId).employer}` : l.roleId === 'projects' ? 'Projects' : '',
         words, errors: l.checks?.errors || [], flags: l.checks?.flags || [], label, from: from.map((n) => olines.find((o) => o.n === n)?.text || '') };
     });
-    const left = olines.filter((o) => !o.heading && !used.has(o.n) && o.section && o.section !== 'skills' && o.section !== 'education');
+    // Left out: lines under a heading (not your name and contact above the first one), skills and education aside.
+    const firstHeading = olines.find((o) => o.heading)?.n ?? Infinity;
+    const left = olines.filter((o) => !o.heading && !used.has(o.n) && (o.n > firstHeading || firstHeading === Infinity) && o.section !== 'skills' && o.section !== 'education');
     let page = null;
     try { page = trackPage(bank, trackId, { preview: true, now: now() }); } catch { page = null; }
     return { track: { id: t.id, name: t.name, targets: t.targets || [], ok: Boolean(page?.ok), todo: page?.problems || [], approved: Boolean(page?.pageApproved), model: page?.model || null },

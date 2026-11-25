@@ -788,9 +788,9 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         try { library = tuner.library(); } catch (err) { library.problem = err.message; }
         let sent = [];
         try { sent = tuner.sent(); } catch { sent = []; }
-        let original = null, toConfirm = 0, run = null;
-        try { const w = shop(); original = w.original(); const st = w.state(); toConfirm = st.facts.filter((f) => f.status === 'proposed').length + st.roles.filter((r) => (r.status || 'proposed') === 'proposed').length; run = w.run ? { ...w.run } : null; } catch { /* shown as no original */ }
-        return html(renderResumes({ ...page, model: { library, sent, copilot: resumesModel(), original, toConfirm, run } }));
+        let original = null, toConfirm = 0, run = null, identity = null;
+        try { const w = shop(); original = w.original(); const st = w.state(); identity = st.identity; toConfirm = st.facts.filter((f) => f.status === 'proposed').length + st.roles.filter((r) => (r.status || 'proposed') === 'proposed').length; run = w.run ? { ...w.run } : null; } catch { /* shown as no original */ }
+        return html(renderResumes({ ...page, model: { library, sent, copilot: resumesModel(), original, toConfirm, run, identity } }));
       }
       if (url.pathname === '/tune') return html(renderTune({ ...page, model: tuneModel(url.searchParams) }));
       if (url.pathname === '/welcome') return html(renderWelcome({ ...page, model: welcomeModel() }));

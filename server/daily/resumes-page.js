@@ -45,6 +45,10 @@ ${orig ? `<p class="rnote">${esc(orig.file)}, ${plural(orig.lines.filter((o) => 
 <form class="rup" data-upload><label for="r-file">${orig ? 'Replace with' : 'Upload'} a Word file (.docx)</label><input id="r-file" name="file" type="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
 <label for="r-paste">or paste it</label><textarea id="r-paste" name="text" rows="4" maxlength="60000" placeholder="Paste your résumé here"></textarea>
 <div class="rbtns"><button class="cb" type="submit">${orig ? 'Replace my original' : 'Save my original'}</button><button class="ob" type="button" data-read>Read it (AI, up to $2.50)</button></div></form></section>
+<section class="card" aria-labelledby="r-you"><h2 id="r-you" class="cardh">Your name and contact</h2><p class="rnote">At the top of every version.</p>
+<form class="rup" data-identity><label for="r-name">Name</label><textarea id="r-name" name="name" rows="1" maxlength="80">${esc(model.identity?.name || '')}</textarea>
+<label for="r-contact">Contact, one per line (city, email, phone, LinkedIn)</label><textarea id="r-contact" name="contact" rows="3" maxlength="800">${esc((model.identity?.contact || []).join('\n'))}</textarea>
+<div class="rbtns"><button class="ob" type="submit">Save</button></div></form></section>
 <section class="card" aria-labelledby="r-new"><h2 id="r-new" class="cardh">New version</h2><p class="rnote">One AI call (up to $2.50) writes the whole résumé for the titles you name, from what you confirmed. You then go through it beside your original.</p>
 <form class="rup" data-version><label for="r-vname">Name</label><textarea id="r-vname" name="name" rows="1" maxlength="60" placeholder="App Support"></textarea>
 <label for="r-vt">Aimed at these job titles, one per line</label><textarea id="r-vt" name="targets" rows="2" maxlength="500" placeholder="Application Support Analyst&#10;Production Support Analyst"></textarea>
@@ -58,12 +62,15 @@ ${origCard}${tracks}${claimed}${sentList}${old}${copilot.problem ? `<p class="rn
 const JS = `const lines = (v) => v.split('\\n').map((x) => x.trim()).filter(Boolean);
 document.addEventListener('submit', async (e) => {
   const f = e.target;
-  if (!f.matches('form[data-upload], form[data-version]')) return;
+  if (!f.matches('form[data-upload], form[data-version], form[data-identity]')) return;
   e.preventDefault();
   const btn = f.querySelector('button[type=submit]');
   btn.disabled = true;
   try {
-    if (f.matches('form[data-version]')) {
+    if (f.matches('form[data-identity]')) {
+      await post('/api/resume/identity', { name: f.elements.name.value, contact: lines(f.elements.contact.value) });
+      store.set('clearlist.toast', { msg: 'Saved' });
+    } else if (f.matches('form[data-version]')) {
       await post('/api/resume/run', { kind: 'version', name: f.elements.name.value, targets: lines(f.elements.targets.value) });
       store.set('clearlist.toast', { msg: 'Writing it now. This page updates when it is ready.' });
     } else {
