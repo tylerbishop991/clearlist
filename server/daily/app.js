@@ -601,6 +601,10 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
   }
   // A .docx download: the bytes as an attachment, with an ASCII file name and the UTF-8 one.
   function sendDocx(res, bytes, name) {
+    // Recruiters and screeners look for the person's name in the file name: "Sam Sample - Backend QA.docx".
+    let who = '';
+    try { who = String(shop().state().identity?.name || '').replace(/[^\w .'-]+/g, '').trim(); } catch { who = ''; }
+    if (who && !name.toLowerCase().includes(who.toLowerCase())) name = `${who} - ${name}`;
     res.writeHead(200, { 'content-type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff',
       'content-disposition': `attachment; filename="${name.replace(/[^\x20-\x7e]|["\\]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(name)}` });
     res.end(bytes);

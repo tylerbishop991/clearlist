@@ -141,7 +141,7 @@ test('page and API: in the nav, reached from a job, approve, download, mark used
     const saved = (await call('POST', '/api/tune/save', { base: 'qa', text: DESC, job: jobKey })).json();
     const file = await call('GET', `/tune/file/${saved.id}`);
     assert.equal(file.status, 200);
-    assert.match(file.headers['content-disposition'], /^attachment; filename="Backend QA - Acme\.docx"/);
+    assert.match(file.headers['content-disposition'], /^attachment; filename="Sam Sample - Backend QA - Acme\.docx"/, 'the person\'s name leads the file name');
     assert.match(docText(unzip(file.buf)), /Amazon Web Services \(AWS\)/);
     assert.equal((await call('GET', '/tune/file/0123456789abcdef')).status, 404);
     assert.equal((await call('GET', '/tune/file/..%2f..%2fsettings')).status, 404);

@@ -31,7 +31,7 @@ When a track is requested by name ("draft exactly one track aimed at these title
 - Jobs appear newest first; you cannot change that. Within each job, you set the order.
 - Group a job's bullets into two to four themes. Order the themes the way the headline orders its focus terms: the work these titles do every day first, side work (tooling, cover for another team, training) after it.
 - The first three bullets of the main job are where most readers stop. They must show the core function with its main tool.
-- Within a theme, the lead fact comes first, and a bullet with a number or a stated result leads its theme. A number about side work does not jump ahead of the core function; the summary can carry it.
+- Within a theme, the lead fact comes first, and a bullet with a number or a stated result leads its theme. A number about side work does not jump ahead of the core function.
 - Bullets placed in a job's section print after the job's own bullets. Put there only what the section label promises.
 
 ## Mirroring vocabulary

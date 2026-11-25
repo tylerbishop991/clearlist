@@ -14,11 +14,15 @@ Plain, specific, consistent. The page should read as if a careful person wrote i
 
 Filler and hype: passionate, results-driven, detail-oriented, team player, self-starter, dynamic, proven track record, go-getter, synergy, leverage, utilize, seamless, cutting-edge, best-in-class, world-class, robust, innovative, spearheaded, fast-paced, wheelhouse, plethora, from scratch, value-add, thought leader, guru, ninja, rockstar.
 
-Praise adjectives and intensifiers (highly, extensive, strong, complex, key and the like) are covered in `truthful-language.md`: cut them or replace them with the detail.
+Praise adjectives and intensifiers (highly, extensive, strong, complex, key and the like) are covered in `truthful-language.md`: cut them or replace them with the detail. This includes parenthetical labels on a skills item ("Python (extensive)").
+
+Duty language: responsible for, responsibilities, duties included, tasked with. Say what was done instead.
+
+Weak openers: Participated in, Worked in, Worked on, Performed, Helped with, Assisted with, Involved in, Handled. Open with the action itself ("Ran regression batches of up to 100,000 transactions", not "Participated in large regression workflows"). Keep a limiting word (assisted, alongside) inside the bullet if the facts need it.
 
 ## Person and tense
 
-- No pronouns: no I, me, my, we, our. No name in the body.
+- No pronouns: no I, me, my, we, our, they, them, their. Name the thing instead ("tracked defects to closure", not "tracked them to closure"). No name in the body.
 - Bullets start with a verb. Use past tense throughout the bullets; it is correct for finished work and acceptable for a current job.
 - Do not mix tenses within one bullet or one summary sentence.
 
