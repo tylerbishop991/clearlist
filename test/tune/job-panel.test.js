@@ -98,7 +98,36 @@ test('job page: a job none of the résumés fits says so and names the nearest, 
 test('Today: each card names the résumé to send and links to it on the job page', async () => {
   const r = await A.get('/');
   assert.equal(r.status, 200);
-  assert.match(r.text, /<p class="vres">Résumé to send: <a href="\/job\/[^"#]+#resume">(App Support|Backend QA)<\/a>, tuned for this job<\/p>/);
+  assert.match(r.text, /<div class="vres rpick"><label for="res-main-\d+">Résumé to send<\/label><select id="res-main-\d+" data-res-base>.*<option value="support" selected>App Support \(best fit\)<\/option>.*<\/select><button type="button" class="ob" data-res-dl data-key="[^"]+">Download tuned<\/button>/, 'beside Apply: the best fit chosen, with a tuned download');
+  assert.match(r.text, /<option value="qa">Backend QA<\/option>/, 'any other base can be picked');
+  assert.match(r.text, /root\.addEventListener\('click', async \(e\) => \{\n  const b = e\.target\.closest\('button\[data-res-dl\]'\)/);
+});
+
+test('Today: Download tuned, then I applied, records that copy as the résumé sent', async () => {
+  const C = await boot();
+  const key = C.key('Application Support Analyst');
+  const call = (p, body) => new Promise((resolve, reject) => {
+    const data = JSON.stringify(body);
+    const req = http.request({ host: '127.0.0.1', port: C.server.address().port, path: p, method: 'POST', headers: { host: `127.0.0.1:${C.server.address().port}`, origin: `http://127.0.0.1:${C.server.address().port}`, 'content-type': 'application/json' } }, (res) => {
+      let text = ''; res.on('data', (c) => { text += c; }); res.on('end', () => resolve({ status: res.statusCode, json: JSON.parse(text || '{}') }));
+    });
+    req.on('error', reject); req.end(data);
+  });
+  // Applied with nothing downloaded: no résumé recorded.
+  const qa = await call('/api/action', { key: C.key('QA Analyst'), action: 'applied' });
+  assert.equal(qa.status, 200);
+  assert.equal(qa.json.resume, undefined);
+  // The picker sends only the job and the base: the saved posting is tuned.
+  const saved = await call('/api/tune/save', { base: 'qa', job: key });
+  assert.equal(saved.status, 200, JSON.stringify(saved.json));
+  assert.match((await C.get(`/tune/file/${saved.json.id}`)).text, /^PK/);
+  const applied = await call('/api/action', { key, action: 'applied' });
+  assert.equal(applied.status, 200);
+  assert.match(applied.json.resume, /^Backend QA \[[0-9a-f]{6}\]/, 'the base you picked, not the recommended one');
+  const app = C.store.db.prepare('SELECT resume FROM applications WHERE dedupe_key = ?').get(key);
+  assert.equal(app.resume, applied.json.resume);
+  assert.equal((await C.get(`/tune/file/${saved.json.id}`)).status, 404, 'the copy is used up');
+  assert.equal((await call('/api/tune/save', { base: 'qa', job: C.key('Support Analyst') })).status, 400, 'no saved posting: nothing to tune');
 });
 
 test('Applications: each open application names the résumé to use (or the nearest) and the one sent', async () => {

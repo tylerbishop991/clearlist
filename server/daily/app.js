@@ -314,7 +314,9 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     if (body.note != null && typeof body.note !== 'string') return json(res, 400, { error: 'note must be text' });
     const note = body.note == null || body.note === '' ? null : body.note.slice(0, 500);
     const id = store.recordAction({ dedupeKey: key, jobId: row.job_id, action, reason: action === 'not_for_me' ? reason : null, note, engineVersion: row.engine_version, score: row.score, at: now() });
-    return json(res, 200, { ok: true, id });
+    // "I applied" after downloading a tuned copy for this job: that copy is the résumé you sent.
+    const used = action === 'applied' ? tuner.markLatestUsedFor(key) : null;
+    return json(res, 200, { ok: true, id, ...(used ? { resume: used.label || null, resumeError: used.error || null } : {}) });
   }
 
   // Work on an application: add a step, set the follow-up, the outcome or its details (recruiter,
@@ -493,7 +495,12 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
   // Its files live in <data>/tune, apart from the job store: the daily run never reads or writes them.
   const tuner = tuneService({ dir, store, now, settings: () => { try { return loadSettings({ dir }); } catch { return {}; } } });
   const TUNE_BODY = 256 * 1024; // a pasted posting (up to 60,000 characters) as UTF-8 JSON
-  const tuneArgs = (body) => ({ baseId: typeof body.base === 'string' ? body.base : '', text: body.text, jobKey: typeof body.job === 'string' && body.job ? body.job : null });
+  // No text with a job: tune its saved posting (Today's picker sends only the job and the base).
+  const tuneArgs = (body) => {
+    const jobKey = typeof body.job === 'string' && body.job ? body.job : null;
+    const text = body.text === undefined && jobKey ? tuner.job(jobKey)?.description : body.text;
+    return { baseId: typeof body.base === 'string' ? body.base : '', text, jobKey };
+  };
   function tuneModel(params) {
     const { bases, problem } = tuner.bases();
     const job = params.get('job') ? tuner.job(params.get('job')) : null;
@@ -643,8 +650,14 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
           .sort((x, y) => x.follow_up_on.localeCompare(y.follow_up_on) || x.id - y.id);
         // Which base résumé fits each card (optional: a résumé problem shows no line). Matching reads
         // each whole posting, so only the first 40 cards get one; Today rarely holds more.
-        try { const recs = tuner.recommendMany(rows.slice(0, 40)); for (const r of rows) r.resume = recs.get(r.dedupe_key) || null; } catch { /* optional */ }
-        return html(renderTodayFocus({ ...page, rows, ctx: paneCtx(rows), counts: today.counts, due, learn: learnModel() }));
+        // Each card gets a résumé picker beside Apply: the best fit chosen (the nearest when none fits).
+        let bases = [];
+        try {
+          bases = tuner.bases().bases.map(({ id, name }) => ({ id, name }));
+          const recs = tuner.recommendMany(rows.slice(0, 40), { nearest: true });
+          for (const r of rows) r.pick = recs.get(r.dedupe_key) || null;
+        } catch { bases = []; }
+        return html(renderTodayFocus({ ...page, rows, ctx: { ...paneCtx(rows), bases }, counts: today.counts, due, learn: learnModel() }));
       }
       if (url.pathname === '/done') return html(renderDone({ ...page, done: today.done, saved: today.shown.filter((r) => r.action?.action === 'saved'), decidedEarlier: today.decidedEarlier }));
       if (url.pathname === '/filtered') return html(renderFiltered({ ...page, ...filteredModel() }));

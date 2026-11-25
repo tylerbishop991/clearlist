@@ -171,6 +171,17 @@ export function tuneService({ dir, store, now = () => new Date().toISOString(), 
     return { record: rec.id, label, filled };
   }
 
+  /**
+   * "I applied" on a job: the tuned copy you downloaded for it last becomes the one you sent (see
+   * markUsed). Null when there is none; { error } when marking it fails, so the caller can say so.
+   */
+  function markLatestUsedFor(jobKey) {
+    let id;
+    try { id = files.latestTempFor(jobKey); } catch (err) { return { error: err.message }; }
+    if (!id) return null;
+    try { return markUsed(id); } catch (err) { return { error: err.message }; }
+  }
+
   /** The exact copy a record describes, rebuilt from the kept base + job text + recorded swaps, and verified. */
   function rebuild(recordId) {
     const rec = typeof recordId === 'string' && /^[a-f0-9]{16}$/.test(recordId) ? files.record(recordId) : null;
@@ -189,5 +200,5 @@ export function tuneService({ dir, store, now = () => new Date().toISOString(), 
   /** Records, newest first, without the job text. */
   const sent = () => files.records().reverse().map(({ jobText, ...r }) => r);
 
-  return { bases, recommend, recommendMany, job, run, save, markUsed, rebuild, sent, temp: files.temp, setPairing: files.setPairing, approvals: files.approvals, cleanup: files.cleanup };
+  return { bases, recommend, recommendMany, job, run, save, markUsed, markLatestUsedFor, rebuild, sent, temp: files.temp, setPairing: files.setPairing, approvals: files.approvals, cleanup: files.cleanup };
 }
