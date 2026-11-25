@@ -8,7 +8,7 @@
 //                                        deliberate look change (then look at the diff before committing)
 // Screenshots are compared against test/visual/baselines/<platform>/: this PC uses win32 ones.
 // A full pass on a clean tree records the commit in .ci/passed (git-ignored); the local release
-// (scripts/ci/release.mjs) and the merge step require it for the exact commit they ship.
+// (scripts/ci/release.mjs) requires it for the exact commit it ships; run --full before merging.
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -81,8 +81,10 @@ export function run({ full = false, title = null, approve = false } = {}) {
   }
   if (approve) { process.stdout.write('\nScreenshots re-approved: look at the changed images in git before committing them.\n'); return true; }
   const kind = full ? 'full' : 'quick';
-  if (clean) record(sha, kind);
-  process.stdout.write(`\nLOCAL CI PASSED (${kind}) for ${sha.slice(0, 7)} in ${Math.round((Date.now() - started) / 1000)} s${clean ? '' : ' (uncommitted changes: not recorded)'}.\n`);
+  // Only if nothing moved while the gates ran: they tested the files, the stamp names a commit.
+  const still = clean && treeClean() && headSha() === sha;
+  if (still) record(sha, kind);
+  process.stdout.write(`\nLOCAL CI PASSED (${kind}) for ${sha.slice(0, 7)} in ${Math.round((Date.now() - started) / 1000)} s${still ? '' : ' (uncommitted changes, or the tree changed during the run: not recorded)'}.\n`);
   return true;
 }
 

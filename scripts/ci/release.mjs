@@ -28,7 +28,7 @@ export function releaseProblems({ branch, clean, sha, remoteSha, passed, version
 }
 
 export function release({ install = false } = {}) {
-  sh('git', ['fetch', '--quiet', '--tags', 'origin', 'main']);
+  if (sh('git', ['fetch', '--quiet', '--tags', 'origin', 'main']).status !== 0) { process.stdout.write('Not released: could not fetch origin (check git access).\n'); return false; }
   const sha = headSha();
   const version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
   const tag = `v${version}`;
@@ -40,12 +40,12 @@ export function release({ install = false } = {}) {
     passed: passedFull(sha),
     version,
     tagExists: sh('git', ['rev-parse', '-q', '--verify', `refs/tags/${tag}`]).status === 0
-      || sh('git', ['ls-remote', '--exit-code', '--tags', 'origin', tag]).status === 0,
+      || sh('git', ['ls-remote', '--exit-code', '--tags', 'origin', tag]).status !== 2, // 2 = surely absent; an error counts as present
   };
   const problems = releaseProblems(state);
   if (problems.length) { process.stdout.write(`Not released:\n- ${problems.join('\n- ')}\n`); return false; }
   const r = spawnSync('gh', ['release', 'create', tag, '--target', sha, '--title', tag, '--generate-notes'], { cwd: root, stdio: 'inherit' });
-  if (r.status !== 0) { process.stdout.write(`gh release create failed (exit ${r.status}).\n`); return false; }
+  if (r.status !== 0) { process.stdout.write(r.error ? `gh could not be run (${r.error.message}); is the GitHub CLI installed?\n` : `gh release create failed (exit ${r.status}).\n`); return false; }
   process.stdout.write(`Released ${tag} at ${sha.slice(0, 7)}.\n`);
   if (install) {
     const u = spawnSync('powershell', ['-NoProfile', '-File', path.join(root, 'scripts', 'update.ps1')], { cwd: root, stdio: 'inherit' });
