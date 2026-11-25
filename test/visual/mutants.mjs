@@ -70,14 +70,18 @@ try {
     fs.writeFileSync(file, m);
     // A run that crashes (not a pass or a test failure) can leave the fixture server holding its
     // ports, which would fail every later run: free them and try that mutant once more.
-    const run = () => spawnSync('npx', ['playwright', 'test', '-c', 'test/visual/playwright.config.mjs', '--reporter=line', `--project=${project}`], { cwd: root, encoding: 'utf8', shell: true });
+    const run = () => spawnSync('npx', ['playwright', 'test', '-c', 'test/visual/playwright.config.mjs', '--reporter=line', '--retries=0', `--project=${project}`], { cwd: root, encoding: 'utf8', shell: true, maxBuffer: 64 * 1024 * 1024 });
     let r = run();
     if (r.status !== 0 && r.status !== 1) { freeFixturePorts(); r = run(); }
     freeFixturePorts();
+    // A run that failed for some other reason (a busy machine can fail an unrelated scene first)
+    // gets one more run, and says so. A clean pass is a hole and is never retried.
+    let retried = false;
+    if (r.status !== 0 && !expect.test(r.stdout + r.stderr)) { r = run(); freeFixturePorts(); retried = true; }
     fs.writeFileSync(file, original);
     const out = r.stdout + r.stderr;
     const caught = r.status !== 0 && expect.test(out);
-    console.log(`${caught ? 'caught ' : 'MISSED '} ${name} (exit ${r.status})`);
+    console.log(`${caught ? 'caught ' : 'MISSED '} ${name} (exit ${r.status})${retried ? ' on a second run: the first failed for another reason' : ''}`);
     if (!caught) ok = false;
   }
 } finally {

@@ -28,6 +28,8 @@ param(
   [switch]$DryRun,
   [int]$KeepReleases = 5,
   [string]$Node = 'node',
+  # The port the daily page is restarted on (tests use a spare one: the live page holds 4318).
+  [int]$PagePort = 4318,
   # Command lines that mean a release is in use (a run must never lose its files mid-switch).
   # Default: any node process running code from under -Root. Resume Copilot's own server loads
   # Clearlist once at start, so a switch does not disturb it.
@@ -241,7 +243,7 @@ try {
       $starter = Join-Path $current 'scripts\deploy\start-page.ps1'
       if (Test-Path $starter) {
         # Detached: the page server must not inherit (and hold open) this script's output pipe.
-        Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'RemoteSigned', '-File', "`"$starter`"", '-Root', "`"$Root`"", '-DataDir', "`"$DataDir`"", '-Node', "`"$Node`"") | Out-Null
+        Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'RemoteSigned', '-File', "`"$starter`"", '-Root', "`"$Root`"", '-DataDir', "`"$DataDir`"", '-Node', "`"$Node`"", '-Port', $PagePort) | Out-Null
         $status.pageRestarted = $true
         Write-Log 'restarted the daily page on the new release'
       }

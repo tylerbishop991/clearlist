@@ -408,6 +408,8 @@ svg.smap { display:block; width:100%; height:auto; }
 .smap a.dot.sel text { text-decoration:underline; }
 .z-push circle, .z-push .fill { fill:#1FA873; } .z-grow circle, .z-grow .fill { fill:#F0A35E; } .z-keep circle, .z-keep .fill { fill:#5B97F2; } .z-skip circle, .z-skip .fill { fill:#B4BAC5; }
 .smapwrap[data-f="push"] a.dot:not(.z-push), .smapwrap[data-f="grow"] a.dot:not(.z-grow), .smapwrap[data-f="mine"] a.dot:not(.own) { opacity:.18; }
+/* A filtered-out dot keeps its faint mark but not its label: text at that opacity is unreadable. */
+.smapwrap[data-f="push"] a.dot:not(.z-push) text, .smapwrap[data-f="grow"] a.dot:not(.z-grow) text, .smapwrap[data-f="mine"] a.dot:not(.own) text { visibility:hidden; }
 .smapwrap[data-f="mine"] .srow:not(.own), .smapwrap[data-f="push"] .srow:not(.z-push), .smapwrap[data-f="grow"] .srow:not(.z-grow) { display:none; }
 .slist { display:none; }
 .slist h3 { font:500 11px var(--mono); letter-spacing:.08em; text-transform:uppercase; color:#5A5F6B; margin:14px 0 4px; }

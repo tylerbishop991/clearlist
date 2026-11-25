@@ -1,0 +1,5 @@
+#!/bin/sh
+# Local CI before every push (GitHub Actions is off for this private repo). Quick gates only; the
+# visual gate runs with `node scripts/ci/local.mjs --full` before a merge or release.
+# Enable once per clone: git config core.hooksPath .githooks   (skip one push: git push --no-verify)
+exec node scripts/ci/local.mjs
