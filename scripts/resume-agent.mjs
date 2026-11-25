@@ -26,7 +26,7 @@ import { proposeFacts } from '../server/resume/extract.js';
 import { draftTracks } from '../server/resume/agent.js';
 import { setLineStatus, approvalProblem, swapLine, addLine } from '../server/resume/lines.js';
 import { trackPage, approvePage, matchJob, recurringGaps } from '../server/resume/tracks.js';
-import { createClaude } from '../server/resume/claude.js';
+import { createLlm } from '../server/resume/llm.js';
 import { isMain } from '../server/is-main.js';
 import { assertUnlocked as assertUnlockedShared, withLock as withLockShared } from '../server/resume/workshop.js';
 
@@ -102,7 +102,7 @@ async function main() {
       await withLock(dir, async () => {
         const bank = loadBank(dir);
         assertSavable(bank);
-        llm = createClaude({ capUsd: cap });
+        llm = createLlm({ capUsd: cap });
         const out = await proposeFacts({ sources, llm, previous: bank });
         save(out.bank);
         fs.writeFileSync(sourcesFile(dir), JSON.stringify(files, null, 2));
@@ -118,7 +118,7 @@ async function main() {
       await withLock(dir, async () => {
         const bank = loadBank(dir);
         assertSavable(bank);
-        llm = createClaude({ capUsd: cap });
+        llm = createLlm({ capUsd: cap });
         const out = await draftTracks({ bank, llm, onStep: (s) => console.log(`... ${s}`) });
         save(out.bank);
         console.log(`${out.tracks.length} track(s) drafted (${out.tracks.join(', ') || 'none'}), ${out.added} new line(s) to review: run "lines".`);

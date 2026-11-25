@@ -404,7 +404,7 @@ export function workshop({ dir, llm, propose, draft, now = () => new Date() }) {
       } catch (err) {
         mine.state = 'failed';
         mine.message = String(err.message || err).slice(0, 400);
-      } finally { mine.spent = client?.spent || 0; }
+      } finally { mine.spent = client?.spent || 0; mine.billing = client?.billing || 'api'; }
     })();
     return { ...run };
   }

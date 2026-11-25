@@ -3,6 +3,10 @@
 // download); and Resume Copilot's older copies at the end. Every value goes through esc(); no style
 // attributes (CSP): widths are SVG attributes.
 import { esc, safeUrl, pageLayout as layout, plural } from './render.js';
+import { aiCallText, aiMode } from '../resume/llm.js';
+
+/** What a finished run used: a bill for the API, a share of the plan for Claude Code. */
+export const costNote = (run) => (run.billing === 'plan' ? ` Ran on your Claude plan (about $${Number(run.spent || 0).toFixed(2)} of usage, no API charge).` : ` Cost $${Number(run.spent || 0).toFixed(2)}.`);
 
 const shortDay = (iso) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 const ICON = {
@@ -48,9 +52,9 @@ ${t.targets.length ? `<p class="rchips">${t.targets.slice(0, 4).map((x) => `<spa
 }
 
 function newVersionCard(run) {
-  const runNote = run ? `<p class="rrun ${esc(run.state)}" data-run="${esc(run.state)}" role="status">${esc(run.message)}${run.state !== 'running' ? ` Cost $${Number(run.spent || 0).toFixed(2)}.` : ''}${run.track && run.state === 'done' ? ` <a href="/resumes/version/${esc(encodeURIComponent(run.track))}">Open it side by side</a>` : ''}</p>` : '';
+  const runNote = run ? `<p class="rrun ${esc(run.state)}" data-run="${esc(run.state)}" role="status">${esc(run.message)}${run.state !== 'running' ? costNote(run) : ''}${run.track && run.state === 'done' ? ` <a href="/resumes/version/${esc(encodeURIComponent(run.track))}">Open it side by side</a>` : ''}</p>` : '';
   return `<article class="rv rnew" id="new" aria-labelledby="r-new"><div class="rvbody"><header><h2 id="r-new"><span class="rplus">${ICON.plus}</span>New version</h2></header>
-<p class="rmeta">Name it and say which job titles it's for. One AI call (up to $2.50) writes the whole résumé from what you confirmed; then you go through it beside your original.</p>
+<p class="rmeta">Name it and say which job titles it's for. ${aiMode() === 'api' ? 'One AI call (up to $2.50)' : 'One run of the résumé agent on your Claude plan'} writes the whole résumé from what you confirmed; then you go through it beside your original.</p>
 <form class="rform" data-version><label for="r-vname">Name</label><input id="r-vname" name="name" maxlength="60" placeholder="App Support" autocomplete="off">
 <label for="r-vt">Job titles, one per line</label><textarea id="r-vt" name="targets" rows="2" maxlength="500" placeholder="Application Support Analyst&#10;Production Support Analyst"></textarea>
 <div class="rbtns"><button class="cb" type="submit">Write this version</button></div></form>${runNote}</div></article>`;
@@ -59,7 +63,7 @@ function newVersionCard(run) {
 function uploadForm(replace) {
   return `<form class="rform" data-upload><label class="rdrop" for="r-file"><span class="ricon">${ICON.up}</span><b data-drop-label>${replace ? 'Choose a new Word file' : 'Choose your Word file'}</b><small>or drop it here (.docx)</small><input id="r-file" name="file" type="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"></label>
 <label for="r-paste">Or paste it</label><textarea id="r-paste" name="text" rows="4" maxlength="60000" placeholder="Paste your résumé here"></textarea>
-<div class="rbtns"><button class="cb" type="submit">${replace ? 'Replace my original' : 'Save my original'}</button>${replace ? '' : '<button class="ob" type="button" data-read>Read it (AI, up to $2.50)</button>'}</div></form>`;
+<div class="rbtns"><button class="cb" type="submit">${replace ? 'Replace my original' : 'Save my original'}</button>${replace ? '' : `<button class="ob" type="button" data-read>Read it (${aiMode() === 'api' ? 'AI, up to $2.50' : 'résumé agent, on your plan'})</button>`}</div></form>`;
 }
 
 function originalCard(orig, toConfirm) {
@@ -153,7 +157,7 @@ document.addEventListener('click', async (e) => {
   if (e.target.closest('[data-focus-new]')) { const n = document.getElementById('r-vname'); if (n) setTimeout(() => n.focus(), 0); return; }
   const rd = e.target.closest('button[data-read]');
   if (rd) {
-    if (!confirm('This makes a paid AI call (at most $2.50) to read your résumé into facts you confirm. Go ahead?')) return;
+    if (!confirm('This runs ${aiCallText()} to read your résumé into facts you confirm. Go ahead?')) return;
     rd.disabled = true;
     try { await post('/api/resume/run', { kind: 'propose' }); store.set('clearlist.toast', { msg: 'Reading it now. This page updates when it is done.' }); location.reload(); }
     catch (err) { toast('Not started: ' + err.message); rd.disabled = false; }

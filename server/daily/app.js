@@ -32,7 +32,7 @@ import { tuneService, bankDir } from '../tune/service.js';
 import { workshop as resumeWorkshop } from '../resume/workshop.js';
 import { proposeFacts } from '../resume/extract.js';
 import { draftTracks } from '../resume/agent.js';
-import { createClaude } from '../resume/claude.js';
+import { createLlm } from '../resume/llm.js';
 import { renderOriginal, renderVersion } from './versions-page.js';
 
 const ALL_LOCATIONS = ['dfw', 'remote_us', 'texas', 'us_other', 'remote_other', 'non_us', 'unknown'];
@@ -61,7 +61,7 @@ export function rematch({ store, settings, profile, now }) {
  * its job page opens, at most once an hour per job and within JOB_CHECK_MS.
  * @param {{ store: object, dir: string, port: number, now?: () => string, loadProfile?: (settings: object) => object, checkJob?: (job: object) => Promise<{ state: string, reason: string }> }} opts
  */
-export function createApp({ store, dir, port, now = () => new Date().toISOString(), loadProfile = defaultLoadProfile, checkJob = null, llm = (o) => createClaude(o), propose = proposeFacts, draft = draftTracks }) {
+export function createApp({ store, dir, port, now = () => new Date().toISOString(), loadProfile = defaultLoadProfile, checkJob = null, llm = (o) => createLlm(o), propose = proposeFacts, draft = draftTracks }) {
   const llmFactory = llm;
   const hosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
   const origins = new Set([...hosts].map((h) => `http://${h}`));

@@ -6,7 +6,8 @@
 //                          version leaves out and the whole page. Accept, reject, edit, undo; approve.
 // Every value goes through esc(); no style attributes (CSP): sizes are SVG attributes.
 import { esc, pageLayout as layout, plural } from './render.js';
-import { paper } from './resumes-page.js';
+import { paper, costNote } from './resumes-page.js';
+import { aiCallText } from '../resume/llm.js';
 
 const KIND = { headline: 'Header line', summary: 'Summary', bullet: 'Bullet', skills: 'Skills line' };
 // Same: word for word. Reworded: only your original's words. Adds words: built on your original, with
@@ -20,7 +21,7 @@ const ICON = {
   arrow: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-5-5l5 5-5 5"/></svg>',
 };
 const words = (ws) => ws.map((x) => (x.added ? `<mark title="Not in your original">${esc(x.w)}</mark>` : esc(x.w))).join('');
-const runLine = (run) => (run ? `<p class="vrun ${esc(run.state)}" data-run="${esc(run.state)}" role="status">${esc(run.message)}${run.state !== 'running' ? ` Cost $${Number(run.spent || 0).toFixed(2)}.` : ''}</p>` : '');
+const runLine = (run) => (run ? `<p class="vrun ${esc(run.state)}" data-run="${esc(run.state)}" role="status">${esc(run.message)}${run.state !== 'running' ? costNote(run) : ''}</p>` : '');
 
 /** A ring showing how much is decided (SVG attributes only). */
 function ring(done, total) {
@@ -189,9 +190,9 @@ root.addEventListener('click', async (e) => {
   const ca = e.target.closest('button[data-confirm-all]');
   if (ca) return send('/api/resume/confirm-all', {}, (o) => 'Confirmed ' + o.facts + ' fact(s)' + (o.left.length ? '; ' + o.left.length + ' need a look' : '') + '. Confirm each job yourself.', ca);
   const rw = e.target.closest('button[data-rewrite]');
-  if (rw) { if (!confirm('This makes a paid AI call (at most $2.50) to rewrite this version as a full page. Lines you approved are reused where they fit; you go through the rest here. Go ahead?')) return; return send('/api/resume/run', { kind: 'version', replace: rw.dataset.rewrite }, 'Rewriting it now. This page updates when it is ready.', rw); }
+  if (rw) { if (!confirm('This runs ${aiCallText()} to rewrite this version as a full page. Lines you approved are reused where they fit; you go through the rest here. Go ahead?')) return; return send('/api/resume/run', { kind: 'version', replace: rw.dataset.rewrite }, 'Rewriting it now. This page updates when it is ready.', rw); }
   const s = e.target.closest('button[data-run-start]');
-  if (s) { if (!confirm('This makes a paid AI call (at most $2.50). Go ahead?')) return; return send('/api/resume/run', { kind: s.dataset.runStart }, 'Started. This page updates when it finishes.', s); }
+  if (s) { if (!confirm('This runs ${aiCallText()}. Go ahead?')) return; return send('/api/resume/run', { kind: s.dataset.runStart }, 'Started. This page updates when it finishes.', s); }
 });
 document.addEventListener('keydown', (e) => {
   if (!rows.length || e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.target.closest('input, textarea, select, [contenteditable]')) return;
