@@ -18,5 +18,13 @@ if (-not (Test-Path $server)) { Write-Host "no release installed at $server"; ex
 $env:CLEARLIST_DATA = $DataDir
 $log = Join-Path $DataDir 'logs\daily-page.log'
 New-Item -ItemType Directory -Force -Path (Split-Path $log) | Out-Null
+# A key saved as a user environment variable after this session started is not in our
+# environment yet; read it from the registry so the page can run the AI steps. Never logged.
+foreach ($name in @('ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN')) {
+  if (-not [Environment]::GetEnvironmentVariable($name, 'Process')) {
+    $v = [Environment]::GetEnvironmentVariable($name, 'User')
+    if ($v) { [Environment]::SetEnvironmentVariable($name, $v, 'Process') }
+  }
+}
 Start-Process -FilePath $Node -ArgumentList @("`"$server`"", '--port', $Port) -WindowStyle Hidden -RedirectStandardOutput $log -RedirectStandardError "$log.err" | Out-Null
 Write-Host "page started: http://127.0.0.1:$Port"

@@ -74,6 +74,7 @@ try {
   Release '0.1.0' $null
   $r = Update @()
   Check ($r.code -eq 0 -and $r.status.result -eq 'updated' -and (CurrentTag) -eq 'v0.1.0') "v0.1.0 installed (exit $($r.code), $($r.status.result))"
+  Check (Test-Path (Join-Path $root 'v0.1.0/node_modules/@anthropic-ai/sdk/package.json')) 'the release has its own copy of the AI library'
 
   Write-Host '2. update'
   Release '0.1.1' $null

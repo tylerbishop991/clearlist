@@ -28,6 +28,7 @@ param(
   [switch]$DryRun,
   [int]$KeepReleases = 5,
   [string]$Node = 'node',
+  [string]$Npm = 'npm.cmd',
   # The port the daily page is restarted on (tests use a spare one: the live page holds 4318).
   [int]$PagePort = 4318,
   # Command lines that mean a release is in use (a run must never lose its files mid-switch).
@@ -166,6 +167,14 @@ try {
     Remove-Item $zip -Force
     $pkg = Get-Content (Join-Path $partial 'package.json') -Raw | ConvertFrom-Json
     if ("v$($pkg.version)" -ne $target) { throw "package.json says $($pkg.version) but the tag is $target" }
+    # The release runs from this folder, so it needs its own libraries (the AI steps use the
+    # Anthropic SDK). Exactly the locked versions, no install scripts, cache first.
+    $step = 'dependencies'
+    try {
+      Invoke-Native $Npm @('ci', '--prefix', $partial, '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund', '--prefer-offline') | Out-Null
+    } catch { throw "could not install $target's libraries (npm ci): $($_.Exception.Message)" }
+    if (-not (Test-Path (Join-Path $partial 'node_modules/@anthropic-ai/sdk/package.json'))) { throw "$target's libraries did not install: node_modules/@anthropic-ai/sdk is missing" }
+    $step = 'extract'
     Rename-Item -Path $partial -NewName $target
   }
 

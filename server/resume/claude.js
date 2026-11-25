@@ -14,6 +14,19 @@ export function costOf(u = {}) {
 }
 
 export class BudgetError extends Error {}
+/** Something on this computer must be set up before a paid step can run; the message says what. */
+export class SetupError extends Error {}
+
+const NO_KEY = 'No Anthropic API key is set for Clearlist. Add it as a Windows user environment variable named ANTHROPIC_API_KEY (Settings, System, About, Advanced system settings, Environment Variables), then restart the Clearlist page and try again. Nothing was charged.';
+
+/** Turns the SDK's sign-in failures into a plain next step; anything else is passed through. */
+export function explainSetup(e) {
+  if (e instanceof SetupError) return e;
+  const msg = String(e?.message || '');
+  if (e?.status === 401) return new SetupError('Anthropic refused the API key (401). Check ANTHROPIC_API_KEY, restart the Clearlist page and try again. Nothing was charged.');
+  if (/could not resolve authentication|apiKey|authToken|api[_ ]key/i.test(msg) && !e?.status) return new SetupError(NO_KEY);
+  return e;
+}
 
 /**
  * @param {{ apiKey?: string, client?: object, model?: string, capUsd?: number }} opts
@@ -24,7 +37,14 @@ export function createClaude({ apiKey, client, model = MODEL, capUsd = 2.5 } = {
   // The SDK loads only when a paid call is made, so nothing else in Clearlist needs it installed.
   let api = client || null;
   const getApi = async () => {
-    if (!api) { const { default: Anthropic } = await import('@anthropic-ai/sdk'); api = new Anthropic(apiKey ? { apiKey } : {}); }
+    if (!api) {
+      let Anthropic;
+      try { ({ default: Anthropic } = await import('@anthropic-ai/sdk')); } catch (e) {
+        if (e?.code === 'ERR_MODULE_NOT_FOUND') throw new SetupError('This copy of Clearlist is missing its AI library. Install the next release with the update script (it installs the library), then try again.');
+        throw e;
+      }
+      api = new Anthropic(apiKey ? { apiKey } : {});
+    }
     return api;
   };
   let spent = 0;
@@ -38,7 +58,9 @@ export function createClaude({ apiKey, client, model = MODEL, capUsd = 2.5 } = {
       if (spent + reserve > capUsd) throw new BudgetError(`stopped before "${step}": this run has used $${spent.toFixed(2)} of its $${capUsd.toFixed(2)} cap and the next step could cost up to $${reserve.toFixed(2)}`);
       // Every call streams, so a long answer can't time out and be billed without being recorded.
       // No server-side fallback: a fallback attempt is billed on top of the first, past the cap.
-      const res = await (await getApi()).messages.stream({
+      let res;
+      try {
+      res = await (await getApi()).messages.stream({
         model,
         max_tokens: maxTokens,
         system: [
@@ -48,6 +70,7 @@ export function createClaude({ apiKey, client, model = MODEL, capUsd = 2.5 } = {
         messages: [{ role: 'user', content: user }],
         output_config: { effort, format: { type: 'json_schema', schema } },
       }).finalMessage();
+      } catch (e) { throw explainSetup(e); }
       const usage = { ...res.usage, costUsd: costOf(res.usage) };
       spent += usage.costUsd;
       if (res.stop_reason === 'refusal') throw new Error(`Claude declined the "${step}" step${res.stop_details?.category ? ` (${res.stop_details.category})` : ''}`);
