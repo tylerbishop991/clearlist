@@ -282,3 +282,36 @@ test('I have this: a claim turns a Not evidenced row and a gap into something yo
   assert.ok(today.includes(`<li class="none"><span class="st">Not evidenced</span><div><b>${AWS}</b>`));
   assert.match(today, /root\.addEventListener\('click', async \(e\) => \{\n  const b = e\.target\.closest\('button\[data-claim\]'\)/, 'the page sends the claim');
 });
+
+test('Résumés tab: each résumé as it reads with a download, the skills you said you have with Undo, and copies sent', async () => {
+  const C = await boot();
+  const port = C.server.address().port;
+  const call = (p, body) => new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port, path: p, method: 'POST', headers: { host: `127.0.0.1:${port}`, origin: `http://127.0.0.1:${port}`, 'content-type': 'application/json' } }, (res) => {
+      let text = ''; res.on('data', (c) => { text += c; }); res.on('end', () => resolve({ status: res.statusCode, json: JSON.parse(text || '{}') }));
+    });
+    req.on('error', reject); req.end(JSON.stringify(body));
+  });
+  let r = await C.get('/resumes');
+  assert.equal(r.status, 200);
+  assert.doesNotMatch(r.text, /\sstyle="/, 'CSP: no style attributes');
+  assert.match(r.text, /<nav class="tabs"[^]*?href="\/resumes"[^]*?Résumés[^]*?<\/nav>/, 'in the main nav');
+  assert.match(r.text, /<h2 id="r-support">App Support<\/h2><span class="rst ok">Final<\/span>/);
+  assert.match(r.text, /<h2 id="r-qa">Backend QA<\/h2><span class="rst ok">Final<\/span>/);
+  assert.match(r.text, /<a class="cb" href="\/resumes\/base\/support">Download \.docx<\/a>/);
+  assert.match(r.text, /<details class="rread"><summary>Read it<\/summary><div class="rpaper"><p class="rname">/, 'readable in place');
+  assert.match(r.text, /Skills you said you have · 0/);
+  const doc = await new Promise((resolve, reject) => http.get({ host: '127.0.0.1', port, path: '/resumes/base/support', headers: { host: `127.0.0.1:${port}` } }, (res) => { const c = []; res.on('data', (x) => c.push(x)); res.on('end', () => resolve({ status: res.statusCode, type: res.headers['content-type'], buf: Buffer.concat(c) })); }).on('error', reject));
+  assert.equal(doc.status, 200);
+  assert.match(doc.type, /wordprocessingml/);
+  assert.equal(doc.buf.subarray(0, 2).toString(), 'PK');
+  assert.equal((await C.get('/resumes/base/nope')).status, 404);
+
+  await call('/api/tune/claim', { text: 'Amazon Web Services', have: true });
+  const saved = (await call('/api/tune/save', { base: 'support', job: C.key('Application Support Analyst') })).json;
+  tuneService({ dir: C.dir, store: C.store, now: () => NOW, env: {} }).markUsed(saved.id);
+  r = await C.get('/resumes');
+  assert.match(r.text, /Skills you said you have · 1[^]*<span>Amazon Web Services<\/span><small>2026-11-21<\/small><button type="button" class="ob" data-unclaim="Amazon Web Services">Undo<\/button>/);
+  assert.match(r.text, /Copies you sent · 1[^]*<b>Application Support Analyst<\/b> at Acme<small>Nov 21, 2026 · App Support \[[0-9a-f]{6}\][^<]*Amazon Web Services \(added\)[^<]*<\/small><\/div><a class="ob" href="\/tune\/rebuild\/[a-f0-9]{16}">Download<\/a>/);
+  assert.match(r.text, /post\('\/api\/tune\/claim', \{ text: b\.dataset\.unclaim, have: false \}\)/, 'Undo sends the take-back');
+});

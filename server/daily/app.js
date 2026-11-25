@@ -13,7 +13,8 @@ import { summarize } from '../matching/summary.js';
 import { ACTIONS } from '../sourcing/store.js';
 import { runStatus } from './status.js';
 import { renderToday, renderDone, renderFiltered, renderSettings, NOT_FOR_ME_REASONS } from './render.js';
-import { renderJob, renderJobs, renderCompanies, coverageQuery, renderCompany, renderResumes, renderWelcome } from './pages.js';
+import { renderJob, renderJobs, renderCompanies, coverageQuery, renderCompany, renderWelcome } from './pages.js';
+import { renderResumes } from './resumes-page.js';
 import { jobBoard, listingSignals, jobTexts, jobByKey, searchJobs, companies, coverage, companyBySlug, insightsInputs } from '../sourcing/reads.js';
 import { SKILL_NAMES } from '../matching/summary.js';
 import { DatabaseSync } from 'node:sqlite';
@@ -625,6 +626,12 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         res.writeHead(200, { 'content-type': 'font/woff2', 'cache-control': 'public, max-age=31536000, immutable', 'x-content-type-options': 'nosniff' });
         return res.end(fontCache.get(url.pathname));
       }
+      const bm = url.pathname.match(/^[/]resumes[/]base[/]([a-z0-9-]{1,80})$/);
+      if (bm) {
+        const b = tuner.bases().bases.find((x) => x.id === bm[1]);
+        if (!b) return send(res, 404, 'text/plain', 'No final résumé with that name.');
+        return sendDocx(res, b.bytes, `${b.name}.docx`);
+      }
       const fm = url.pathname.match(/^[/]tune[/](file|rebuild)[/]([a-f0-9]{16})$/);
       if (fm) {
         if (fm[1] === 'file') {
@@ -727,7 +734,14 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         applicationResumes(apps);
         return html(renderApplications({ ...page, model: { apps, copilot: { pending: copilot.problem ? 0 : copilotPending(store, copilot.rows).length } } }));
       }
-      if (url.pathname === '/resumes') return html(renderResumes({ ...page, model: resumesModel() }));
+      if (url.pathname === '/resumes') {
+        // Each part is optional: a résumé-bank or Resume Copilot problem shows on its own part.
+        let library = { tracks: [], claimed: [], problem: null };
+        try { library = tuner.library(); } catch (err) { library.problem = err.message; }
+        let sent = [];
+        try { sent = tuner.sent(); } catch { sent = []; }
+        return html(renderResumes({ ...page, model: { library, sent, copilot: resumesModel() } }));
+      }
       if (url.pathname === '/tune') return html(renderTune({ ...page, model: tuneModel(url.searchParams) }));
       if (url.pathname === '/welcome') return html(renderWelcome({ ...page, model: welcomeModel() }));
       if (url.pathname === '/api/status') return json(res, 200, status);

@@ -38,3 +38,7 @@ It takes one of your base résumés and a job description, then makes a copy. In
 **Mark as used** fills the job's open application's **Résumé sent** with one line, for example `Junior SRE [79f1f9] + 2 wording: Amazon Web Services (AWS), CI/CD (Jenkins)` (at most 120 characters). With no open application for the job, it keeps the record only.
 
 **Rebuild copy** re-tunes the kept base with the recorded job text and swaps. It refuses unless the swaps and the file's sha256 match what was sent.
+
+## Résumés tab
+
+`/resumes` (in the nav) shows every track as it reads (final pages with a `.docx` download from `/resumes/base/<id>`, drafts with why they are not final), the skills you said you have with Undo, every copy you sent (rebuilt exactly on download), and Resume Copilot's older copies. Editing lines from there is the next step; until then the résumé agent CLI edits tracks.

@@ -226,5 +226,24 @@ export function tuneService({ dir, store, now = () => new Date().toISOString(), 
   const sent = () => files.records().reverse().map(({ jobText, ...r }) => r);
 
   const setClaim = (text, have) => files.setClaim(text, have);
-  return { setClaim, bases, recommend, recommendMany, job, run, save, markUsed, markUsedFor, rebuild, sent, temp: files.temp, setPairing: files.setPairing, approvals: files.approvals, cleanup: files.cleanup };
+  /**
+   * The Résumés tab: every track as it reads (final pages and drafts, a draft marked with why it
+   * isn't final), whether it can be tuned and downloaded, plus the skills you said you have.
+   */
+  function library() {
+    const l = loaded();
+    let claimed = [];
+    try { claimed = files.approvals().claimed; } catch { claimed = []; }
+    if (!l.bank) return { tracks: [], claimed, problem: l.problem };
+    const tracks = (l.bank.tracks || []).map((t) => {
+      const name = SHORT[t.id] || t.name;
+      const base = l.bases.find((b) => b.id === t.id);
+      try {
+        const p = trackPage(l.bank, t.id, { preview: true, now: new Date(now()) });
+        return { id: t.id, name, track: t.name, targets: t.targets || [], ok: Boolean(base), problems: p.ok ? [] : [...p.problems, ...(p.pageApproved ? [] : ['the page is not approved as a whole yet'])], model: p.model, sha: base?.sha || null };
+      } catch (err) { return { id: t.id, name, track: t.name, targets: t.targets || [], ok: false, problems: [err.message], model: null, sha: null }; }
+    });
+    return { tracks, claimed, problem: null };
+  }
+  return { setClaim, library, bases, recommend, recommendMany, job, run, save, markUsed, markUsedFor, rebuild, sent, temp: files.temp, setPairing: files.setPairing, approvals: files.approvals, cleanup: files.cleanup };
 }

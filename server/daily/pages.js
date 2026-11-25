@@ -148,17 +148,6 @@ ${closed.length ? `<section class="sec"><div class="label">Closed</div><ul class
   return layout({ title: employer.name, active: '/companies', status, nav, now, body, nonce, theme: 'clean' });
 }
 
-// ---------- Résumés (read-only view of Resume Copilot) ----------
-export function renderResumes({ status, nav, now, nonce, model }) {
-  const { rows, problem, counts } = model;
-  const body = `<div class="page-h"><h1>Résumés</h1><p>Tailored versions made by Resume Copilot${counts ? ` (<span class="num">${counts.tailored || 0}</span> tailored, <span class="num">${counts.applied || 0}</span> sent)` : ''}. Tailoring from a job's page arrives with the Resume Copilot step.</p></div>
-${problem ? `<p class="err">${esc(problem)}</p>` : ''}
-${rows.length ? `<div class="regwrap"><table class="register"><thead><tr><th scope="col">Made</th><th scope="col">Role</th><th scope="col">Company</th><th scope="col">ATS score</th><th scope="col">Status</th></tr></thead><tbody>
-${rows.map((r) => `<tr><td class="num">${esc(when(r.created_at, now))}</td><td>${r.url ? `<a href="${esc(safeUrl(r.url))}" target="_blank" rel="noopener noreferrer">${esc(r.title)}</a>` : esc(r.title)}</td><td>${esc(r.company)}</td><td>${scoreCell(r.ats_score)}</td><td><span class="status ${r.status === 'applied' ? 'ap' : r.status === 'rejected' ? 'no' : 'sv'}">${esc(r.status)}</span></td></tr>`).join('')}
-</tbody></table></div>` : (problem ? '' : '<p class="empty">No tailored résumés found.</p>')}`;
-  return layout({ title: 'Résumés', active: '/resumes', status, nav, now, body, nonce, theme: 'clean' });
-}
-
 // ---------- Welcome ----------
 export function renderWelcome({ status, nav, now, nonce, model }) {
   const { profileOk, profileProblem, jobs, runs, shown } = model;
