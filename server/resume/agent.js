@@ -10,6 +10,15 @@ import { fileURLToPath } from 'node:url';
 import { citable, PROJECTS } from './compose.js';
 import { confirmedRoles, shapeProblems, conflicts, squash } from './facts.js';
 import { addLine } from './lines.js';
+import { trackPage } from './tracks.js';
+import { pageText } from './compose.js';
+
+/** A full one-page résumé is about this many words (header, summary, bullets and skills together). */
+export const PAGE_WORDS = { min: 450, target: 475, max: 650 };
+/** How many words a track's page comes to. */
+export function pageWords(bank, trackId, now = new Date()) {
+  try { return pageText(trackPage(bank, trackId, { preview: true, now }).model).split(/\s+/).filter(Boolean).length; } catch { return 0; }
+}
 
 const SKILL_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'skills');
 export const skill = (name) => fs.readFileSync(path.join(SKILL_DIR, `${name}.md`), 'utf8');
@@ -62,13 +71,15 @@ export async function draftTracks({ bank: previous, llm, now = new Date(), onSte
   if (problems.length) throw Object.assign(new Error(`settle the fact bank first: ${problems[0]}`), { status: 400 });
   const bank = structuredClone(previous);
   if (citable(bank, now).size <= 1) throw Object.assign(new Error('no confirmed facts yet: confirm your facts first'), { status: 400 });
-  if (only && (bank.tracks || []).some((t) => squash(t.name) === squash(only.name))) throw Object.assign(new Error(`you already have a version named ${only.name}`), { status: 400 });
-  const room = only ? Math.min(1, Math.max(0, maxTracks(bank) - (bank.tracks || []).length)) : Math.max(0, maxTracks(bank) - (bank.tracks || []).length);
+  const redo = only?.replace ? (bank.tracks || []).find((t) => t.id === only.replace) : null;
+  if (only?.replace && !redo) throw Object.assign(new Error('no such version to rewrite'), { status: 400 });
+  if (only && !redo && (bank.tracks || []).some((t) => squash(t.name) === squash(only.name))) throw Object.assign(new Error(`you already have a version named ${only.name}`), { status: 400 });
+  const room = redo ? 1 : only ? Math.min(1, Math.max(0, maxTracks(bank) - (bank.tracks || []).length)) : Math.max(0, maxTracks(bank) - (bank.tracks || []).length);
   // Nothing to pay for when there's no room for another track.
   if (!room) throw Object.assign(new Error(`you already have ${(bank.tracks || []).length} tracks, your limit; raise it with "goals --max-tracks" or remove one first`), { status: 400 });
   onStep('draft');
   const ask = only
-    ? `Draft exactly one track, named "${only.name}", aimed at these job titles: ${only.targets.join(', ')}. Make it a complete one-page résumé for those titles. Leave out whole jobs, projects or bullets that don't serve them.`
+    ? `Draft exactly one track, named "${only.name}", aimed at these job titles: ${only.targets.join(', ')}. Make it a complete, full one-page résumé for those titles (follow "Filling one page"). Leave out whole jobs, projects or bullets that don't serve them.${redo ? ' This replaces their current draft of it, which came out short: reuse its approved lines where they fit, and add more of their facts.' : ''}`
     : `Draft this person's tracks. They already have ${(bank.tracks || []).length} track(s); propose only tracks they don't have, at most ${room} more.`;
   const seen = only ? { ...bank, goals: { ...(bank.goals || {}), targetRoles: only.targets } } : bank;
   const { value, usage } = await llm.call('draft', { skill: skill('drafter'), bank: draftContext(seen, now), user: ask, schema: DRAFT_SCHEMA, effort: 'high', maxTokens: 16000 });
@@ -78,7 +89,7 @@ export async function draftTracks({ bank: previous, llm, now = new Date(), onSte
   let added = 0;
   bank.tracks ||= [];
   for (const d of (value.tracks || []).slice(0, room)) {
-    if (bank.tracks.some((t) => squash(t.name) === squash(d.name))) { notes.push(`skipped "${d.name}": you already have a track with that name`); continue; }
+    if (!redo && bank.tracks.some((t) => squash(t.name) === squash(d.name))) { notes.push(`skipped "${d.name}": you already have a track with that name`); continue; }
     const use = (spec) => {
       if (typeof spec.text !== 'string' || !spec.text.trim()) { notes.push('dropped an empty line from the draft'); return null; }
       if (added >= MAX_NEW_LINES && !(bank.lines || []).some((l) => squash(l.text) === squash(spec.text))) { notes.push(`left out (line budget reached): ${spec.text}`); return null; }
@@ -92,10 +103,18 @@ export async function draftTracks({ bank: previous, llm, now = new Date(), onSte
     const bulletIds = (d.bullets || []).map((b) => use({ kind: 'bullet', text: b.text, factIds: b.factIds, roleId: b.roleId, sectionId: b.sectionId })).filter(Boolean);
     const skillsIds = (d.skills || []).map((s) => use({ kind: 'skills', text: s })).filter(Boolean);
     if (!headlineId && !summaryIds.length && !bulletIds.length && !skillsIds.length) { notes.push(`skipped "${d.name}": no usable lines`); continue; }
-    let id = slug(d.name);
-    for (let i = 2; bank.tracks.some((t) => t.id === id); i++) id = `${slug(d.name)}-${i}`;
-    bank.tracks.push({ id, name: d.name, why: d.why || '', status: 'proposed', targets: d.targets || [], headlineId, summaryIds, bulletIds, skillsIds, page: null });
-    made.push(id);
+    if (redo) {
+      // The same version, new lines: it keeps its id (and so its place everywhere) and needs approving again.
+      Object.assign(redo, { why: d.why || redo.why || '', status: 'proposed', headlineId, summaryIds, bulletIds, skillsIds, page: null });
+      made.push(redo.id);
+    } else {
+      let id = slug(d.name);
+      for (let i = 2; bank.tracks.some((t) => t.id === id); i++) id = `${slug(d.name)}-${i}`;
+      bank.tracks.push({ id, name: d.name, why: d.why || '', status: 'proposed', targets: d.targets || [], headlineId, summaryIds, bulletIds, skillsIds, page: null });
+      made.push(id);
+    }
+    const words = pageWords(bank, made[made.length - 1], now);
+    if (words < PAGE_WORDS.min) notes.push(`"${d.name}" came to about ${words} words, short of a full page (${PAGE_WORDS.min} to ${PAGE_WORDS.max}): confirm more facts, then rewrite it`);
   }
   if ((value.tracks || []).length > room) notes.push(`${(value.tracks || []).length - room} more track(s) proposed than you have room for (at most ${maxTracks(bank)})`);
   return { bank, tracks: made, added, notes, usage };

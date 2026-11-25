@@ -523,7 +523,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     else if (op === 'reword') return json(res, 200, { ok: true, ...w.reword(body.id, body.text) });
     else if (op === 'page') w.approve(body.track);
     else if (op === 'notes') return json(res, 200, { ok: true, ...w.addNotes(body.text) });
-    else if (op === 'run') return json(res, 200, { ok: true, run: w.start(body.kind, { name: body.name, targets: body.targets }) });
+    else if (op === 'run') return json(res, 200, { ok: true, run: w.start(body.kind, { name: body.name, targets: body.targets, replace: typeof body.replace === 'string' ? body.replace : null }) });
     else if (op === 'upload') return json(res, 200, { ok: true, ...w.upload({ text: body.text, docx: body.docx }) });
     else if (op === 'confirm-all') return json(res, 200, { ok: true, ...w.confirmAll() });
     return json(res, 200, { ok: true });
@@ -791,7 +791,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         let original = null, toConfirm = 0, run = null, identity = null, progress = {};
         try { const w = shop(); original = w.original(); const st = w.state(); identity = st.identity;
           const byId = new Map(st.lines.map((l) => [l.id, l]));
-          for (const t of st.tracks) progress[t.id] = { total: t.lineIds.length, todo: t.lineIds.filter((id) => { const l = byId.get(id); return !l || l.status !== 'approved' || l.stale; }).length }; toConfirm = st.facts.filter((f) => f.status === 'proposed').length + st.roles.filter((r) => (r.status || 'proposed') === 'proposed').length; run = w.run ? { ...w.run } : null; } catch { /* shown as no original */ }
+          for (const t of st.tracks) progress[t.id] = { words: t.words, total: t.lineIds.length, todo: t.lineIds.filter((id) => { const l = byId.get(id); return !l || l.status !== 'approved' || l.stale; }).length }; toConfirm = st.facts.filter((f) => f.status === 'proposed').length + st.roles.filter((r) => (r.status || 'proposed') === 'proposed').length; run = w.run ? { ...w.run } : null; } catch { /* shown as no original */ }
         return html(renderResumes({ ...page, model: { library, sent, copilot: resumesModel(), original, toConfirm, run, identity, progress } }));
       }
       if (url.pathname === '/tune') return html(renderTune({ ...page, model: tuneModel(url.searchParams) }));

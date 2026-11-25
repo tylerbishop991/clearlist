@@ -36,12 +36,14 @@ function versionCard(t, prog) {
   const p = prog || { total: 0, todo: 0 };
   const decided = p.total - p.todo;
   const status = t.ok ? '<span class="rst ok">Final</span>' : '<span class="rst draft">In review</span>';
+  const w = p.words || 0;
+  const length = w && w < 450 ? `<p class="rshort">Fills ${w < 240 ? 'under half' : 'part'} of a page (about ${w} words). Open it to rewrite it as a full page.</p>` : '';
   const meta = t.ok ? 'Approved: used for every job it fits.' : p.todo ? `${plural(p.todo, 'line')} to decide, then approve the page.` : `Ready to approve: ${esc(t.problems[0] || 'open it to approve the page')}.`;
   return `<article class="rv${t.ok ? ' ok' : ''}" aria-labelledby="r-${esc(t.id)}">
 <a class="rthumb" href="${href}" tabindex="-1" aria-hidden="true">${t.model ? paper(t.model) : ''}</a>
 <div class="rvbody"><header><h2 id="r-${esc(t.id)}">${esc(t.name)}</h2>${status}</header>
 ${t.targets.length ? `<p class="rchips">${t.targets.slice(0, 4).map((x) => `<span>${esc(x)}</span>`).join('')}${t.targets.length > 4 ? `<span>+${t.targets.length - 4}</span>` : ''}</p>` : ''}
-<div class="rprog">${bar(decided, p.total)}<span class="num">${decided}/${p.total}</span></div><p class="rmeta">${meta}</p>
+<div class="rprog">${bar(decided, p.total)}<span class="num">${decided}/${p.total}</span></div><p class="rmeta">${meta}</p>${length}
 <div class="rbtns"><a class="cb" href="${href}">${ICON.cols}Side by side</a>${t.ok ? `<a class="ob icon" href="/resumes/base/${esc(encodeURIComponent(t.id))}" aria-label="Download ${esc(t.name)} as Word">${ICON.down}<span>.docx</span></a>` : ''}</div></div></article>`;
 }
 
@@ -198,6 +200,7 @@ const CSS = `
 .resumes .rchips { margin:0; display:flex; flex-wrap:wrap; gap:6px; } .resumes .rchips span { font:500 12px var(--sans); color:#393D47; background:var(--soft); border:1px solid var(--line); border-radius:999px; padding:2px 9px; }
 .resumes .rprog { display:flex; align-items:center; gap:10px; } .resumes .rbar { flex:1; height:6px; } .resumes .rbar-bg { fill:#EEF0F3; } .resumes .rbar-fg { fill:#101114; } .resumes .rv.ok .rbar-fg { fill:var(--ok); }
 .resumes .rprog .num { font:600 12px var(--mono); color:var(--muted); font-variant-numeric:tabular-nums; }
+.resumes .rshort { margin:0; padding:8px 10px; border-radius:10px; background:var(--warnbg); color:var(--warn); font-size:13px; font-weight:600; text-wrap:pretty; }
 .resumes .rmeta { margin:0; font-size:13.5px; color:var(--muted); text-wrap:pretty; }
 .resumes .rbtns { display:flex; gap:8px; flex-wrap:wrap; margin-top:auto; padding-top:4px; }
 .resumes .rnew { border-style:dashed; border-width:1.5px; box-shadow:none; background:#FBFBFC; } .resumes .rnew:hover { transform:none; box-shadow:none; }

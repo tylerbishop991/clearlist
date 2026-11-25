@@ -81,6 +81,15 @@ ${[...r.errors.map((e) => `<p class="vprob">${esc(e)}</p>`), ...r.flags.map((n) 
 <div class="vacts">${acts}</div></div></li>`;
 }
 
+/** How much of one page this version fills, as a bar (SVG attributes only) and in words. */
+function fill(t) {
+  const w = t.words || 0, p = t.page || { min: 450, target: 475, max: 650 };
+  const pct = Math.min(100, Math.round((100 * w) / p.target));
+  const short = w < p.min, long = w > p.max;
+  const say = short ? (pct < 40 ? 'Under half a page' : pct < 75 ? 'About half to three quarters of a page' : 'Almost a full page') : long ? 'Over one page' : 'A full page';
+  return `<div class="vfill${short || long ? ' warn' : ''}"><div><b>${say}</b><small class="num">about ${w} words · a full page is ${p.target} to ${p.max - 50}</small></div><svg class="vfillbar" viewBox="0 0 100 8" preserveAspectRatio="none" role="img" aria-label="${pct}% of a page"><rect width="100" height="8" rx="4" class="vfb-bg"/><rect width="${pct}" height="8" rx="4" class="vfb-fg"/></svg>${short ? `<button type="button" class="cb sm" data-rewrite="${esc(t.id)}">Rewrite to fill the page (AI, up to $2.50)</button>` : ''}</div>`;
+}
+
 const GROUP = (r) => (r.kind === 'headline' ? 'Header' : r.kind === 'summary' ? 'Summary' : r.kind === 'skills' ? 'Skills' : r.where || 'Experience');
 
 export function renderVersion({ status, nav, now, nonce, model }) {
@@ -98,7 +107,7 @@ export function renderVersion({ status, nav, now, nonce, model }) {
   const body = `<style nonce="${nonce}">${CSS}</style><div class="board vers" data-track="${esc(t.id)}">
 <p class="crumbs"><a href="/resumes">Résumés</a> / <span>${esc(t.name)}</span></p>
 <div class="vhero"><div><h1>${esc(t.name)} <span class="vpill ${t.ok ? 'confirmed' : 'proposed'}">${t.ok ? 'Final' : 'In review'}</span></h1>
-<p class="vchips">${t.targets.map((x) => `<span>${esc(x)}</span>`).join('') || '<span>No titles yet</span>'}</p></div>
+<p class="vchips">${t.targets.map((x) => `<span>${esc(x)}</span>`).join('') || '<span>No titles yet</span>'}</p>${fill(t)}</div>
 <div class="vprogress">${ring(cmp.rows.length - todo, cmp.rows.length)}<div><b><span data-left>${todo}</span> to decide</b><small>of ${plural(cmp.rows.length, 'line')}</small></div><div class="vapprove">${approve}</div></div></div>
 ${runLine(run)}${cmp.original ? '' : '<p class="vprob vbanner">Upload your original résumé on the Résumés tab to see this version beside it. Until then the left side is empty.</p>'}
 <div class="vtools"><div class="vfilters" role="group" aria-label="Show">${chip('all', 'All', cmp.rows.length)}${chip('todo', 'To decide', todo, 'c-todo')}${chip('same', 'Same', counts.same, 'c-same')}${chip('reworded', 'Reworded', counts.reworded, 'c-rew')}${chip('adds', 'Adds words', counts.adds, 'c-add')}${chip('new', 'New claim', counts.new, 'c-new')}</div>
@@ -178,6 +187,8 @@ root.addEventListener('click', async (e) => {
   const fb = e.target.closest('button[data-fact]'); if (fb) return send('/api/resume/fact', { id: fb.dataset.fact, decision: fb.dataset.decision }, fb.dataset.decision === 'confirmed' ? 'Confirmed' : 'Rejected', fb);
   const ca = e.target.closest('button[data-confirm-all]');
   if (ca) return send('/api/resume/confirm-all', {}, (o) => 'Confirmed ' + o.facts + ' fact(s)' + (o.left.length ? '; ' + o.left.length + ' need a look' : '') + '. Confirm each job yourself.', ca);
+  const rw = e.target.closest('button[data-rewrite]');
+  if (rw) { if (!confirm('This makes a paid AI call (at most $2.50) to rewrite this version as a full page. Lines you approved are reused where they fit; you go through the rest here. Go ahead?')) return; return send('/api/resume/run', { kind: 'version', replace: rw.dataset.rewrite }, 'Rewriting it now. This page updates when it is ready.', rw); }
   const s = e.target.closest('button[data-run-start]');
   if (s) { if (!confirm('This makes a paid AI call (at most $2.50). Go ahead?')) return; return send('/api/resume/run', { kind: s.dataset.runStart }, 'Started. This page updates when it finishes.', s); }
 });
@@ -211,6 +222,9 @@ const CSS = `
 .vers .vprogress { display:flex; align-items:center; gap:12px; flex-wrap:wrap; background:#FFFFFF; border:1px solid var(--line); border-radius:20px; padding:10px 16px 10px 10px; box-shadow:var(--shadow); }
 .vers .vprogress b, .vers .vbarl b { display:block; font:700 16px var(--sans); color:var(--ink); font-variant-numeric:tabular-nums; } .vers .vprogress small, .vers .vbarl small { display:block; font-size:12.5px; color:var(--muted); }
 .vers .vapprove { display:grid; gap:4px; justify-items:start; } .vers .vwhy { font-size:12px; color:var(--muted); max-width:260px; text-wrap:pretty; } .vers .vdone { font:600 14px var(--sans); color:var(--ok); }
+.vers .vfill { margin-top:12px; display:grid; grid-template-columns:auto minmax(120px, 220px) auto; align-items:center; gap:8px 14px; } .vers .vfill b { display:block; font:700 14px var(--sans); color:var(--ink); } .vers .vfill small { display:block; font-size:12.5px; color:var(--muted); }
+.vers .vfillbar { width:100%; height:8px; } .vers .vfb-bg { fill:#EEF0F3; } .vers .vfb-fg { fill:var(--ok); } .vers .vfill.warn .vfb-fg { fill:#C98A1B; } .vers .vfill.warn b { color:var(--warn); }
+@media (max-width:700px) { .vers .vfill { grid-template-columns:minmax(0,1fr); } }
 .vers .vring { flex:none; } .vers .vring-bg { fill:none; stroke:#EEF0F3; stroke-width:6; } .vers .vring-fg { fill:none; stroke:var(--ok); stroke-width:6; stroke-linecap:round; } .vers .vring-t { font:700 11px var(--sans); fill:var(--ink); font-variant-numeric:tabular-nums; }
 .vers .vpill { display:inline-block; font:600 11px var(--mono); letter-spacing:.06em; text-transform:uppercase; border-radius:999px; padding:3px 9px; vertical-align:middle; background:#EEF0F3; color:#393D47; }
 .vers .vpill.confirmed, .vers .vpill.approved { background:var(--okbg); color:var(--ok); } .vers .vpill.proposed { background:var(--warnbg); color:var(--warn); } .vers .vpill.rejected { background:var(--badbg); color:var(--bad); }

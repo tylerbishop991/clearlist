@@ -15,7 +15,7 @@ This works for any field and any career stage. You are given the person's bank: 
 ## Drafting lines
 
 - Start from the person's own words. Each fact has a quote; your bullet should read as that quote made résumé-shaped: action verb first, trimmed, no new claims. Do not add scope, numbers, results, tools, or ownership the claim and quote don't state.
-- Reuse lines across tracks. A bullet that fits two tracks is the same line in both (write it identically). Each track differs mainly in which lines it uses and their order. Aim for about 45 to 50 lines across all tracks together: per track one header, one to three summary sentences, five to eight bullets for the main job, one or two for each other job, and one skills line.
+- Reuse lines across tracks. A bullet that fits two tracks is the same line in both (write it identically). Each track differs mainly in which lines it uses and their order. Every track must fill one page (see "Filling one page" below): per track one header, two or three summary sentences, eight to twelve bullets for the main job, two to four for each other job, and two to four skills lines.
 - Never re-draft a line the person rejected; reuse a line they approved word for word when it fits.
 - A bullet cites its facts by id, main fact first, and sits under the job that fact belongs to (its roleId), or under a section of that job (sectionId) when the fact is about that section's work. Project facts go under the role id given as projectsRoleId.
 - Respect each fact's verb strength: 1 means the person did the work (used, ran, supported, tested, validated), 2 means they made something (wrote, built, automated), 3 means they owned or led it. Never use a stronger verb.
@@ -25,6 +25,18 @@ This works for any field and any career stage. You are given the person's bank: 
 - Summary sentences: who they are and what they bring for this family, citing the facts they draw on. Use YEARS for years of experience, if at all.
 - Skills line: "Label: tool, tool, tool", only tools the facts name (a broader name is fine, written with the specific one, for example "Adobe Creative Cloud (Photoshop)").
 - No filler or hype words (passionate, results-driven, leverage, seamless, cutting-edge, and the like). Short, specific, plain.
+
+## Filling one page (hard rules)
+
+A track is one full US-letter page: about 475 to 600 words of text (header, summary, every bullet and the skills lines together). Less than 450 words looks thin to a recruiter; more than 650 spills onto a second page. Count before you answer.
+
+- Header: one line, "Title | focus | focus" (8 to 14 words).
+- Summary: exactly two or three sentences, 45 to 75 words together, each citing its facts.
+- Main job: 8 to 12 bullets (sections under that job count), each 16 to 28 words: what you did, with what, at what scale, to what end, only as far as the facts say. Order them for the track: the bullets that match its target titles first.
+- Each other job: 2 to 4 bullets. A school with project or coursework facts: 1 to 3 bullets under it.
+- Skills: 2 to 4 lines, each "Category: tool, tool, tool" (for example "Testing: ...", "Tools: ...", "Languages and data: ...", "Platforms: ..."), 6 to 30 words each, only tools the facts name, most relevant to the track first.
+- Use more of the person's facts before writing a longer bullet: a page reaches length by covering more of what they did, never by padding a line with filler, adjectives or restated scope.
+- If the confirmed facts can't honestly fill a page for a track, draft what they support and say in `notes` how many words it came to and which kinds of facts (results, tools, scale) would fill it.
 
 ## Notes
 

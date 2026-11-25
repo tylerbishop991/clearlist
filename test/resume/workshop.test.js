@@ -300,3 +300,31 @@ test('notes files never overwrite each other, even saved in the same millisecond
     assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'resume', 'sources.json'), 'utf8')).length, 2);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('a full page: the drafter is told the rules, a short version says so, and Rewrite replaces it in place', async () => {
+  const { skill, draftTracks, pageWords, PAGE_WORDS } = await import('../../server/resume/agent.js');
+  const rules = skill('drafter');
+  assert.match(rules, /## Filling one page \(hard rules\)/);
+  assert.match(rules, /475 to 600 words/);
+  assert.match(rules, /8 to 12 bullets/);
+  const bank = bankWithFinalTrack(new Date(NOW));
+  const words = pageWords(bank, 'qa', new Date(NOW));
+  assert.ok(words > 50 && words < PAGE_WORDS.min, `the sample page is short (${words})`);
+  // Rewrite: the model's single track replaces the version's lines; it keeps its id and needs approving again.
+  let asked = '';
+  const llm = { spent: 0, call: async (step, { user }) => { asked = user; return { value: { tracks: [{ name: 'x', why: 'w', targets: [], headline: 'QA Analyst | Regression testing', summary: [], bullets: [{ roleId: 'qa', sectionId: null, factIds: ['F1'], text: bank.facts[0].variants[0] }], skills: [] }], notes: [] }, usage: {} }; } };
+  const out = await draftTracks({ bank, llm, now: new Date(NOW), only: { name: 'Backend QA', targets: ['QA Analyst'], replace: 'qa' } });
+  assert.match(asked, /replaces their current draft of it, which came out short/);
+  assert.deepEqual(out.tracks, ['qa']);
+  assert.equal(out.bank.tracks.length, bank.tracks.length, 'no second version');
+  const t = out.bank.tracks.find((x) => x.id === 'qa');
+  assert.equal(t.status, 'proposed');
+  assert.equal(t.page, null);
+  assert.ok(out.notes.some((n) => /short of a full page/.test(n)), 'a short result says so');
+  // Over HTTP: the version page shows how much of a page it fills and offers the rewrite.
+  const C = await boot();
+  const page = (await C.req('GET', '/resumes/version/qa')).text;
+  assert.match(page, /<div class="vfill warn"><div><b>(Under half a page|About half to three quarters of a page|Almost a full page)<\/b>/);
+  assert.match(page, /data-rewrite="qa">Rewrite to fill the page/);
+  assert.match((await C.req('GET', '/resumes')).text, /<p class="rshort">Fills/);
+});

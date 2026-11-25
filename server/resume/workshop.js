@@ -8,6 +8,7 @@ import path from 'node:path';
 import { loadBank, saveBank, setStatus, quoteProblems, metadataProblems, conflicts, shapeProblems } from './facts.js';
 import { addLine, setLineStatus, approvalProblem } from './lines.js';
 import { trackPage, approvePage } from './tracks.js';
+import { pageWords, PAGE_WORDS } from './agent.js';
 import { unzip, partsOf } from '../tune/docx.js';
 import { lemma } from './vocab.js';
 
@@ -141,7 +142,7 @@ export function workshop({ dir, llm, propose, draft, now = () => new Date() }) {
     const tracks = (bank.tracks || []).map((t) => {
       let p = null;
       try { p = trackPage(bank, t.id, { preview: true, now: now() }); } catch (err) { return { id: t.id, name: t.name, targets: t.targets || [], ok: false, todo: [err.message], lineIds: lineIdsOf(t), approved: false }; }
-      return { id: t.id, name: t.name, why: t.why || '', targets: t.targets || [], ok: p.ok, approved: p.pageApproved, todo: p.problems, lineIds: lineIdsOf(t), model: p.model };
+      return { id: t.id, name: t.name, why: t.why || '', targets: t.targets || [], ok: p.ok, approved: p.pageApproved, todo: p.problems, lineIds: lineIdsOf(t), model: p.model, words: pageWords(bank, t.id, now()) };
     });
     return { identity: bank.identity, goals: bank.goals || { targetRoles: [], notes: '' }, roles: bank.roles, facts, lines, tracks,
       conflicts: conflicts(bank).map((c) => c.problem), notes: knownSources(dir).map((f) => path.basename(f)), run, shape: shapeProblems(bank) };
@@ -333,20 +334,26 @@ export function workshop({ dir, llm, propose, draft, now = () => new Date() }) {
     const left = olines.filter((o) => !o.heading && !used.has(o.n) && (o.n > firstHeading || firstHeading === Infinity) && o.section !== 'skills' && o.section !== 'education');
     let page = null;
     try { page = trackPage(bank, trackId, { preview: true, now: now() }); } catch { page = null; }
-    return { track: { id: t.id, name: t.name, targets: t.targets || [], ok: Boolean(page?.ok), todo: page?.problems || [], approved: Boolean(page?.pageApproved), model: page?.model || null },
+    return { track: { id: t.id, name: t.name, targets: t.targets || [], ok: Boolean(page?.ok), todo: page?.problems || [], approved: Boolean(page?.pageApproved), model: page?.model || null, words: pageWords(bank, t.id, now()), page: PAGE_WORDS },
       original: orig, rows, left: left.map((o) => ({ section: o.section, text: o.text })) };
   }
 
   /** Start an AI step in the background; the page polls state().run. One at a time, under the lock. */
-  function start(kind, { cap = 2.5, name = '', targets = [] } = {}) {
+  function start(kind, { cap = 2.5, name = '', targets = [], replace = null } = {}) {
     if (!['propose', 'draft', 'version'].includes(kind)) throw bad('which step?');
     let only = null;
+    if (kind === 'version' && replace) {
+      // Rewrite an existing version (for example one that came out short): same name, same titles.
+      const t = (loadBank(dir).tracks || []).find((x) => x.id === replace);
+      if (!t) throw bad('no such version');
+      name = t.name; targets = t.targets || [];
+    }
     if (kind === 'version') {
       const n = typeof name === 'string' ? name.replace(/\s+/g, ' ').trim() : '';
       const ts = (Array.isArray(targets) ? targets : []).map((x) => String(x).replace(/\s+/g, ' ').trim()).filter(Boolean).slice(0, 6);
       if (!n || n.length > 60) throw bad('name the version (up to 60 characters), for example App Support');
       if (!ts.length || ts.some((x) => x.length > 80)) throw bad('name at least one job title it is aimed at');
-      only = { name: n, targets: ts };
+      only = { name: n, targets: ts, ...(replace ? { replace: String(replace) } : {}) };
     }
     if (run?.state === 'running') throw bad('an AI step is already running', 409);
     assertUnlocked(dir);
@@ -355,8 +362,8 @@ export function workshop({ dir, llm, propose, draft, now = () => new Date() }) {
     if (p.length) throw bad(`fix the bank first (nothing was sent): ${p[0]}`);
     if (kind === 'propose' && !knownSources(dir).length) throw bad('add your notes first');
     if (kind === 'draft' && !(bank0.goals?.targetRoles || []).length) throw bad('say which roles you are aiming for first');
-    if (only && (bank0.tracks || []).some((x) => x.name.toLowerCase() === only.name.toLowerCase())) throw bad(`you already have a version named ${only.name}`);
-    run = { kind, state: 'running', message: kind === 'propose' ? 'Reading your résumé and notes…' : only ? `Writing the ${only.name} version…` : 'Drafting résumés…', spent: 0, at: now().toISOString(), track: null };
+    if (only && !only.replace && (bank0.tracks || []).some((x) => x.name.toLowerCase() === only.name.toLowerCase())) throw bad(`you already have a version named ${only.name}`);
+    run = { kind, state: 'running', message: kind === 'propose' ? 'Reading your résumé and notes…' : only ? `${only.replace ? 'Rewriting' : 'Writing'} the ${only.name} version…` : 'Drafting résumés…', spent: 0, at: now().toISOString(), track: null };
     const mine = run;
     (async () => {
       let client = null;
