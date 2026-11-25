@@ -19,7 +19,7 @@ function lineRow(l) {
   const btns = `<div class="bbtn">${l.status !== 'approved' || l.stale ? `<button type="button" class="cb sm" data-line="${esc(l.id)}" data-decision="approved"${l.errors.length ? ' data-force' : ''}>${l.errors.length ? 'Approve anyway' : 'Approve'}</button>` : ''}${l.status !== 'rejected' ? `<button type="button" class="ob sm" data-line="${esc(l.id)}" data-decision="rejected">Reject</button>` : ''}<button type="button" class="ob sm" data-reword="${esc(l.id)}">Reword</button></div>`;
   return `<li class="bl ${esc(l.status)}${l.stale ? ' stale' : ''}" id="line-${esc(l.id)}"${l.status === 'proposed' || l.stale ? ' data-todo' : ''}${l.errors.length ? ' data-errors' : ''}><div><p class="bk"><span class="bst">${esc(state)}</span>${esc(KIND[l.kind] || l.kind)}${l.where ? ` · ${esc(l.where)}` : ''}</p>
 <p class="btext">${words(l.words)}</p>${l.quotes.length ? `<small>${l.quotes.map((q) => `${esc(q.id)}: “${esc(q.quote)}”`).join(' · ')}</small>` : ''}
-${[...l.errors.map((e) => `<p class="bprob">${esc(e)}</p>`), ...l.flags.map((n) => `<p class="bflag">${esc(n)}</p>`), l.stale ? `<p class="bflag">${esc(l.stale)}</p>` : ''].join('')}
+${[...l.errors.map((e) => `<p class="bprob">${esc(e)}</p>`), ...l.flags.map((n) => `<p class="bflag">${esc(n)}</p>`), l.stale ? `<p class="bflag bstale">${esc(l.stale)}</p>` : ''].join('')}
 <form class="brew" data-rewordform="${esc(l.id)}" hidden><label for="rw-${esc(l.id)}">Your wording</label><textarea id="rw-${esc(l.id)}" name="text" rows="2" maxlength="400">${esc(l.words.map((x) => x.w).join(''))}</textarea><button class="cb sm" type="submit">Save as a new line</button></form></div>${btns}</li>`;
 }
 
@@ -39,16 +39,16 @@ export function renderBuild({ status, nav, now, nonce, model }) {
       .sort((a, b) => Number(b.status === 'proposed' || Boolean(b.stale)) - Number(a.status === 'proposed' || Boolean(a.stale)));
   const tracks = t ? [t] : state.tracks;
 
-  const steps = t ? '' : `<section class="card bstep" id="notes" data-panel aria-labelledby="h-notes"><h2 id="h-notes" class="cardh">1 · Your notes</h2>
+  const steps = t ? '' : `<section class="card bstep" id="notes" data-panel aria-labelledby="h-notes"><h2 id="h-notes" class="cardh" tabindex="-1">1 · Your notes</h2>
 <p class="bnote">Paste what you've done: jobs, dates, tools, results, in your own words. Facts are only ever taken from what's here, quoted word for word.${state.notes.length ? ` Notes so far: ${esc(state.notes.join(', '))}.` : ''}</p>
 <form class="bform" data-notes><label for="b-notes" class="vh">Your notes</label><textarea id="b-notes" name="text" rows="6" maxlength="60000" placeholder="2025-2026, SRE coverage at the telecom: on call for…"></textarea><div class="bbtn"><button class="ob" type="submit">Save notes</button><button class="cb" type="button" data-run-start="propose">Read notes into facts (AI, up to $2.50)</button></div></form></section>
-<section class="card bstep" id="facts" data-panel aria-labelledby="h-facts"><h2 id="h-facts" class="cardh">2 · Facts · <span data-left="facts">${proposed.length + rolesTodo.length}</span> to review</h2>
+<section class="card bstep" id="facts" data-panel aria-labelledby="h-facts"><h2 id="h-facts" class="cardh" tabindex="-1">2 · Facts · <span data-left="facts">${proposed.length + rolesTodo.length}</span> to review</h2>
 <p class="bnote">Confirm what's true as quoted. A rejected fact never reaches a résumé. A fact is used only once its job (or school) is confirmed too.</p>
 ${(state.roles || []).length ? `<h3 class="bh3">Jobs and schooling · ${rolesTodo.length} to review</h3><ul class="blist">${state.roles.map(roleRow).join('')}</ul><h3 class="bh3">Facts</h3>` : ''}
 ${proposed.length ? `<ul class="blist">${proposed.map(factRow).join('')}</ul>` : '<p class="bnote">Nothing waiting.</p>'}
 ${others.length ? `<button type="button" class="ob sm bmore" data-toggle="decided" aria-expanded="false">Show ${plural(others.length, 'fact')} already decided</button><ul class="blist" id="decided" hidden>${others.map(factRow).join('')}</ul>` : ''}
 ${state.conflicts.length ? `<p class="bprob">${esc(state.conflicts.join('; '))}</p>` : ''}</section>
-<section class="card bstep" id="goals" data-panel aria-labelledby="h-goals"><h2 id="h-goals" class="cardh">3 · You, and the roles you're aiming for</h2>
+<section class="card bstep" id="goals" data-panel aria-labelledby="h-goals"><h2 id="h-goals" class="cardh" tabindex="-1">3 · You, and the roles you're aiming for</h2>
 <form class="bform" data-identity><label for="b-name">Your name</label><textarea id="b-name" name="name" rows="1" maxlength="80">${esc(state.identity?.name || '')}</textarea>
 <label for="b-head">Header line (under your name)</label><textarea id="b-head" name="headline" rows="1" maxlength="160">${esc(state.identity?.headlineDefault || '')}</textarea>
 <label for="b-contact">Contact, one per line (city, email, phone, LinkedIn)</label><textarea id="b-contact" name="contact" rows="3" maxlength="800">${esc((state.identity?.contact || []).join('\n'))}</textarea>
@@ -59,12 +59,12 @@ ${state.conflicts.length ? `<p class="bprob">${esc(state.conflicts.join('; '))}<
 <p class="bnote">The draft proposes résumés and their lines from your confirmed facts only. Nothing is used until you approve it below.</p></section>`;
 
   const linesTodo = lines.filter((l) => l.status === 'proposed' || l.stale).length;
-  const lineSec = `<section class="card bstep" id="lines" data-panel aria-labelledby="h-lines"><h2 id="h-lines" class="cardh">${t ? '' : '4 · '}Lines${t ? ` on ${esc(t.name)}` : ''} · <span data-left="lines">${linesTodo}</span> to review</h2>
+  const lineSec = `<section class="card bstep" id="lines" data-panel aria-labelledby="h-lines"><h2 id="h-lines" class="cardh" tabindex="-1">${t ? '' : '4 · '}Lines${t ? ` on ${esc(t.name)}` : ''} · <span data-left="lines">${linesTodo}</span> to review</h2>
 <p class="bnote">Highlighted words aren't in the facts a line cites: check they're true. Reword writes a new line in the same place, for you to approve.</p>
 ${lines.length ? `<div class="bcardbar"><span class="bpos" data-pos aria-live="polite"></span><div class="bbtn"><button type="button" class="ob sm" data-move="-1" aria-label="Previous line">← Previous</button><button type="button" class="ob sm" data-move="1" aria-label="Next line">Next →</button><button type="button" class="ob sm" data-all aria-pressed="false">Show all</button></div></div>
 <p class="bkeys">Keys: <kbd>a</kbd> approve · <kbd>r</kbd> reject · <kbd>e</kbd> reword · <kbd>j</kbd>/<kbd>k</kbd> next and previous</p>
 <ul class="blist bcards" data-cards>${lines.map(lineRow).join('')}</ul>` : '<p class="bnote">No lines yet. Draft résumés first, or add notes and facts.</p>'}</section>`;
-  const pageSec = `<section class="card bstep" id="pages" data-panel aria-labelledby="h-pages"><h2 id="h-pages" class="cardh">${t ? '' : '5 · '}${t ? 'The page' : 'Pages'}</h2>
+  const pageSec = `<section class="card bstep" id="pages" data-panel aria-labelledby="h-pages"><h2 id="h-pages" class="cardh" tabindex="-1">${t ? '' : '5 · '}${t ? 'The page' : 'Pages'}</h2>
 ${tracks.length ? `<ul class="blist">${tracks.map((x) => `<li class="bt"><div><p><b>${esc(x.name)}</b> ${x.ok ? '<span class="bst approved">final</span>' : x.approved ? '' : '<span class="bst proposed">not approved</span>'}</p><small>${x.targets.length ? `Aimed at ${esc(x.targets.join(', '))}` : ''}</small>${x.todo.length ? `<p class="bflag">To do: ${esc(x.todo.slice(0, 4).join('; '))}${x.todo.length > 4 ? '…' : ''}</p>` : ''}</div><div class="bbtn">${!x.ok && !x.todo.length ? `<button type="button" class="cb sm" data-page="${esc(x.id)}">Approve the page</button>` : ''}${t ? '' : `<a class="ob sm" href="/resumes/build?track=${esc(encodeURIComponent(x.id))}">Edit</a>`}</div>${x.model ? `<div class="bprev">${paper(x.model)}</div>` : ''}</li>`).join('')}</ul>` : '<p class="bnote">No résumés yet.</p>'}
 <p class="bnote">A page is used for jobs only once you approve it as a whole, after every line on it is approved.</p></section>`;
 
@@ -86,12 +86,14 @@ ${runLine}${state.shape.length ? `<p class="bprob">${esc(state.shape[0])}</p>` :
 const JS = `const root = document.querySelector('.build');
 const panels = [...root.querySelectorAll('[data-panel]')];
 // One step on screen at a time; the address keeps it (#lines), so a reload comes back to it.
+let dirty = false; // a line decided in place: pages and counts elsewhere are recomputed by the server on the next step
 function go(id, focus) {
   if (!panels.some((p) => p.id === id)) id = root.dataset.start;
+  if (dirty && id !== 'lines') { location.hash = id; return location.reload(); }
   for (const p of panels) p.hidden = p.id !== id;
   root.querySelectorAll('.bsteps button[data-goto]').forEach((b) => { if (b.dataset.goto === id) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current'); });
   history.replaceState(null, '', '#' + id);
-  if (focus) root.querySelector('.bsteps').scrollIntoView({ block: 'start' });
+  if (focus) { root.querySelector('.bsteps').scrollIntoView({ block: 'start' }); const h = root.querySelector('#' + id + ' h2'); if (h) h.focus({ preventScroll: true }); }
 }
 go(location.hash.slice(1) || root.dataset.start);
 const done = (msg) => { store.set('clearlist.toast', { msg }); location.reload(); };
@@ -135,13 +137,18 @@ async function decide(btn, kind) {
   const id = kind === 'line' ? btn.dataset.line : btn.dataset.fact;
   const decision = btn.dataset.decision;
   if (kind === 'line' && btn.hasAttribute('data-force') && !confirm('This line has problems listed under it. Approve it as written anyway?')) return;
-  btn.disabled = true;
+  const sibs = [...li.querySelectorAll('.bbtn button')];
+  sibs.forEach((b) => { b.disabled = true; });
   try { await post(kind === 'line' ? '/api/resume/line' : '/api/resume/fact', kind === 'line' ? { id, decision, force: btn.hasAttribute('data-force') } : { id, decision }); }
-  catch (err) { toast('Not saved: ' + err.message); btn.disabled = false; return; }
+  catch (err) { toast('Not saved: ' + err.message); sibs.forEach((b) => { b.disabled = false; }); return; }
+  // A fact or a job decides which lines and pages still stand: the server recomputes them all.
+  if (kind !== 'line') return done(decision === 'confirmed' ? 'Confirmed' : 'Rejected');
+  dirty = true;
   const good = decision === 'approved' || decision === 'confirmed';
   li.classList.remove('proposed', 'approved', 'rejected', 'confirmed', 'stale');
   li.classList.add(decision);
   li.querySelector('.bst').textContent = decision;
+  if (decision === 'approved') { const st = li.querySelector('.bstale'); if (st) st.remove(); }
   if (li.hasAttribute('data-todo')) { li.removeAttribute('data-todo'); lessToDo(kind === 'line' ? 'lines' : 'facts'); }
   const box = li.querySelector('.bbtn'); box.textContent = '';
   if (kind === 'line') {
@@ -149,10 +156,8 @@ async function decide(btn, kind) {
       : button('cb sm', Object.assign({ 'data-line': id, 'data-decision': 'approved' }, li.hasAttribute('data-errors') ? { 'data-force': '' } : {}), li.hasAttribute('data-errors') ? 'Approve anyway' : 'Approve'));
     box.append(button('ob sm', { 'data-reword': id }, 'Reword'));
     toast(good ? 'Approved' : 'Rejected');
-    if (!all) setTimeout(nextTodo, 350); else showCard(at);
-  } else {
-    box.append(good ? button('ob sm', { 'data-fact': id, 'data-decision': 'rejected' }, 'Reject') : button('cb sm', { 'data-fact': id, 'data-decision': 'confirmed' }, 'Confirm'));
-    toast(good ? 'Confirmed' : 'Rejected');
+    const focusCard = () => { const b = cards[at].querySelector('.bbtn button'); if (b) b.focus(); };
+    if (!all) setTimeout(() => { nextTodo(); focusCard(); }, 350); else { showCard(at); box.querySelector('button').focus(); }
   }
 }
 
@@ -178,6 +183,8 @@ root.addEventListener('click', (e) => {
 document.addEventListener('keydown', (e) => {
   const panel = root.querySelector('#lines');
   if (!panel || panel.hidden || !cards.length || e.metaKey || e.ctrlKey || e.altKey || e.target.closest('input, textarea, select, [contenteditable]')) return;
+  if (e.repeat && /^[are]$/.test(e.key)) return; // a held key must not approve line after line
+  if (all && /^[are]$/.test(e.key)) return; // with every line showing, use the buttons on the line you mean
   const pick = (sel) => cards[at].querySelector(sel);
   if (e.key === 'j' || e.key === 'ArrowRight') { e.preventDefault(); showCard(at + 1); }
   else if (e.key === 'k' || e.key === 'ArrowLeft') { e.preventDefault(); showCard(at - 1); }

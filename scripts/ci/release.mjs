@@ -53,7 +53,10 @@ export function release({ install = false } = {}) {
     if (!exists) {
       const t = sh('git', ['tag', '-a', tag, '-m', tag, sha]);
       const p = t.status === 0 ? sh('git', ['push', 'origin', `refs/tags/${tag}`]) : t;
-      if (p.status !== 0) { process.stdout.write(`Tagging with git failed too: ${(p.stderr || '').trim()}\n`); return false; }
+      if (p.status !== 0) {
+        if (t.status === 0) sh('git', ['tag', '-d', tag]); // never leave a tag only here: the next run would think it shipped
+        process.stdout.write(`Tagging with git failed too: ${(p.stderr || '').trim()}\n`); return false;
+      }
     }
     process.stdout.write(`Tagged ${tag} with git instead (no GitHub Release page; add one later with gh release create ${tag} --verify-tag --generate-notes).\n`);
   }
