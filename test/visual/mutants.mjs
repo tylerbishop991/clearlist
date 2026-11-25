@@ -70,7 +70,7 @@ try {
     fs.writeFileSync(file, m);
     // A run that crashes (not a pass or a test failure) can leave the fixture server holding its
     // ports, which would fail every later run: free them and try that mutant once more.
-    const run = () => spawnSync('npx', ['playwright', 'test', '-c', 'test/visual/playwright.config.mjs', '--reporter=line', `--project=${project}`], { cwd: root, encoding: 'utf8', shell: true, maxBuffer: 64 * 1024 * 1024 });
+    const run = () => spawnSync('npx', ['playwright', 'test', '-c', 'test/visual/playwright.config.mjs', '--reporter=line', '--retries=0', `--project=${project}`], { cwd: root, encoding: 'utf8', shell: true, maxBuffer: 64 * 1024 * 1024 });
     let r = run();
     if (r.status !== 0 && r.status !== 1) { freeFixturePorts(); r = run(); }
     freeFixturePorts();
