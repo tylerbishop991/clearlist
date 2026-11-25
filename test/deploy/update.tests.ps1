@@ -41,7 +41,7 @@ function Release([string]$version, [scriptblock]$change) {
 }
 function Update([string[]]$extra, [string]$remote = $bare) {
   $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-  $args2 = @('-NoProfile', '-File', (Join-Path $work 'scripts\update.ps1'), '-Root', $root, '-DataDir', $data, '-Remote', $remote, '-BusyPattern', 'no-such-process-zz') + $extra
+  $args2 = @('-NoProfile', '-File', (Join-Path $work 'scripts\update.ps1'), '-Root', $root, '-DataDir', $data, '-Remote', $remote, '-BusyPattern', 'no-such-process-zz', '-PagePort', '4396') + $extra
   $out = & powershell @args2 2>&1 | ForEach-Object { "$_" }
   $code = $LASTEXITCODE; $ErrorActionPreference = $eap
   $status = Get-Content (Join-Path $data 'update-status.json') -Raw | ConvertFrom-Json

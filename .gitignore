@@ -9,3 +9,4 @@ data/*
 data/logs/
 data/cache/
 .visual/
+.ci/
