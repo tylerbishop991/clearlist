@@ -101,7 +101,12 @@ export function tuneService({ dir, store, now = () => new Date().toISOString(), 
       const name = (id) => l.bases.find((b) => b.id === id)?.name || id;
       const ranking = m.ranking.map((r) => ({ id: r.trackId, name: name(r.trackId), score: r.score, dontHave: r.dontHave }));
       const best = m.best ? { id: m.best.trackId, name: name(m.best.trackId) } : null;
-      return { verdict: m.verdict, why: [...(m.reasons || []), ...explain(m.best, m.ranking[1], name)], best, ranking };
+      // The matcher's cautions first (as sentences), then its numbers; "you lack N of M" is the
+      // same count as the tools line, so it is left to that line.
+      const ex = explain(m.best, m.ranking[1], name);
+      const cautions = (m.reasons || []).filter((r) => !(/^you lack /.test(r) && ex.some((e) => e.includes('tools the posting requires'))))
+        .map((r) => r.charAt(0).toUpperCase() + r.slice(1));
+      return { verdict: m.verdict, why: [...cautions, ...ex], best, ranking };
     } catch {
       return null;
     }

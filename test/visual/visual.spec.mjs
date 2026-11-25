@@ -452,3 +452,27 @@ test('Today: a job to check before applying says so beside the decision, and the
   expect(flagged[0].check).toMatch(/^Check before applying: reposted 2 times in 90 days\. Open the posting/);
   expect(flagged[0].gap, 'the check sits right beside the decision buttons').toBeLessThan(info.project.name.startsWith('phone') ? 24 : 200);
 });
+
+test('Today: the résumé hub loads the tuned résumé, follows the picker, and stays quiet on phones', async ({ page }, info) => {
+  test.skip(!['desktop-light', 'phone-light'].includes(info.project.name), 'one desktop and one phone');
+  const briefs = [];
+  page.on('request', (r) => { if (r.url().endsWith('/api/tune/brief')) briefs.push(JSON.parse(r.postData() || '{}')); });
+  await page.goto('/');
+  if (info.project.name.startsWith('phone')) {
+    await page.waitForTimeout(600);
+    expect(briefs, 'no tuning for a hub nobody sees').toEqual([]);
+    return;
+  }
+  const hub = page.locator('.tdside:not([hidden]) .rhub');
+  await expect(hub.locator('[data-hub-tune] .rhk').first()).toContainText(/^Tuned /);
+  await expect(hub.locator('[data-hub-picked]')).toBeHidden();
+  const sel = page.locator('.pane:not([hidden]) select[data-res-base]');
+  const other = await sel.locator('option:not([selected])').first().getAttribute('value');
+  const otherName = await sel.locator(`option[value="${other}"]`).getAttribute('data-name');
+  await sel.selectOption(other);
+  await expect(hub.locator('[data-hub-name]')).toHaveText(otherName);
+  await expect(hub.locator('[data-hub-picked]')).toBeVisible();
+  await expect(hub.locator('.rhwhy')).toBeHidden();
+  await expect(hub.locator('[data-hub-tune] .rhk').first()).toContainText(`Tuned ${otherName}`);
+  expect(briefs.map((b) => b.base)).toEqual([await page.locator('.tdside:not([hidden]) .rhub').getAttribute('data-base'), other]);
+});

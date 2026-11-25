@@ -456,6 +456,7 @@ function show(i, dir) {
 const hubDone = {};
 async function hub(i, force) {
   const h = root.querySelector('.rhub[data-i="' + i + '"]'); if (!h || !h.hasAttribute('data-can')) return;
+  if (!h.offsetParent) return; // narrow screens hide the right column: no tuning for an unseen hub
   const out = h.querySelector('[data-hub-tune]');
   const sel = panes[i] && panes[i].querySelector('select[data-res-base]');
   const base = sel ? sel.value : h.dataset.base;
@@ -471,8 +472,12 @@ async function hub(i, force) {
   try {
     const r = await post('/api/tune/brief', { base, job: h.dataset.key });
     if (hubDone[i] === base) out.innerHTML = r.html;
-  } catch (err) { if (hubDone[i] === base) { out.textContent = ''; const p = document.createElement('p'); p.className = 'rhnote'; p.textContent = 'Could not tune: ' + err.message; out.append(p); } }
-  finally { out.removeAttribute('aria-busy'); }
+  } catch (err) {
+    if (hubDone[i] === base) {
+      delete hubDone[i]; // try again next time this job is shown
+      out.textContent = ''; const p = document.createElement('p'); p.className = 'rhnote'; p.textContent = 'Could not tune: ' + err.message; out.append(p);
+    }
+  } finally { if (hubDone[i] === base || hubDone[i] === undefined) out.removeAttribute('aria-busy'); }
 }
 root.addEventListener('change', (e) => { const s = e.target.closest('select[data-res-base]'); if (s) hub(cur, true); });
 show(cur, 1);
