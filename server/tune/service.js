@@ -91,15 +91,19 @@ export function tuneService({ dir, store, now = () => new Date().toISOString(), 
   }
   /** recommendFor a stored job by its key. */
   const recommend = (key) => recommendFor(job(key));
-  /** Today: one bank load for many rows ({ dedupe_key, title, company, description }). */
-  function recommendMany(rows) {
+  /**
+   * One bank load for many rows ({ dedupe_key, title, company, description }): a Map of key to
+   * { id, name, verdict, fits }. By default only jobs the matcher says fit, so a Today card never
+   * names a résumé for a job none of them suits; { nearest: true } also keeps the nearest for the rest.
+   */
+  function recommendMany(rows, { nearest = false } = {}) {
     const l = loaded();
     const out = new Map();
     if (!l.bank || !l.bases.length) return out;
     for (const r of rows) {
       const rec = recommendFor(r, l);
-      // Only jobs the matcher says fit: a card never names a résumé for a job none of them suits.
-      if (rec?.best && /^apply/.test(rec.verdict)) out.set(r.dedupe_key, { id: rec.best.id, name: rec.best.name, verdict: rec.verdict });
+      const fits = /^apply/.test(rec?.verdict || '');
+      if (rec?.best && (fits || nearest)) out.set(r.dedupe_key, { id: rec.best.id, name: rec.best.name, verdict: rec.verdict, fits });
     }
     return out;
   }

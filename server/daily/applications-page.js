@@ -154,6 +154,19 @@ const scoreBadge = (s) => {
 };
 const coKey = (a) => String(a.company || 'Company not given').trim().toLowerCase();
 
+// Which résumé: the one you marked sent, and for an open application the base that fits it best
+// (the résumé agent's matcher), linked to that résumé tuned for the job.
+const FIT_WORD = { apply: 'fits', 'apply with gaps': 'fits, with gaps' };
+function resumeLine(a) {
+  const p = a.pick;
+  const href = p ? (a.sourced_id ? `/job/${encodeURIComponent(a.dedupe_key)}#resume` : `/tune?base=${encodeURIComponent(p.id)}`) : '';
+  const link = p ? `<a href="${esc(href)}">${esc(p.name)}</a>` : '';
+  const pick = !p ? '' : p.fits ? `${a.resume ? 'Best fit' : 'Résumé to use'}: ${link} <span class="rfit">${FIT_WORD[p.verdict] || 'fits'}</span>`
+    : `No résumé is a close fit; the nearest is ${link}`;
+  const sent = a.resume ? `Résumé sent: <b>${esc(a.resume)}</b>` : '';
+  return sent || pick ? `<p class="rres">${[sent, pick].filter(Boolean).join(' · ')}</p>` : '';
+}
+
 function roleHtml(a, peers, today, now) {
   const fu = followUp(a, today);
   const same = a.recruiter ? peers.filter((o) => o.id !== a.id && o.recruiter && o.recruiter.toLowerCase() === a.recruiter.toLowerCase()) : [];
@@ -161,7 +174,7 @@ function roleHtml(a, peers, today, now) {
   const title = a.sourced_id ? `<a href="/job/${esc(encodeURIComponent(a.dedupe_key))}">${esc(a.title || 'Untitled role')}</a>`
     : a.url ? `<a href="${esc(safeUrl(a.url))}" target="_blank" rel="noopener noreferrer">${esc(a.title || 'Untitled role')}</a>` : esc(a.title || 'Untitled role');
   return `<li class="role${ENDINGS[a.outcome] && a.outcome !== 'offer' ? ' ended' : ''}"><div class="rh"><b class="rt">${title}</b>${scoreBadge(a.score)}${fu ? `<span class="fu ${fu.cls}"><i aria-hidden="true"></i>${esc(cut(fu.text, 60))} · ${esc(fu.when)}</span>` : ''}</div>
-${who || a.resume ? `<p class="rn">${[who, a.resume ? `Résumé: ${esc(a.resume)}` : ''].filter(Boolean).join(' · ')}</p>` : ''}${a.notes[0] ? `<p class="rn note">${esc(cut(a.notes[0].text, 160))}</p>` : ''}
+${who ? `<p class="rn">${who}</p>` : ''}${resumeLine(a)}${a.notes[0] ? `<p class="rn note">${esc(cut(a.notes[0].text, 160))}</p>` : ''}
 <ol class="path" aria-label="Steps for ${esc(a.title || 'this role')}">${pathOf(a, today, now).map(nodeHtml).join('')}</ol>${updatePanel(a)}</li>`;
 }
 
@@ -278,6 +291,8 @@ const CSS = `
 .rt { font:600 15px/1.35 var(--sans); overflow-wrap:anywhere; min-width:0; } .rt a { color:#101114; text-decoration:none; } .rt a:hover { text-decoration:underline; }
 .role.ended .rt a, .role.ended .rt { color:#393D47; }
 .sc2 { font:700 13px var(--sans); font-variant-numeric:tabular-nums; }
+.rres { margin:6px 0 0; font-size:13.5px; color:#393D47; overflow-wrap:anywhere; } .rres b { color:#101114; } .rres a { color:#101114; font-weight:600; text-decoration:underline; text-underline-offset:2px; }
+.rfit { display:inline-block; margin-left:4px; padding:1px 7px; border-radius:7px; background:#E3F5EC; color:#0B6A47; font:600 12px/1.5 var(--sans); }
 .rn { margin:4px 0 0; font-size:13px; color:#5A5F6B; overflow-wrap:anywhere; } .rn.note { font-style:italic; }
 .fu { display:inline-flex; align-items:center; gap:6px; font:600 12px/1.5 var(--sans); border-radius:8px; padding:3px 8px; max-width:100%; overflow-wrap:anywhere; }
 .fu i { flex:none; width:7px; height:7px; border-radius:50%; }

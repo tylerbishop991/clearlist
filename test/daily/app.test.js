@@ -435,7 +435,7 @@ test('application changes: validated like decisions, recorded as events, mistake
   assert.deepEqual([got.follow_up_on, got.follow_up_note, got.recruiter, got.referral, got.outcome], ['2026-11-24', 'Ask about the panel', 'Dana Lee', 'a former colleague', 'offer']);
   assert.equal(got.resume, 'Backend QA track', 'the résumé sent is saved through the same route');
   const page = (await call('GET', '/applications')).text;
-  assert.match(page, /Résumé: Backend QA track/, 'and shown on the application');
+  assert.match(page, /Résumé sent: <b>Backend QA track<\/b>/, 'and shown on the application');
   assert.match(page, /name="resume"[^>]*value="Backend QA track"/, 'and filled in the Details form');
   assert.match(page, /<datalist id="resumenames"><option value="Backend QA track">/, 'offered again for the next application');
   const other = store.applications.start({ dedupeKey: 'case-twin', source: 'manual', title: 'Twin', company: 'Initech', at: NOW });
