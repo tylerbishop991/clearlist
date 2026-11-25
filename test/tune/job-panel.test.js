@@ -113,21 +113,34 @@ test('Today: Download tuned, then I applied, records that copy as the résumé s
     });
     req.on('error', reject); req.end(data);
   });
-  // Applied with nothing downloaded: no résumé recorded.
-  const qa = await call('/api/action', { key: C.key('QA Analyst'), action: 'applied' });
-  assert.equal(qa.status, 200);
-  assert.equal(qa.json.resume, undefined);
   // The picker sends only the job and the base: the saved posting is tuned.
   const saved = await call('/api/tune/save', { base: 'qa', job: key });
   assert.equal(saved.status, 200, JSON.stringify(saved.json));
   assert.match((await C.get(`/tune/file/${saved.json.id}`)).text, /^PK/);
-  const applied = await call('/api/action', { key, action: 'applied' });
+  // Applied on another job naming this copy: refused, and the copy is kept.
+  const other = await call('/api/action', { key: C.key('QA Analyst'), action: 'applied', tunedId: saved.json.id });
+  assert.equal(other.status, 200);
+  assert.match(other.json.resumeError, /another job/);
+  // Applied without naming a copy (another view, or no download): nothing recorded.
+  const plain = await call('/api/action', { key, action: 'applied' });
+  assert.equal(plain.json.resume, undefined);
+  assert.equal((await call('/api/action', { key, action: 'cleared' })).status, 200);
+  // Applied naming it: that copy is the résumé sent.
+  const applied = await call('/api/action', { key, action: 'applied', tunedId: saved.json.id });
   assert.equal(applied.status, 200);
   assert.match(applied.json.resume, /^Backend QA \[[0-9a-f]{6}\]/, 'the base you picked, not the recommended one');
-  const app = C.store.db.prepare('SELECT resume FROM applications WHERE dedupe_key = ?').get(key);
-  assert.equal(app.resume, applied.json.resume);
+  const open = () => C.store.db.prepare("SELECT resume, outcome FROM applications WHERE dedupe_key = ? ORDER BY id DESC").get(key);
+  assert.equal(open().resume, applied.json.resume);
   assert.equal((await C.get(`/tune/file/${saved.json.id}`)).status, 404, 'the copy is used up');
+  // Undo still undoes: recording the résumé is part of the decision.
+  assert.equal((await call('/api/action', { key, action: 'cleared' })).status, 200);
+  assert.equal(open().outcome, 'undone');
   assert.equal((await call('/api/tune/save', { base: 'qa', job: C.key('Support Analyst') })).status, 400, 'no saved posting: nothing to tune');
+  assert.match((await call('/api/tune/save', { base: 'qa', job: C.key('Support Analyst') })).json.error, /no description saved/);
+  const page = (await C.get('/')).text;
+  assert.match(page, /tuned\[b\.dataset\.key\] = out\.id;/, 'the page keeps the copy it downloaded');
+  assert.match(page, /post\('\/api\/tune\/save', \{ base: sel\.value, job: b\.dataset\.key \}\)/, 'and tunes the picked base for this job');
+  assert.match(page, /tunedId \? \{ key, action: send, tunedId \}/, 'and names it when you press I applied');
 });
 
 test('Applications: each open application names the résumé to use (or the nearest) and the one sent', async () => {

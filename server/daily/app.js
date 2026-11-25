@@ -314,8 +314,9 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     if (body.note != null && typeof body.note !== 'string') return json(res, 400, { error: 'note must be text' });
     const note = body.note == null || body.note === '' ? null : body.note.slice(0, 500);
     const id = store.recordAction({ dedupeKey: key, jobId: row.job_id, action, reason: action === 'not_for_me' ? reason : null, note, engineVersion: row.engine_version, score: row.score, at: now() });
-    // "I applied" after downloading a tuned copy for this job: that copy is the résumé you sent.
-    const used = action === 'applied' ? tuner.markLatestUsedFor(key) : null;
+    // "I applied" on Today after "Download tuned": the page names the copy, and it is the résumé sent.
+    const tunedId = typeof body.tunedId === 'string' && /^[a-f0-9]{16}$/.test(body.tunedId) ? body.tunedId : null;
+    const used = action === 'applied' && tunedId ? tuner.markUsedFor(key, tunedId) : null;
     return json(res, 200, { ok: true, id, ...(used ? { resume: used.label || null, resumeError: used.error || null } : {}) });
   }
 
@@ -498,7 +499,11 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
   // No text with a job: tune its saved posting (Today's picker sends only the job and the base).
   const tuneArgs = (body) => {
     const jobKey = typeof body.job === 'string' && body.job ? body.job : null;
-    const text = body.text === undefined && jobKey ? tuner.job(jobKey)?.description : body.text;
+    let text = body.text;
+    if (text === undefined && jobKey) {
+      text = tuner.job(jobKey)?.description;
+      if (!String(text || '').trim()) throw Object.assign(new Error('this posting has no description saved; open the job and paste it there'), { status: 400 });
+    }
     return { baseId: typeof body.base === 'string' ? body.base : '', text, jobKey };
   };
   function tuneModel(params) {

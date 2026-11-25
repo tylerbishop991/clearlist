@@ -77,21 +77,6 @@ export function tuneFiles(dir, now = () => new Date().toISOString()) {
       return { bytes: fs.readFileSync(f('tmp', `${id}.docx`)), base: fs.readFileSync(f('tmp', `${id}.base.docx`)), meta: JSON.parse(fs.readFileSync(f('tmp', `${id}.json`), 'utf8')) };
     } catch { return null; }
   }
-  /** The newest tuned copy kept for a job (by its key), or null. */
-  function latestTempFor(jobKey) {
-    if (typeof jobKey !== 'string' || !jobKey) return null;
-    let names = [];
-    try { names = fs.readdirSync(f('tmp')); } catch { return null; }
-    let best = null;
-    for (const n of names) {
-      const m = /^([a-f0-9]{16})[.]json$/.exec(n);
-      if (!m) continue;
-      let meta;
-      try { meta = JSON.parse(fs.readFileSync(f('tmp', n), 'utf8')); } catch { continue; }
-      if (meta?.jobKey === jobKey && (!best || String(meta.at) > best.at)) best = { id: m[1], at: String(meta.at) };
-    }
-    return best ? best.id : null;
-  }
   const removeTemp = (id) => { if (ID.test(id)) for (const ext of ['docx', 'base.docx', 'json']) fs.rmSync(f('tmp', `${id}.${ext}`), { force: true }); };
 
   /** Keep one copy of a base version (named by its hash); returns the file name. */
@@ -119,5 +104,5 @@ export function tuneFiles(dir, now = () => new Date().toISOString()) {
   }
   const record = (id) => records().find((r) => r.id === id) || null;
 
-  return { approvals, setPairing, cleanup, saveTemp, temp, latestTempFor, removeTemp, keepBase, base, records, addRecord, record, newId: () => crypto.randomBytes(8).toString('hex') };
+  return { approvals, setPairing, cleanup, saveTemp, temp, removeTemp, keepBase, base, records, addRecord, record, newId: () => crypto.randomBytes(8).toString('hex') };
 }

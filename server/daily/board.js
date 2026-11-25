@@ -451,7 +451,9 @@ async function decide(b) {
   const before = group.find((x) => x.getAttribute('aria-pressed') === 'true');
   for (const x of group) x.disabled = true;
   try {
-    const out = await post('/api/action', { key, action: send });
+    const tunedId = send === 'applied' ? tuned[key] : null;
+    const out = await post('/api/action', tunedId ? { key, action: send, tunedId } : { key, action: send });
+    if (tunedId) delete tuned[key];
     const now = send === 'cleared' ? null : send;
     for (const x of group) {
       if (x.classList.contains('save')) { const on = now === 'saved'; x.dataset.act = on ? 'cleared' : 'saved'; x.textContent = on ? 'Saved' : 'Save'; x.setAttribute('aria-pressed', String(on)); }
@@ -468,7 +470,9 @@ async function decide(b) {
   finally { for (const x of group) x.disabled = false; }
 }
 root.addEventListener('click', (e) => { const b = e.target.closest('button[data-act]'); if (b && !b.disabled) decide(b); });
-// Download tuned: the chosen base tuned for this job's saved posting, kept so "I applied" can record it.
+// Download tuned: the chosen base tuned for this job's saved posting. The copy's id is kept here, so
+// "I applied" on this job (on this page) records exactly that copy as the résumé sent.
+const tuned = {};
 root.addEventListener('click', async (e) => {
   const b = e.target.closest('button[data-res-dl]'); if (!b || b.disabled) return;
   const sel = b.parentElement.querySelector('select[data-res-base]');
@@ -476,6 +480,7 @@ root.addEventListener('click', async (e) => {
   b.disabled = true; b.textContent = 'Tuning…';
   try {
     const out = await post('/api/tune/save', { base: sel.value, job: b.dataset.key });
+    tuned[b.dataset.key] = out.id;
     location.href = '/tune/file/' + out.id;
     b.textContent = 'Downloaded';
     toast('Tuned copy downloaded. Press I applied once you send it, and it is recorded as your Résumé sent.');
