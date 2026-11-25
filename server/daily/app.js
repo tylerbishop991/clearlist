@@ -28,7 +28,12 @@ import { isDate } from '../sourcing/applications.js';
 import { boardQuery, boardModel, renderJobsBoard, renderTodayFocus, listingCheck, checkedWithin, LISTING } from './board.js';
 import { REMOVED } from '../sourcing/liveness.js';
 import { renderTune, renderTuneResult, renderTuneBrief } from './tune-page.js';
-import { tuneService } from '../tune/service.js';
+import { tuneService, bankDir } from '../tune/service.js';
+import { workshop as resumeWorkshop } from '../resume/workshop.js';
+import { proposeFacts } from '../resume/extract.js';
+import { draftTracks } from '../resume/agent.js';
+import { createClaude } from '../resume/claude.js';
+import { renderBuild } from './build-page.js';
 
 const ALL_LOCATIONS = ['dfw', 'remote_us', 'texas', 'us_other', 'remote_other', 'non_us', 'unknown'];
 const LEVELS = ['senior', 'lead', 'staff', 'principal'];
@@ -56,7 +61,8 @@ export function rematch({ store, settings, profile, now }) {
  * its job page opens, at most once an hour per job and within JOB_CHECK_MS.
  * @param {{ store: object, dir: string, port: number, now?: () => string, loadProfile?: (settings: object) => object, checkJob?: (job: object) => Promise<{ state: string, reason: string }> }} opts
  */
-export function createApp({ store, dir, port, now = () => new Date().toISOString(), loadProfile = defaultLoadProfile, checkJob = null }) {
+export function createApp({ store, dir, port, now = () => new Date().toISOString(), loadProfile = defaultLoadProfile, checkJob = null, llm = (o) => createClaude(o), propose = proposeFacts, draft = draftTracks }) {
+  const llmFactory = llm;
   const hosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
   const origins = new Set([...hosts].map((h) => `http://${h}`));
 
@@ -496,6 +502,28 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
   // ---------- Tune résumé (hidden page; server/tune) ----------
   // Its files live in <data>/tune, apart from the job store: the daily run never reads or writes them.
   const tuner = tuneService({ dir, store, now, settings: () => { try { return loadSettings({ dir }); } catch { return {}; } } });
+  // Building and editing résumés (the Résumés tab): one workshop per bank folder, so an AI step's
+  // progress survives between requests. A new bank starts in the data folder (or settings.resumeDir).
+  const workshops = new Map();
+  function shop() {
+    let settings = {};
+    try { settings = loadSettings({ dir }); } catch { settings = {}; }
+    const where = bankDir({ dir, settings }) || (typeof settings.resumeDir === 'string' && settings.resumeDir.trim() ? settings.resumeDir : dir);
+    if (!workshops.has(where)) workshops.set(where, resumeWorkshop({ dir: where, llm: llmFactory, propose, draft, now: () => new Date(now()) }));
+    return workshops.get(where);
+  }
+  async function postResume(req, res, op) {
+    const body = await readBody(req, op === 'notes' ? TUNE_BODY : MAX_BODY);
+    const w = shop();
+    if (op === 'goals') w.setGoals({ roles: body.roles, notes: body.notes });
+    else if (op === 'fact') w.setFact(body.id, body.decision);
+    else if (op === 'line') w.setLine(body.id, body.decision, { force: body.force === true });
+    else if (op === 'reword') return json(res, 200, { ok: true, ...w.reword(body.id, body.text) });
+    else if (op === 'page') w.approve(body.track);
+    else if (op === 'notes') return json(res, 200, { ok: true, ...w.addNotes(body.text) });
+    else if (op === 'run') return json(res, 200, { ok: true, run: w.start(body.kind) });
+    return json(res, 200, { ok: true });
+  }
   const TUNE_BODY = 256 * 1024; // a pasted posting (up to 60,000 characters) as UTF-8 JSON
   // No text with a job: tune its saved posting (Today's picker sends only the job and the base).
   const tuneArgs = (body) => {
@@ -618,6 +646,8 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         if (url.pathname === '/api/learned') return await postLearned(req, res);
         const tm = url.pathname.match(/^[/]api[/]tune(?:[/](save|pairing|used|brief|claim))?$/);
         if (tm) return await postTune(req, res, tm[1] || 'run');
+        const rm = url.pathname.match(/^[/]api[/]resume[/](goals|fact|line|reword|page|notes|run)$/);
+        if (rm) return await postResume(req, res, rm[1]);
         return send(res, 404, 'text/plain', 'not found');
       }
       if (req.method !== 'GET') return send(res, 405, 'text/plain', 'method not allowed');
@@ -626,6 +656,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         res.writeHead(200, { 'content-type': 'font/woff2', 'cache-control': 'public, max-age=31536000, immutable', 'x-content-type-options': 'nosniff' });
         return res.end(fontCache.get(url.pathname));
       }
+      if (url.pathname === '/api/resume/run') { const r = shop().run; return json(res, 200, { ok: true, run: r ? { ...r } : null }); }
       const bm = url.pathname.match(/^[/]resumes[/]base[/]([a-z0-9-]{1,80})$/);
       if (bm) {
         const b = tuner.bases().bases.find((x) => x.id === bm[1]);
@@ -733,6 +764,12 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         const copilot = copilotApplied(copilotFile());
         applicationResumes(apps);
         return html(renderApplications({ ...page, model: { apps, copilot: { pending: copilot.problem ? 0 : copilotPending(store, copilot.rows).length } } }));
+      }
+      if (url.pathname === '/resumes/build') {
+        let state = null, problem = null;
+        try { state = shop().state(); } catch (err) { problem = err.message; }
+        const track = url.searchParams.get('track');
+        return html(renderBuild({ ...page, model: { state, problem, track: track && state?.tracks.some((t) => t.id === track) ? track : null } }));
       }
       if (url.pathname === '/resumes') {
         // Each part is optional: a résumé-bank or Resume Copilot problem shows on its own part.

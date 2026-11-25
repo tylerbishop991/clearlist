@@ -57,6 +57,8 @@ const SCENES = [
   // Add an application by hand, open over the page.
   { name: 'applications-add', path: '/applications', act: async (page) => { await page.locator('details.addapp > summary').click(); await expect(page.locator('#new-co')).toBeVisible(); } },
   { name: 'resumes', path: '/resumes' },
+  { name: 'build', path: '/resumes/build' },
+  { name: 'build-edit', path: '/resumes/build?track=support' },
   // The hidden Tune résumé page, opened from a job: one approved change, one waiting, the gaps.
   { name: 'tune', path: '/jobs', act: async (page) => { const href = await page.locator('.jlist a.jl').filter({ hasText: 'Redbud Insurance' }).first().getAttribute('href'); await page.goto(`/tune?job=${href.slice(5)}`); await expect(page.locator('#t-chg')).toBeVisible(); } },
   // The résumé on the job itself: the best-fitting base, tuned for this posting.

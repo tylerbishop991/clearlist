@@ -21,7 +21,7 @@ function trackCard(t) {
   const state = t.ok ? '<span class="rst ok">Final</span>' : '<span class="rst draft">Draft</span>';
   const why = t.ok ? '' : `<p class="rnote">Not used for jobs yet: ${esc(t.problems.join('; ') || 'not approved')}.</p>`;
   return `<section class="rcard" aria-labelledby="r-${esc(t.id)}"><header><div><h2 id="r-${esc(t.id)}">${esc(t.name)}</h2>${state}</div>
-${t.ok ? `<a class="cb" href="/resumes/base/${esc(encodeURIComponent(t.id))}">Download .docx</a>` : ''}</header>
+<div class="rbtns">${t.ok ? `<a class="cb" href="/resumes/base/${esc(encodeURIComponent(t.id))}">Download .docx</a>` : ''}<a class="ob" href="/resumes/build?track=${esc(encodeURIComponent(t.id))}">Edit</a></div></header>
 ${t.targets.length ? `<p class="rnote">Aimed at: ${esc(t.targets.join(', '))}${t.sha ? ` · version ${esc(t.sha.slice(0, 6))}` : ''}</p>` : ''}${why}
 ${t.model ? `<details class="rread"><summary>Read it</summary>${paper(t.model)}</details>` : ''}</section>`;
 }
@@ -38,7 +38,7 @@ ${sent.length > 50 ? '<p class="rnote">Showing the newest 50.</p>' : ''}${sent.l
     : '<p class="rnote">None yet. Download a tuned résumé from a job and mark it used (or press I applied on Today right after).</p>'}</section>`;
   const old = copilot.rows.length ? `<section class="card rold" aria-labelledby="r-old"><h2 id="r-old" class="cardh">Older: Resume Copilot copies · ${copilot.rows.length}</h2>${copilot.rows.length > 20 ? '<p class="rnote">Showing the newest 20.</p>' : ''}<ul class="rsent">${copilot.rows.slice(0, 20).map((r) => `<li><div><b>${r.url ? `<a href="${esc(safeUrl(r.url))}" target="_blank" rel="noopener noreferrer">${esc(r.title || "Untitled role")}</a>` : esc(r.title || "Untitled role")}</b> at ${esc(r.company || "a company")}<small>${esc(String(r.created_at || '').slice(0, 10))} · ${esc(r.status || '')}</small></div></li>`).join('')}</ul></section>` : '';
   const body = `<style nonce="${nonce}">${CSS}</style><div class="board resumes">
-<div class="bh1"><div><h1>Résumés</h1><p class="sub">Your ${plural(library.tracks.length, 'résumé')}, the skills you've said you have, and every copy you've sent.</p></div></div>
+<div class="bh1"><div><h1>Résumés</h1><p class="sub">Your ${plural(library.tracks.length, 'résumé')}, the skills you've said you have, and every copy you've sent.</p></div><a class="cb" href="/resumes/build">Build a résumé</a></div>
 ${tracks}${claimed}${sentList}${old}${copilot.problem ? `<p class="rnote">Older Resume Copilot copies: ${esc(copilot.problem)}</p>` : ''}</div>`;
   return layout({ title: 'Résumés', active: '/resumes', status, nav, now, body, nonce, theme: 'clean', script: library.claimed.length ? JS : '' });
 }
@@ -56,6 +56,7 @@ const CSS = `
 .resumes .rgrid { display:grid; grid-template-columns:repeat(auto-fit, minmax(300px, 1fr)); gap:14px; margin-bottom:14px; }
 .resumes .rcard, .resumes .card { background:#FFFFFF; border:1px solid #E6E8ED; border-radius:20px; padding:18px 20px; min-width:0; }
 .resumes .card { margin-top:14px; }
+.resumes .rbtns { display:flex; gap:8px; flex-wrap:wrap; }
 .resumes .rcard > header { display:flex; justify-content:space-between; align-items:flex-start; gap:10px; flex-wrap:wrap; }
 .resumes .rcard h2 { display:inline; font:700 18px/1.3 var(--sans); margin:0 10px 0 0; color:#101114; }
 .resumes .rst { font:600 11px var(--mono); letter-spacing:.06em; text-transform:uppercase; border-radius:6px; padding:2px 7px; vertical-align:3px; }

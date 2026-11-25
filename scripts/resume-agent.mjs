@@ -28,11 +28,11 @@ import { setLineStatus, approvalProblem, swapLine, addLine } from '../server/res
 import { trackPage, approvePage, matchJob, recurringGaps } from '../server/resume/tracks.js';
 import { createClaude } from '../server/resume/claude.js';
 import { isMain } from '../server/is-main.js';
+import { assertUnlocked as assertUnlockedShared, withLock as withLockShared } from '../server/resume/workshop.js';
 
 const usd = (n) => `$${n.toFixed(2)}`;
 const R = (dir, ...p) => path.join(dir, 'resume', ...p);
 const sourcesFile = (dir) => R(dir, 'sources.json');
-const lockFile = (dir) => R(dir, 'bank.lock');
 
 /** Quotes are matched by file name, so two notes files may never share one. A moved file replaces its old path. */
 function mergeSources(known, added) {
@@ -61,26 +61,10 @@ function readSources(files, warn = true) {
 }
 const knownSources = (dir) => (fs.existsSync(sourcesFile(dir)) ? JSON.parse(fs.readFileSync(sourcesFile(dir), 'utf8')) : []);
 
-/** True if a process with this pid is running. */
-const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
-const LOCK_MAX_MS = 2 * 60 * 60 * 1000; // no paid run takes two hours
-/** Commands that change the bank refuse while a paid run holds it; a lock left by a run that died is cleared. */
-function assertUnlocked(dir) {
-  if (!fs.existsSync(lockFile(dir))) return;
-  let lock = {};
-  try { lock = JSON.parse(fs.readFileSync(lockFile(dir), 'utf8') || '{}'); } catch { lock = {}; }
-  const age = Date.now() - fs.statSync(lockFile(dir)).mtimeMs;
-  const held = lock.pid ? alive(lock.pid) && age < LOCK_MAX_MS : age < 10000; // an empty lock is a run that is just starting
-  if (held) throw new Error(`a paid run (process ${lock.pid || '?'}, started ${Math.round(age / 1000)} s ago) is updating the bank; wait for it to finish, or if it isn't running, delete ${lockFile(dir)}`);
-  fs.rmSync(lockFile(dir), { force: true });
-  console.log('note: cleared a lock left by a run that stopped early');
-}
-async function withLock(dir, fn) {
-  assertUnlocked(dir);
-  fs.mkdirSync(path.dirname(lockFile(dir)), { recursive: true });
-  fs.writeFileSync(lockFile(dir), JSON.stringify({ pid: process.pid, at: new Date().toISOString() }), { flag: 'wx' });
-  try { return await fn(); } finally { fs.rmSync(lockFile(dir), { force: true }); }
-}
+// The bank lock is shared with the Résumés tab (server/resume/workshop.js): one writer at a time.
+const note = (m) => console.log(`note: ${m}`);
+const assertUnlocked = (dir) => assertUnlockedShared(dir, note);
+const withLock = (dir, fn) => withLockShared(dir, fn, note);
 /** Refuse before paying for a call whose result couldn't be saved. */
 function assertSavable(bank) {
   const p = shapeProblems(bank);

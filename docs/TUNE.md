@@ -42,3 +42,7 @@ It takes one of your base résumés and a job description, then makes a copy. In
 ## Résumés tab
 
 `/resumes` (in the nav) shows every track as it reads (final pages with a `.docx` download from `/resumes/base/<id>`, drafts with why they are not final), the skills you said you have with Undo, every copy you sent (rebuilt exactly on download), and Resume Copilot's older copies. Editing lines from there is the next step; until then the résumé agent CLI edits tracks.
+
+## Build and edit (Résumés → Build a résumé, or Edit on a résumé)
+
+`/resumes/build` runs the résumé agent's steps on a screen (server/resume/workshop.js, same rules and the same bank lock as `scripts/resume-agent.mjs`): paste notes (saved under `resume/notes/` and added to the sources facts are quoted from), read them into facts (AI, $2.50 cap), confirm or reject facts, set the roles you aim for, draft résumés (AI, $2.50 cap), approve / reject / reword lines (a rewording is a new line that replaces the old one on every track and waits for approval), and approve a page as a whole. AI steps run in the background; the page polls `/api/resume/run` and shows the result and cost. `?track=<id>` (Edit) shows only that résumé's lines and page.
