@@ -28,5 +28,8 @@ test('checks read as plain advice; "not a tool" notes are grouped and "three or 
     '"Splunk" isn\'t in any note you confirmed.',
     'Something else entirely.',
   ]);
+  const tool = plainChecks(['"Grafana" is not a tool any confirmed fact names (add it with tool)'], []);
+  assert.deepEqual(tool.fix, ['"Grafana" isn\'t a tool any of your confirmed notes name.'], 'a blocking error stays under Check before accepting');
+  assert.deepEqual(tool.look, []);
   assert.deepEqual(c.look, ['Starts with "Parsed": make sure it doesn\'t claim more than you did.', 'Not tool names: functional, positive. Fine on a skills line if true; Edit to drop them.']);
 });

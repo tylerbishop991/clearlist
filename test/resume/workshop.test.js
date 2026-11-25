@@ -368,3 +368,19 @@ test('after a rewrite, each line is shown against the line it replaced: words st
   assert.match(page, /Taken out in the rewrite · 1/);
   assert.doesNotMatch(page, /class="vinfo"/, 'the notes banner is about the other comparison');
 });
+
+test('a line the rewrite kept stays Unchanged even when an earlier new line looks like it', async () => {
+  const { saveBank } = await import('../../server/resume/facts.js');
+  const C = await boot();
+  const bank = loadBank(C.dir);
+  const t = bank.tracks.find((x) => x.id === 'qa');
+  const kept = bank.lines.find((l) => l.id === t.bulletIds[0]);
+  const lookalike = { ...kept, id: 'L950', text: kept.text.replace(/\.$/, '') + ' for the team.', status: 'proposed' };
+  bank.lines.push(lookalike);
+  t.previous = { headlineId: t.headlineId, summaryIds: t.summaryIds, bulletIds: [...t.bulletIds], skillsIds: t.skillsIds };
+  t.bulletIds = ['L950', ...t.bulletIds];
+  saveBank(C.dir, bank);
+  const cmp = workshop({ dir: C.dir, now: () => new Date(NOW) }).compare('qa');
+  assert.equal(cmp.rows.find((r) => r.id === kept.id).change, 'unchanged');
+  assert.equal(cmp.rows.find((r) => r.id === 'L950').change, 'new');
+});

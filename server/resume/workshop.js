@@ -384,8 +384,11 @@ export function workshop({ dir, llm, propose, draft, now = () => new Date() }) {
     const prevLines = t.previous ? lineIdsOf(t.previous).map((id) => (bank.lines || []).find((l) => l.id === id)).filter(Boolean) : null;
     if (prevLines) {
       const free = new Set(prevLines.map((p) => p.id));
+      // A line the rewrite kept (same id) is claimed first, so a look-alike can't take it.
+      const kept = new Set(rows.filter((r) => free.has(r.id)).map((r) => r.id));
+      for (const id of kept) free.delete(id);
       for (const r of rows) {
-        let best = free.has(r.id) ? prevLines.find((p) => p.id === r.id) : null, score = best ? 1 : 0;
+        let best = kept.has(r.id) ? prevLines.find((p) => p.id === r.id) : null, score = best ? 1 : 0;
         if (!best) for (const p of prevLines) { if (!free.has(p.id) || p.kind !== r.kind) continue; const s = overlap(p.text, r.text); if (s > score) { score = s; best = p; } }
         if (best && score >= 0.3) {
           free.delete(best.id);
