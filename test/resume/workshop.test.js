@@ -254,7 +254,7 @@ test('the bank lock is shared with the command line: a change waits for a runnin
   const C = await boot();
   const w = workshop({ dir: C.dir });
   await withLock(C.dir, async () => {
-    assert.throws(() => w.setGoals({ roles: ['QA Analyst'] }), /paid run/);
+    assert.throws(() => w.setGoals({ roles: ['QA Analyst'] }), /an AI run/);
   });
   w.setGoals({ roles: ['QA Analyst'] });
 });
