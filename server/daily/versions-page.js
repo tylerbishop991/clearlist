@@ -1,10 +1,10 @@
 // Résumé versions beside your original (Résumés tab). Two pages:
-//   /resumes/original      your uploaded résumé on the left, what was read from it on the right: the
-//                          jobs and facts to confirm (each quoted word for word) before any version.
-//   /resumes/version/<id>  one version beside your original, row by row: Same, Reworded (new words
-//                          marked) or New claim (nothing in your original behind it), plus what this
-//                          version leaves out. Accept, reject or edit each line, undo, then approve.
-// Every value goes through esc(); no style attributes (CSP).
+//   /resumes/original      your uploaded résumé as a page on the left; what was read from it on the
+//                          right: the jobs and facts to confirm (each quoted word for word).
+//   /resumes/version/<id>  one version beside your original, row by row and grouped as the page is:
+//                          Same, Reworded, Adds words (marked) or New claim, filterable, plus what this
+//                          version leaves out and the whole page. Accept, reject, edit, undo; approve.
+// Every value goes through esc(); no style attributes (CSP): sizes are SVG attributes.
 import { esc, pageLayout as layout, plural } from './render.js';
 import { paper } from './resumes-page.js';
 
@@ -12,13 +12,26 @@ const KIND = { headline: 'Header line', summary: 'Summary', bullet: 'Bullet', sk
 // Same: word for word. Reworded: only your original's words. Adds words: built on your original, with
 // words it doesn't say (marked: check each). New claim: nothing in your original behind it.
 const LABEL = { same: ['Same', 'vsame'], reworded: ['Reworded', 'vrew'], adds: ['Adds words', 'vadd'], new: ['New claim', 'vnew'] };
+const ICON = {
+  ok: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg>',
+  no: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+  edit: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>',
+  undo: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>',
+  arrow: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-5-5l5 5-5 5"/></svg>',
+};
 const words = (ws) => ws.map((x) => (x.added ? `<mark title="Not in your original">${esc(x.w)}</mark>` : esc(x.w))).join('');
-const runLine = (run) => (run ? `<p class="brun ${esc(run.state)}" data-run="${esc(run.state)}" role="status">${esc(run.message)}${run.state !== 'running' ? ` Cost $${Number(run.spent || 0).toFixed(2)}.` : ''}</p>` : '');
+const runLine = (run) => (run ? `<p class="vrun ${esc(run.state)}" data-run="${esc(run.state)}" role="status">${esc(run.message)}${run.state !== 'running' ? ` Cost $${Number(run.spent || 0).toFixed(2)}.` : ''}</p>` : '');
 
-function originalCol(orig) {
-  if (!orig) return '<p class="vnote">No original yet.</p>';
+/** A ring showing how much is decided (SVG attributes only). */
+function ring(done, total) {
+  const r = 26, c = 2 * Math.PI * r, part = total ? done / total : 0;
+  return `<svg class="vring" width="60" height="60" viewBox="0 0 64 64" role="img" aria-label="${done} of ${total} decided"><circle cx="32" cy="32" r="${r}" class="vring-bg"/><circle cx="32" cy="32" r="${r}" class="vring-fg" stroke-dasharray="${(c * part).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 32 32)"/><text x="32" y="36" text-anchor="middle" class="vring-t">${total ? Math.round(part * 100) : 0}%</text></svg>`;
+}
+
+function originalDoc(orig) {
+  if (!orig) return '<p class="vnote">No original yet. Upload it on the Résumés tab.</p>';
   if (orig.missing) return `<p class="vprob">The file ${esc(orig.file)} is missing; upload your résumé again.</p>`;
-  return `<div class="vorig">${orig.lines.map((o) => (o.heading ? `<h4>${esc(o.text)}</h4>` : `<p>${esc(o.text)}</p>`)).join('')}</div>`;
+  return `<div class="vdoc">${orig.lines.map((o) => (o.heading ? `<h4>${esc(o.text)}</h4>` : `<p>${esc(o.text)}</p>`)).join('')}</div>`;
 }
 
 // ---------- What was read from your original ----------
@@ -27,35 +40,48 @@ export function renderOriginal({ status, nav, now, nonce, model }) {
   const roles = state?.roles || [], facts = state?.facts || [];
   const rolesTodo = roles.filter((r) => (r.status || 'proposed') === 'proposed');
   const factsTodo = facts.filter((f) => f.status === 'proposed');
-  const todo = rolesTodo.length + factsTodo.length;
-  const btn = (id, d, label, cls) => `<button type="button" class="${cls} sm" data-fact="${esc(id)}" data-decision="${d}">${label}</button>`;
-  const roleLi = (r) => `<li class="${esc(r.status || 'proposed')}"><div><p><span class="bst">${esc(r.status || 'proposed')}</span><b>${esc(r.title)}</b>, ${esc(r.employer)}</p><small>${esc(r.start || '')} to ${esc(r.end || 'now')}${r.kind === 'education' ? ' · education' : ''}</small></div><div class="bbtn">${(r.status || 'proposed') !== 'confirmed' ? btn(`role:${r.id}`, 'confirmed', 'Confirm', 'cb') : ''}${r.status !== 'rejected' ? btn(`role:${r.id}`, 'rejected', 'Reject', 'ob') : ''}</div></li>`;
-  const factLi = (f) => `<li class="${esc(f.status)}"><div><p><span class="bst">${esc(f.status)}</span>${esc(f.claim)}</p><small>${f.where ? `${esc(f.where)} · ` : ''}“${esc(f.quote)}”</small>${f.problems.length ? `<p class="vprob">${esc(f.problems.join('; '))}</p>` : ''}</div><div class="bbtn">${f.status !== 'confirmed' ? btn(f.id, 'confirmed', 'Confirm', 'cb') : ''}${f.status !== 'rejected' ? btn(f.id, 'rejected', 'Reject', 'ob') : ''}</div></li>`;
+  const total = roles.length + facts.length, todo = rolesTodo.length + factsTodo.length;
+  const btn = (id, d, label, cls, icon) => `<button type="button" class="${cls}" data-fact="${esc(id)}" data-decision="${d}">${icon}${label}</button>`;
+  const pill = (s) => `<span class="vpill ${esc(s)}">${esc(s === 'proposed' ? 'to confirm' : s)}</span>`;
+  const decide = (id, s) => `<div class="vseg">${s !== 'confirmed' ? btn(id, 'confirmed', 'Confirm', 'vok', ICON.ok) : ''}${s !== 'rejected' ? btn(id, 'rejected', 'Reject', 'vno', ICON.no) : ''}</div>`;
+  const roleCard = (r) => { const s = r.status || 'proposed'; return `<li class="vjob ${esc(s)}"><div><p class="vjt">${pill(s)}<b>${esc(r.title)}</b></p><p class="vjm">${esc(r.employer)}${r.location ? ` · ${esc(r.location)}` : ''}</p><p class="vjd num">${esc(r.start || '?')} – ${esc(r.end || 'now')}${r.kind === 'education' ? ' · education' : ''}</p></div>${decide(`role:${r.id}`, s)}</li>`; };
+  const factRow = (f) => `<li class="vfact ${esc(f.status)}"><div><p class="vft">${pill(f.status)}${esc(f.claim)}</p><blockquote>${esc(f.quote)}</blockquote>${f.problems.length ? `<p class="vprob">${esc(f.problems.join('; '))}</p>` : ''}</div>${decide(f.id, f.status)}</li>`;
+  const grouped = (list) => { const g = new Map(); for (const f of list) { const k = f.where || 'Other'; if (!g.has(k)) g.set(k, []); g.get(k).push(f); } return [...g].map(([k, fs]) => `<p class="vgrp">${esc(k)}</p><ul class="vfacts">${fs.map(factRow).join('')}</ul>`).join(''); };
+  const decided = facts.filter((x) => x.status !== 'proposed');
   const read = state ? `${runLine(state.run)}
-<div class="vbar"><p><b>${todo ? `${plural(todo, 'item')} to confirm` : 'Everything read is decided'}</b></p><div class="bbtn">${todo ? '<button type="button" class="cb" data-confirm-all>Confirm the facts whose quotes match word for word</button>' : ''}<button type="button" class="ob" data-run-start="propose">Read it again (AI, up to $2.50)</button></div></div>
-<h3 class="vh3">Jobs and schooling</h3>${roles.length ? `<ul class="vlist">${roles.map(roleLi).join('')}</ul>` : '<p class="vnote">Nothing read yet. Press <b>Read it</b>.</p>'}
-<h3 class="vh3">Facts, each quoted from your résumé</h3>${facts.length ? `<ul class="vlist">${[...factsTodo, ...facts.filter((f) => f.status !== 'proposed')].map(factLi).join('')}</ul>` : ''}` : `<p class="vprob">${esc(problem || 'The résumé bank could not be read.')}</p>`;
+<div class="vbar"><div class="vbarl">${ring(total - todo, total)}<div><b>${todo ? `${plural(todo, 'item')} to confirm` : 'Everything read is decided'}</b><small>Versions are written only from what you confirm.</small></div></div>
+<div class="vbtns">${factsTodo.length ? '<button type="button" class="cb" data-confirm-all>Confirm the facts whose quotes match word for word</button>' : ''}<button type="button" class="ob" data-run-start="propose">Read it again</button></div></div>
+<h3 class="vh3">Jobs and schooling <small>${rolesTodo.length ? `${rolesTodo.length} to confirm: employer, title and dates go on the page as they are` : 'all decided'}</small></h3>
+${roles.length ? `<ul class="vjobs">${roles.map(roleCard).join('')}</ul>` : '<p class="vnote">Nothing read yet. Press <b>Read it again</b>.</p>'}
+<h3 class="vh3">Facts, each quoted from your résumé <small>${factsTodo.length ? `${factsTodo.length} to confirm` : 'all decided'}</small></h3>
+${grouped(factsTodo)}${decided.length ? (factsTodo.length ? `<button type="button" class="ob sm vmore" data-toggle="v-decided" aria-expanded="false">Show ${plural(decided.length, 'decided fact')}</button><div id="v-decided" hidden>${grouped(decided)}</div>` : grouped(decided)) : ''}` : `<p class="vprob">${esc(problem || 'The résumé bank could not be read.')}</p>`;
   const body = `<style nonce="${nonce}">${CSS}</style><div class="board vers">
-<p class="crumbs"><a href="/resumes">Résumés</a> / <span>Your original</span></p>
-<div class="bh1"><div><h1>What we read</h1><p class="sub">Your résumé on the left; what Clearlist read from it on the right. Confirm each job (employer, title and dates go on the page as they are) and the facts. Versions are written only from what you confirm.</p></div></div>
-<div class="vsplit"><section class="card" aria-labelledby="v-o"><h2 id="v-o" class="cardh">Your original${original?.file ? ` · ${esc(original.file)}` : ''}</h2>${originalCol(original)}</section>
+<p class="crumbs"><a href="/resumes">Résumés</a> / <span>What we read</span></p>
+<div class="vhero"><div><h1>What we read</h1><p class="sub">Your résumé on the left; what Clearlist read from it on the right. Confirm what's right.</p></div></div>
+<div class="vsplit"><section class="vpane" aria-labelledby="v-o"><h2 id="v-o" class="cardh">Your original${original?.file ? ` · ${esc(original.file)}` : ''}</h2>${originalDoc(original)}</section>
 <section class="card" aria-labelledby="v-r"><h2 id="v-r" class="cardh">What we read</h2>${read}</section></div></div>`;
-  return layout({ title: 'Your original', active: '/resumes', status, nav, now, body, nonce, theme: 'clean', script: JS });
+  return layout({ title: 'What we read', active: '/resumes', status, nav, now, body, nonce, theme: 'clean', script: JS });
 }
 
 // ---------- One version beside your original ----------
 function row(r) {
   const [label, cls] = LABEL[r.label];
-  const state = r.stale ? 'needs re-approval' : r.status;
-  const todo = r.status === 'proposed' || r.stale;
-  return `<li class="vrow ${esc(r.status)}${todo ? ' todo' : ''}" id="row-${esc(r.id)}" data-line-id="${esc(r.id)}"${todo ? ' data-todo' : ''}${r.errors.length ? ' data-errors' : ''}>
-<div class="vl">${r.from.length ? r.from.map((t) => `<p>${esc(t)}</p>`).join('') : `<p class="vnote">${r.label === 'new' ? 'Not in your original' : '—'}</p>`}</div>
-<div class="vr"><p class="vk"><span class="vtag ${cls}">${label}</span><span class="bst">${esc(state)}</span>${esc(KIND[r.kind] || r.kind)}${r.where ? ` · ${esc(r.where)}` : ''}</p>
+  const todo = r.status === 'proposed' || Boolean(r.stale);
+  const state = r.stale ? 'needs a new look' : r.status === 'approved' ? 'accepted' : r.status === 'rejected' ? 'rejected' : 'to decide';
+  const acts = todo || r.status === 'rejected'
+    ? `<div class="vseg"><button type="button" class="vok" data-line="${esc(r.id)}" data-decision="approved"${r.errors.length ? ' data-force' : ''}>${ICON.ok}${r.errors.length ? 'Accept anyway' : 'Accept'}</button>${r.status !== 'rejected' ? `<button type="button" class="vno" data-line="${esc(r.id)}" data-decision="rejected">${ICON.no}Reject</button>` : ''}<button type="button" data-reword="${esc(r.id)}">${ICON.edit}Edit</button></div>${r.status === 'rejected' ? `<button type="button" class="vlink" data-line="${esc(r.id)}" data-decision="proposed">${ICON.undo}Undo</button>` : ''}`
+    : `<div class="vseg"><button type="button" data-reword="${esc(r.id)}">${ICON.edit}Edit</button><button type="button" class="vno" data-line="${esc(r.id)}" data-decision="rejected">${ICON.no}Reject</button></div><button type="button" class="vlink" data-line="${esc(r.id)}" data-decision="proposed">${ICON.undo}Undo</button>`;
+  return `<li class="vrow ${esc(r.status)}${todo ? ' todo' : ''} l-${esc(r.label)}" id="row-${esc(r.id)}" data-line-id="${esc(r.id)}" data-label="${esc(r.label)}"${todo ? ' data-todo' : ''}${r.errors.length ? ' data-errors' : ''}>
+<div class="vl">${r.from.length ? r.from.map((t) => `<p>${esc(t)}</p>`).join('') : `<p class="vnone">${r.label === 'new' ? 'Nothing in your original' : 'From your original as a whole'}</p>`}</div>
+<span class="varrow" aria-hidden="true">${ICON.arrow}</span>
+<div class="vr"><p class="vk"><span class="vtag ${cls}">${label}</span><span class="vstate">${esc(state)}</span><span class="vkind">${esc(KIND[r.kind] || r.kind)}</span></p>
 <p class="vtext">${words(r.words)}</p>
 ${[...r.errors.map((e) => `<p class="vprob">${esc(e)}</p>`), ...r.flags.map((n) => `<p class="vflag">${esc(n)}</p>`), r.stale ? `<p class="vflag">${esc(r.stale)}</p>` : ''].join('')}
-<form class="vedit" data-rewordform="${esc(r.id)}" hidden><label for="rw-${esc(r.id)}">Your wording</label><textarea id="rw-${esc(r.id)}" name="text" rows="2" maxlength="400">${esc(r.words.map((x) => x.w).join(''))}</textarea><button class="cb sm" type="submit">Save my wording</button></form>
-<div class="bbtn">${todo || r.status === 'rejected' ? `<button type="button" class="cb sm" data-line="${esc(r.id)}" data-decision="approved"${r.errors.length ? ' data-force' : ''}>${r.errors.length ? 'Accept anyway' : 'Accept'}</button>` : ''}${r.status !== 'rejected' ? `<button type="button" class="ob sm" data-line="${esc(r.id)}" data-decision="rejected">Reject</button>` : ''}<button type="button" class="ob sm" data-reword="${esc(r.id)}">Edit</button>${!todo ? `<button type="button" class="ob sm" data-line="${esc(r.id)}" data-decision="proposed">Undo</button>` : ''}</div></div></li>`;
+<form class="vedit" data-rewordform="${esc(r.id)}" hidden><label for="rw-${esc(r.id)}">Your wording</label><textarea id="rw-${esc(r.id)}" name="text" rows="2" maxlength="400">${esc(r.words.map((x) => x.w).join(''))}</textarea><div class="vbtns"><button class="cb sm" type="submit">Save my wording</button><button class="ob sm" type="button" data-reword="${esc(r.id)}">Cancel</button></div></form>
+<div class="vacts">${acts}</div></div></li>`;
 }
+
+const GROUP = (r) => (r.kind === 'headline' ? 'Header' : r.kind === 'summary' ? 'Summary' : r.kind === 'skills' ? 'Skills' : r.where || 'Experience');
 
 export function renderVersion({ status, nav, now, nonce, model }) {
   const { cmp, run } = model;
@@ -63,25 +89,30 @@ export function renderVersion({ status, nav, now, nonce, model }) {
   const todo = cmp.rows.filter((r) => r.status === 'proposed' || r.stale).length;
   const counts = { same: 0, reworded: 0, adds: 0, new: 0 };
   for (const r of cmp.rows) counts[r.label]++;
-  const summary = `${plural(cmp.rows.length, 'line')}: ${counts.same} same, ${counts.reworded} reworded, <b class="vaddc">${counts.adds} adding words</b>, <b class="vnewc">${plural(counts.new, 'new claim')}</b>${cmp.left.length ? `, ${cmp.left.length} left out` : ''}`;
-  const approve = t.ok ? '<span class="vdone">Approved: this version is used for jobs</span>'
-    : t.todo.length ? `<span class="vnote">To approve: ${esc(t.todo[0])}${t.todo.length > 1 ? ` (+${t.todo.length - 1} more)` : ''}</span>`
+  const approve = t.ok ? '<span class="vdone">Approved: used for jobs</span>'
+    : t.todo.length ? `<button type="button" class="cb" disabled aria-describedby="v-why">Approve this version</button><span class="vwhy" id="v-why">${esc(t.todo[0])}${t.todo.length > 1 ? ` (+${t.todo.length - 1} more)` : ''}</span>`
       : `<button type="button" class="cb" data-page="${esc(t.id)}">Approve this version</button>`;
+  const groups = [];
+  for (const r of cmp.rows) { const g = GROUP(r); if (!groups.length || groups[groups.length - 1][0] !== g) groups.push([g, []]); groups[groups.length - 1][1].push(r); }
+  const chip = (key, label, n, cls = '') => `<button type="button" class="vchip ${cls}" data-filter="${key}" aria-pressed="${key === 'all'}">${label}<span class="num">${n}</span></button>`;
   const body = `<style nonce="${nonce}">${CSS}</style><div class="board vers" data-track="${esc(t.id)}">
 <p class="crumbs"><a href="/resumes">Résumés</a> / <span>${esc(t.name)}</span></p>
-<div class="bh1"><div><h1>${esc(t.name)}</h1><p class="sub">Aimed at ${esc(t.targets.join(', ') || 'no titles yet')}. Your original on the left, this version on the right.</p></div></div>
-${runLine(run)}${cmp.original ? '' : '<p class="vprob">Upload your original résumé on the Résumés tab to see this version beside it. Until then the left side is empty.</p>'}
-<div class="vbar vsticky"><p>${summary} · <b data-left>${todo}</b> to decide</p><div class="bbtn"><button type="button" class="ob sm" data-next>Next to decide (n)</button><button type="button" class="ob sm" data-safe>Accept all “Same” lines</button>${approve}</div></div>
-<p class="vkeys">Keys: <kbd>j</kbd>/<kbd>k</kbd> move · <kbd>a</kbd> accept · <kbd>r</kbd> reject · <kbd>e</kbd> edit · <kbd>u</kbd> undo · <kbd>n</kbd> next to decide</p>
-<div class="vhead" aria-hidden="true"><span>Your original</span><span>${esc(t.name)}</span></div>
-<ol class="vrows" data-rows>${cmp.rows.map(row).join('')}</ol>
-${cmp.left.length ? `<section class="card" aria-labelledby="v-left"><h2 id="v-left" class="cardh">Left out of this version · ${cmp.left.length}</h2><ul class="vleft">${cmp.left.map((o) => `<li><span>${esc(o.section)}</span>${esc(o.text)}</li>`).join('')}</ul></section>` : ''}
-${t.model ? `<section class="card" aria-labelledby="v-page"><h2 id="v-page" class="cardh">The whole page</h2><div class="vpaper">${paper(t.model)}</div></section>` : ''}</div>`;
+<div class="vhero"><div><h1>${esc(t.name)} <span class="vpill ${t.ok ? 'confirmed' : 'proposed'}">${t.ok ? 'Final' : 'In review'}</span></h1>
+<p class="vchips">${t.targets.map((x) => `<span>${esc(x)}</span>`).join('') || '<span>No titles yet</span>'}</p></div>
+<div class="vprogress">${ring(cmp.rows.length - todo, cmp.rows.length)}<div><b><span data-left>${todo}</span> to decide</b><small>of ${plural(cmp.rows.length, 'line')}</small></div><div class="vapprove">${approve}</div></div></div>
+${runLine(run)}${cmp.original ? '' : '<p class="vprob vbanner">Upload your original résumé on the Résumés tab to see this version beside it. Until then the left side is empty.</p>'}
+<div class="vtools"><div class="vfilters" role="group" aria-label="Show">${chip('all', 'All', cmp.rows.length)}${chip('todo', 'To decide', todo, 'c-todo')}${chip('same', 'Same', counts.same, 'c-same')}${chip('reworded', 'Reworded', counts.reworded, 'c-rew')}${chip('adds', 'Adds words', counts.adds, 'c-add')}${chip('new', 'New claim', counts.new, 'c-new')}</div>
+<div class="vbtns"><button type="button" class="ob sm" data-next>Next to decide <kbd>n</kbd></button><button type="button" class="ob sm" data-safe>Accept all “Same”</button></div></div>
+<div class="vhead" aria-hidden="true"><span>Your original</span><span></span><span>${esc(t.name)}</span></div>
+${groups.map(([g, rs]) => `<section class="vgroup" aria-label="${esc(g)}"><h2 class="vgh">${esc(g)}</h2><ol class="vrows" data-rows>${rs.map(row).join('')}</ol></section>`).join('')}
+<p class="vkeys"><kbd>j</kbd> <kbd>k</kbd> move · <kbd>a</kbd> accept · <kbd>r</kbd> reject · <kbd>e</kbd> edit · <kbd>u</kbd> undo · <kbd>n</kbd> next to decide</p>
+${cmp.left.length ? `<section class="vgroup vleftg" aria-labelledby="v-left"><h2 id="v-left" class="vgh">Left out of this version · ${cmp.left.length}</h2><ul class="vleft">${cmp.left.map((o) => `<li><p>${esc(o.text)}</p><span>${esc(o.section)}</span></li>`).join('')}</ul></section>` : ''}
+${t.model ? `<section class="vgroup" aria-labelledby="v-page"><h2 id="v-page" class="vgh">The whole page</h2><div class="vsheet">${paper(t.model)}</div></section>` : ''}</div>`;
   return layout({ title: t.name, active: '/resumes', status, nav, now, body, nonce, theme: 'clean', script: JS });
 }
 
 const JS = `const root = document.querySelector('.vers');
-const done = (msg, hash) => { store.set('clearlist.toast', { msg }); if (hash) location.hash = hash; location.reload(); };
+const done = (msg) => { store.set('clearlist.toast', { msg }); location.reload(); };
 async function send(url, body, msg, btn) {
   if (btn) btn.disabled = true;
   try { const r = await post(url, body); done(typeof msg === 'function' ? msg(r) : msg); }
@@ -89,36 +120,53 @@ async function send(url, body, msg, btn) {
 }
 const rows = [...root.querySelectorAll('.vrow')];
 let at = Math.max(0, rows.findIndex((r) => r.hasAttribute('data-todo')));
+const shown = (r) => !r.hidden && !r.closest('.vgroup[hidden]');
 function mark(i, scroll) {
   if (!rows.length) return;
   at = Math.max(0, Math.min(rows.length - 1, i));
   rows.forEach((r, k) => r.classList.toggle('cur', k === at));
-  if (scroll) rows[at].scrollIntoView({ block: 'center', behavior: 'smooth' });
+  if (scroll) rows[at].scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 }
 mark(at, false);
-function nextTodo() { for (let k = 1; k <= rows.length; k++) { const i = (at + k) % rows.length; if (rows[i].hasAttribute('data-todo')) return mark(i, true); } toast('Nothing left to decide'); }
+function step(d) { for (let i = at + d; i >= 0 && i < rows.length; i += d) if (shown(rows[i])) return mark(i, true); }
+function nextTodo() { for (let k = 1; k <= rows.length; k++) { const i = (at + k) % rows.length; if (rows[i].hasAttribute('data-todo') && shown(rows[i])) return mark(i, true); } toast('Nothing left to decide'); }
+// Filter chips: show one kind of change (or the ones still to decide); the choice survives a reload.
+function filter(key) {
+  for (const c of root.querySelectorAll('[data-filter]')) c.setAttribute('aria-pressed', String(c.dataset.filter === key));
+  for (const r of rows) r.hidden = !(key === 'all' || (key === 'todo' ? r.hasAttribute('data-todo') : r.dataset.label === key));
+  for (const g of root.querySelectorAll('.vgroup')) { const rs = g.querySelectorAll('.vrow'); if (rs.length) g.hidden = ![...rs].some((r) => !r.hidden); }
+  store.set('clearlist.vfilter', key);
+}
+const savedFilter = store.get('clearlist.vfilter');
+if (savedFilter && root.querySelector('[data-filter="' + savedFilter + '"]')) filter(savedFilter);
 // A line decision is saved, then the page is drawn again from the server (the version's checks,
 // what's left out and the approve button all depend on it); you come back to the same line.
 async function decide(btn) {
   const row = btn.closest('.vrow');
   if (btn.hasAttribute('data-force') && !confirm('This line has problems listed under it. Accept it as written anyway?')) return;
-  row.querySelectorAll('.bbtn button').forEach((b) => { b.disabled = true; });
+  row.querySelectorAll('.vacts button').forEach((b) => { b.disabled = true; });
+  row.classList.add('busy');
   try { await post('/api/resume/line', { id: btn.dataset.line, decision: btn.dataset.decision, force: btn.hasAttribute('data-force') }); }
-  catch (err) { toast('Not saved: ' + err.message); row.querySelectorAll('.bbtn button').forEach((b) => { b.disabled = false; }); return; }
+  catch (err) { toast('Not saved: ' + err.message); row.classList.remove('busy'); row.querySelectorAll('.vacts button').forEach((b) => { b.disabled = false; }); return; }
   store.set('clearlist.vrow', row.dataset.lineId);
   store.set('clearlist.vnext', btn.dataset.decision !== 'proposed');
+  const f = root.querySelector('[data-filter][aria-pressed="true"]');
+  store.set('clearlist.vfilter', f ? f.dataset.filter : 'all');
   location.reload();
 }
 const back = store.get('clearlist.vrow'), advance = store.get('clearlist.vnext');
 if (back) { const i = rows.findIndex((r) => r.dataset.lineId === back); if (i >= 0) { mark(i, true); if (advance) nextTodo(); } }
 root.addEventListener('click', async (e) => {
+  const tg = e.target.closest('button[data-toggle]');
+  if (tg) { const el = document.getElementById(tg.dataset.toggle); el.hidden = !el.hidden; tg.setAttribute('aria-expanded', String(!el.hidden)); tg.textContent = tg.textContent.replace(/^(Show|Hide)/, el.hidden ? 'Show' : 'Hide'); return; }
+  const fl = e.target.closest('button[data-filter]'); if (fl) return filter(fl.dataset.filter);
   const l = e.target.closest('button[data-line]'); if (l) return decide(l);
   const r = e.target.closest('button[data-reword]');
   if (r) { const f = root.querySelector('form[data-rewordform="' + r.dataset.reword + '"]'); f.hidden = !f.hidden; if (!f.hidden) f.querySelector('textarea').focus(); return; }
   if (e.target.closest('button[data-next]')) return nextTodo();
   const sf = e.target.closest('button[data-safe]');
   if (sf) {
-    const same = rows.filter((x) => x.hasAttribute('data-todo') && x.querySelector('.vsame') && !x.hasAttribute('data-errors'));
+    const same = rows.filter((x) => x.hasAttribute('data-todo') && x.dataset.label === 'same' && !x.hasAttribute('data-errors'));
     if (!same.length) return toast('No undecided Same lines');
     sf.disabled = true;
     let n = 0;
@@ -127,7 +175,7 @@ root.addEventListener('click', async (e) => {
     return done('Accepted ' + n + ' line(s) that match your original word for word');
   }
   const p = e.target.closest('button[data-page]'); if (p) return send('/api/resume/page', { track: p.dataset.page }, 'Approved: this version is used for jobs now', p);
-  const f = e.target.closest('button[data-fact]'); if (f) return send('/api/resume/fact', { id: f.dataset.fact, decision: f.dataset.decision }, f.dataset.decision === 'confirmed' ? 'Confirmed' : 'Rejected', f);
+  const fb = e.target.closest('button[data-fact]'); if (fb) return send('/api/resume/fact', { id: fb.dataset.fact, decision: fb.dataset.decision }, fb.dataset.decision === 'confirmed' ? 'Confirmed' : 'Rejected', fb);
   const ca = e.target.closest('button[data-confirm-all]');
   if (ca) return send('/api/resume/confirm-all', {}, (o) => 'Confirmed ' + o.facts + ' fact(s)' + (o.left.length ? '; ' + o.left.length + ' need a look' : '') + '. Confirm each job yourself.', ca);
   const s = e.target.closest('button[data-run-start]');
@@ -136,8 +184,8 @@ root.addEventListener('click', async (e) => {
 document.addEventListener('keydown', (e) => {
   if (!rows.length || e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.target.closest('input, textarea, select, [contenteditable]')) return;
   const pick = (sel) => rows[at].querySelector(sel);
-  if (e.key === 'j') { e.preventDefault(); mark(at + 1, true); }
-  else if (e.key === 'k') { e.preventDefault(); mark(at - 1, true); }
+  if (e.key === 'j') { e.preventDefault(); step(1); }
+  else if (e.key === 'k') { e.preventDefault(); step(-1); }
   else if (e.key === 'n') { e.preventDefault(); nextTodo(); }
   else if (e.key === 'a' && pick('button[data-decision="approved"]')) pick('button[data-decision="approved"]').click();
   else if (e.key === 'r' && pick('button[data-decision="rejected"]')) pick('button[data-decision="rejected"]').click();
@@ -146,7 +194,7 @@ document.addEventListener('keydown', (e) => {
 });
 document.addEventListener('submit', (e) => {
   const f = e.target;
-  if (f.matches('form[data-rewordform]')) { e.preventDefault(); store.set('clearlist.vrow', f.dataset.rewordform); return send('/api/resume/reword', { id: f.dataset.rewordform, text: f.text.value }, 'Saved your wording: accept it when you are happy', f.querySelector('button')); }
+  if (f.matches('form[data-rewordform]')) { e.preventDefault(); store.set('clearlist.vrow', f.dataset.rewordform); return send('/api/resume/reword', { id: f.dataset.rewordform, text: f.text.value }, 'Saved your wording: accept it when you are happy', f.querySelector('button[type=submit]')); }
 });
 if (document.querySelector('[data-run="running"]')) {
   const tick = async () => { try { const r = await (await fetch('/api/resume/run')).json(); if (r.run && r.run.state !== 'running') return location.reload(); } catch {} setTimeout(tick, 3000); };
@@ -154,38 +202,84 @@ if (document.querySelector('[data-run="running"]')) {
 }`;
 
 const CSS = `
-.vers .card { background:#FFFFFF; border:1px solid #E6E8ED; border-radius:20px; padding:18px 20px; margin-top:14px; min-width:0; }
-.vers .cardh { font:500 11px var(--mono); letter-spacing:.08em; text-transform:uppercase; color:#5A5F6B; margin:0 0 8px; overflow-wrap:anywhere; }
-.vers .crumbs { font-size:13px; color:#5A5F6B; margin:0 0 8px; padding:0; } .vers .crumbs a { color:#101114; }
-.vers .vnote { margin:4px 0 0; font-size:13px; color:#5A5F6B; } .vers .vprob { margin:4px 0 0; font-size:13px; color:#8A2B1D; font-weight:600; overflow-wrap:anywhere; } .vers .vflag { margin:4px 0 0; font-size:13px; color:#6B4500; }
-.vers .brun { margin:12px 0 0; padding:10px 14px; border-radius:12px; background:#EEF0F3; color:#101114; font-size:14px; } .vers .brun.failed { background:#FDE4E1; color:#8A2B1D; } .vers .brun.done { background:#E6F6EE; color:#0B5A3C; }
-.vers .vsplit { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:14px; }
-.vers .vorig { font:14px/1.5 var(--sans); color:#101114; max-height:75vh; overflow:auto; } .vers .vorig p { margin:2px 0; } .vers .vorig h4 { margin:12px 0 4px; font:600 11px var(--mono); letter-spacing:.08em; text-transform:uppercase; color:#5A5F6B; }
-.vers .vbar { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-top:12px; } .vers .vbar p { margin:0; font-size:14px; color:#101114; }
-.vers .vsticky { position:sticky; top:60px; z-index:3; background:var(--desk, #F5F6F8); padding:10px 0; }
-.vers .bbtn { display:flex; gap:8px; flex-wrap:wrap; align-items:center; } .vers .bbtn > * { max-width:100%; white-space:normal; text-align:left; } .vers .vorig { overflow-wrap:anywhere; } .vers .sm { min-height:36px; padding:0 12px; font-size:13px; }
-.vers .vh3 { margin:14px 0 0; font:600 13px var(--sans); color:#393D47; }
-.vers .vlist { list-style:none; margin:8px 0 0; padding:0; display:grid; gap:8px; }
-.vers .vlist li { display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap; border-top:1px solid #EEF0F3; padding-top:8px; } .vers .vlist li > div:first-child { flex:1 1 240px; min-width:0; }
-.vers .vlist p { margin:0; } .vers .vlist small { display:block; margin-top:3px; color:#5A5F6B; font-size:12.5px; overflow-wrap:anywhere; }
-.vers .bst { display:inline-block; margin-right:8px; font:600 10.5px var(--mono); letter-spacing:.06em; text-transform:uppercase; border-radius:6px; padding:1px 6px; background:#EEF0F3; color:#393D47; }
-.vers .confirmed .bst, .vers .approved .bst { background:#E6F6EE; color:#0B5A3C; } .vers .rejected .bst { background:#FDE4E1; color:#8A2B1D; } .vers .proposed .bst, .vers .todo .bst { background:#F5EAD3; color:#6B4500; }
-.vers .vkeys { margin:4px 0 0; font-size:12.5px; color:#5A5F6B; } .vers kbd { font:600 11px var(--mono); border:1px solid #D9DCE2; border-bottom-width:2px; border-radius:5px; padding:0 5px; background:#FFFFFF; color:#101114; }
-.vers .vhead { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.3fr); gap:14px; margin-top:12px; font:500 11px var(--mono); letter-spacing:.08em; text-transform:uppercase; color:#5A5F6B; }
-.vers .vrows { list-style:none; margin:6px 0 0; padding:0; display:grid; gap:8px; }
-.vers .vrow { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.3fr); gap:14px; background:#FFFFFF; border:1px solid #E6E8ED; border-radius:14px; padding:12px 14px; scroll-margin-top:140px; }
-.vers .vrow.cur { border-color:#101114; box-shadow:0 0 0 2px #10111422; } .vers .vrow.rejected .vtext { color:#5A5F6B; text-decoration:line-through; }
-.vers .vl { font-size:13.5px; color:#393D47; overflow-wrap:anywhere; border-right:1px dashed #E6E8ED; padding-right:12px; } .vers .vl p { margin:0 0 4px; }
-.vers .vr { min-width:0; display:grid; gap:6px; } .vers .vr p { margin:0; } .vers .vk { font-size:12.5px; color:#5A5F6B; }
-.vers .vtext { font-size:15px; line-height:1.5; color:#101114; overflow-wrap:anywhere; } .vers .vtext mark { background:#FFE6D0; color:#5C2B05; border-radius:3px; padding:0 2px; }
-.vers .vtag { display:inline-block; margin-right:6px; font:600 11px var(--sans); border-radius:6px; padding:1px 7px; } .vers .vsame { background:#EEF0F3; color:#393D47; } .vers .vrew { background:#E3ECFB; color:#1F3F8C; } .vers .vnew { background:#FDE4E1; color:#8A2B1D; }
-.vers .vnewc { color:#8A2B1D; } .vers .vaddc { color:#6B4500; } .vers .vadd { background:#F5EAD3; color:#6B4500; }
-.vers .vedit { display:grid; gap:6px; } .vers .vedit[hidden] { display:none; } .vers .vedit label { font:500 12.5px var(--sans); color:#393D47; }
-.vers textarea { width:100%; box-sizing:border-box; min-height:44px; padding:8px 10px; border:1px solid #C9CDD5; border-radius:10px; font:14px/1.45 var(--sans); color:#101114; background:#FFFFFF; resize:vertical; }
-.vers .vleft { list-style:none; margin:0; padding:0; display:grid; gap:6px; font-size:14px; color:#393D47; } .vers .vleft span { display:inline-block; min-width:90px; margin-right:8px; font:500 11px var(--mono); text-transform:uppercase; color:#5A5F6B; }
-.vers .vdone { font:600 14px var(--sans); color:#0B5A3C; }
-.vers .vpaper { border:1px solid #E6E8ED; border-radius:12px; padding:16px; background:#FBFBFC; font:14px/1.5 var(--sans); color:#101114; } .vers .vpaper p { margin:2px 0; } .vers .vpaper ul { margin:4px 0 8px; padding-left:18px; } .vers .vpaper h4 { margin:12px 0 4px; font:600 11px var(--mono); letter-spacing:.08em; text-transform:uppercase; color:#5A5F6B; } .vers .vpaper .rname { font:700 17px var(--sans); } .vers .vpaper .rrh { display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap; }
-.vers button:focus-visible, .vers a:focus-visible, .vers textarea:focus { outline:2px solid #101114; outline-offset:2px; }
-@media (max-width:860px) { .vers .vsplit, .vers .vrow, .vers .vhead { grid-template-columns:minmax(0,1fr); } .vers .vl { border-right:0; border-bottom:1px dashed #E6E8ED; padding:0 0 8px; } .vers .vhead { display:none; } .vers .vsticky { position:static; } }
-@media (max-width:600px) { .vers .sm { min-height:44px; } }
+.vers { --ink:#101114; --muted:#5A5F6B; --line:#E6E8ED; --soft:#F6F7F9; --ok:#0B5A3C; --okbg:#E6F6EE; --warn:#6B4500; --warnbg:#F5EAD3; --bad:#8A2B1D; --badbg:#FDE4E1; --blue:#1F3F8C; --bluebg:#E3ECFB; --shadow:0 1px 2px rgba(16,17,20,.04), 0 10px 28px -16px rgba(16,17,20,.18); }
+.vers [hidden] { display:none !important; }
+.vers .crumbs { font-size:13px; color:var(--muted); margin:0 0 8px; padding:0; } .vers .crumbs a { color:var(--ink); }
+.vers .vhero { display:flex; justify-content:space-between; align-items:flex-end; gap:16px 24px; flex-wrap:wrap; }
+.vers .vhero h1 { margin:0; display:flex; align-items:center; gap:12px; flex-wrap:wrap; text-wrap:balance; } .vers .vhero .sub { margin:8px 0 0; text-wrap:pretty; }
+.vers .vchips { margin:8px 0 0; display:flex; gap:6px; flex-wrap:wrap; } .vers .vchips span { font:500 12.5px var(--sans); color:#393D47; background:#FFFFFF; border:1px solid var(--line); border-radius:999px; padding:3px 10px; }
+.vers .vprogress { display:flex; align-items:center; gap:12px; flex-wrap:wrap; background:#FFFFFF; border:1px solid var(--line); border-radius:20px; padding:10px 16px 10px 10px; box-shadow:var(--shadow); }
+.vers .vprogress b, .vers .vbarl b { display:block; font:700 16px var(--sans); color:var(--ink); font-variant-numeric:tabular-nums; } .vers .vprogress small, .vers .vbarl small { display:block; font-size:12.5px; color:var(--muted); }
+.vers .vapprove { display:grid; gap:4px; justify-items:start; } .vers .vwhy { font-size:12px; color:var(--muted); max-width:260px; text-wrap:pretty; } .vers .vdone { font:600 14px var(--sans); color:var(--ok); }
+.vers .vring { flex:none; } .vers .vring-bg { fill:none; stroke:#EEF0F3; stroke-width:6; } .vers .vring-fg { fill:none; stroke:var(--ok); stroke-width:6; stroke-linecap:round; } .vers .vring-t { font:700 11px var(--sans); fill:var(--ink); font-variant-numeric:tabular-nums; }
+.vers .vpill { display:inline-block; font:600 11px var(--mono); letter-spacing:.06em; text-transform:uppercase; border-radius:999px; padding:3px 9px; vertical-align:middle; background:#EEF0F3; color:#393D47; }
+.vers .vpill.confirmed, .vers .vpill.approved { background:var(--okbg); color:var(--ok); } .vers .vpill.proposed { background:var(--warnbg); color:var(--warn); } .vers .vpill.rejected { background:var(--badbg); color:var(--bad); }
+.vers .vrun { margin:14px 0 0; padding:10px 14px; border-radius:12px; background:#EEF0F3; color:var(--ink); font-size:14px; } .vers .vrun.failed { background:var(--badbg); color:var(--bad); } .vers .vrun.done { background:var(--okbg); color:var(--ok); }
+.vers .vbanner { margin-top:14px; padding:10px 14px; border-radius:12px; background:var(--badbg); }
+.vers .vtools { position:sticky; top:60px; z-index:4; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-top:18px; padding:10px 0; background:var(--desk, #F5F6F8); }
+.vers .vfilters { display:flex; gap:6px; flex-wrap:wrap; }
+.vers .vchip { display:inline-flex; align-items:center; gap:8px; min-height:36px; padding:0 12px; border-radius:999px; border:1px solid var(--line); background:#FFFFFF; font:600 13px var(--sans); color:#393D47; cursor:pointer; transition-property:background-color, border-color, color; transition-duration:150ms; }
+.vers .vchip .num { font:700 12px var(--mono); color:var(--muted); font-variant-numeric:tabular-nums; }
+.vers .vchip[aria-pressed="true"] { background:var(--ink); border-color:var(--ink); color:#FFFFFF; } .vers .vchip[aria-pressed="true"] .num { color:#FFFFFF; }
+.vers .vchip::before { content:""; width:8px; height:8px; border-radius:50%; background:#C9CDD5; } .vers .vchip[data-filter="all"]::before { display:none; }
+.vers .c-todo::before { background:#101114; } .vers .c-same::before { background:#9AA0AB; } .vers .c-rew::before { background:var(--blue); } .vers .c-add::before { background:#C98A1B; } .vers .c-new::before { background:#C24A38; }
+.vers .vbtns { display:flex; gap:8px; flex-wrap:wrap; align-items:center; } .vers .vbtns > * { max-width:100%; white-space:normal; text-align:left; } .vers .sm { min-height:36px; padding:0 12px; font-size:13px; }
+.vers .cb, .vers .ob { display:inline-flex; align-items:center; gap:8px; transition-property:transform, background-color, border-color, box-shadow, opacity; transition-duration:150ms; transition-timing-function:ease-out; }
+.vers .cb:active, .vers .ob:active, .vers .vseg button:active { transform:scale(.97); } .vers .cb[disabled] { opacity:.45; cursor:not-allowed; }
+.vers .vhead { display:grid; grid-template-columns:minmax(0,1fr) 32px minmax(0,1.25fr); gap:10px; margin-top:6px; font:500 11px var(--mono); letter-spacing:.08em; text-transform:uppercase; color:var(--muted); padding:0 16px 0 20px; }
+.vers .vgroup { margin-top:18px; } .vers .vgh { margin:0 0 8px; font:700 14px var(--sans); color:var(--ink); display:flex; align-items:center; gap:10px; } .vers .vgh::after { content:""; flex:1; height:1px; background:var(--line); }
+.vers .vrows { list-style:none; margin:0; padding:0; display:grid; gap:10px; }
+.vers .vrow { position:relative; display:grid; grid-template-columns:minmax(0,1fr) 32px minmax(0,1.25fr); gap:10px; align-items:start; background:#FFFFFF; border:1px solid var(--line); border-radius:18px; padding:14px 16px 14px 20px; box-shadow:var(--shadow); scroll-margin-top:160px; transition-property:border-color, box-shadow, opacity; transition-duration:150ms; }
+.vers .vrow::before { content:""; position:absolute; left:0; top:14px; bottom:14px; width:4px; border-radius:0 4px 4px 0; background:#C9CDD5; }
+.vers .l-reworded::before { background:var(--blue); } .vers .l-adds::before { background:#C98A1B; } .vers .l-new::before { background:#C24A38; } .vers .l-same::before { background:#9AA0AB; }
+.vers .vrow.cur { border-color:var(--ink); box-shadow:0 0 0 3px rgba(16,17,20,.1), var(--shadow); }
+.vers .vrow.approved:not(.todo) { background:#FBFDFC; } .vers .vrow.rejected { opacity:.7; } .vers .vrow.rejected .vtext { color:var(--muted); text-decoration:line-through; } .vers .vrow.busy { opacity:.6; }
+.vers .vl { padding:10px 12px; border-radius:12px; background:var(--soft); font-size:13.5px; line-height:1.5; color:#393D47; overflow-wrap:anywhere; } .vers .vl p { margin:0; } .vers .vl p + p { margin-top:6px; } .vers .vnone { color:var(--muted); font-style:italic; }
+.vers .varrow { display:grid; place-items:center; height:40px; color:#9AA0AB; }
+.vers .vr { min-width:0; display:grid; gap:8px; } .vers .vr p { margin:0; }
+.vers .vk { display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:12.5px; color:var(--muted); }
+.vers .vtag { font:600 11.5px var(--sans); border-radius:999px; padding:2px 9px; } .vers .vsame { background:#EEF0F3; color:#393D47; } .vers .vrew { background:var(--bluebg); color:var(--blue); } .vers .vadd { background:var(--warnbg); color:var(--warn); } .vers .vnew { background:var(--badbg); color:var(--bad); }
+.vers .vstate { font:600 11px var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--muted); } .vers .todo .vstate { color:var(--warn); } .vers .approved:not(.todo) .vstate { color:var(--ok); }
+.vers .vtext { font-size:15.5px; line-height:1.55; color:var(--ink); overflow-wrap:anywhere; text-wrap:pretty; } .vers .vtext mark { background:#FFE6C2; color:#5C2B05; border-radius:4px; padding:0 3px; box-shadow:inset 0 -2px 0 #E8A94A; }
+.vers .vprob { margin:0; font-size:13px; color:var(--bad); font-weight:600; overflow-wrap:anywhere; } .vers .vflag { margin:0; font-size:13px; color:var(--warn); overflow-wrap:anywhere; }
+.vers .vacts { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+.vers .vseg { display:inline-flex; flex-wrap:wrap; border:1px solid var(--line); border-radius:12px; overflow:hidden; background:#FFFFFF; }
+.vers .vseg button { display:inline-flex; align-items:center; gap:6px; min-height:38px; padding:0 14px; border:0; border-right:1px solid var(--line); background:transparent; font:600 13px var(--sans); color:var(--ink); cursor:pointer; transition-property:background-color, color, transform; transition-duration:150ms; }
+.vers .vseg button:last-child { border-right:0; } .vers .vseg button:hover { background:var(--soft); }
+.vers .vseg .vok { color:var(--ok); } .vers .vseg .vok:hover { background:var(--okbg); } .vers .vseg .vno { color:var(--bad); } .vers .vseg .vno:hover { background:var(--badbg); }
+.vers .vlink { display:inline-flex; align-items:center; gap:6px; min-height:38px; padding:0 6px; border:0; background:none; font:600 13px var(--sans); color:var(--muted); cursor:pointer; } .vers .vlink:hover { color:var(--ink); }
+.vers .vedit { display:grid; gap:8px; } .vers .vedit label { font:500 12.5px var(--sans); color:#393D47; }
+.vers textarea { width:100%; box-sizing:border-box; min-height:44px; padding:9px 12px; border:1px solid #C9CDD5; border-radius:12px; font:14.5px/1.5 var(--sans); color:var(--ink); background:#FFFFFF; resize:vertical; } .vers textarea:focus { outline:2px solid var(--ink); outline-offset:1px; border-color:var(--ink); }
+.vers .vkeys { margin:14px 0 0; font-size:12.5px; color:var(--muted); } .vers kbd { font:600 11px var(--mono); border:1px solid #D9DCE2; border-bottom-width:2px; border-radius:5px; padding:0 5px; background:#FFFFFF; color:var(--ink); }
+.vers .vleft { list-style:none; margin:0; padding:0; display:grid; gap:8px; }
+.vers .vleft li { display:flex; justify-content:space-between; gap:12px; align-items:baseline; padding:10px 14px; border:1.5px dashed #D3D7DE; border-radius:14px; font-size:14px; color:#393D47; } .vers .vleft p { margin:0; overflow-wrap:anywhere; }
+.vers .vleft span { flex:none; font:500 11px var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--muted); }
+.vers .vsheet { background:#FFFFFF; border:1px solid var(--line); border-radius:6px; box-shadow:0 2px 6px rgba(16,17,20,.06), 0 24px 48px -24px rgba(16,17,20,.25); padding:36px 44px; max-width:820px; margin:0 auto; }
+.vers .vsheet .rpaper { border:0; padding:0; background:transparent; font:14px/1.5 var(--sans); color:var(--ink); } .vers .vsheet p { margin:2px 0; } .vers .vsheet ul { margin:4px 0 8px; padding-left:18px; }
+.vers .vsheet .rname { font:700 22px var(--sans); } .vers .vsheet .rhead { color:#393D47; } .vers .vsheet .rcontact { font-size:13px; color:var(--muted); }
+.vers .vsheet h4 { margin:16px 0 6px; font:600 11px var(--mono); letter-spacing:.08em; text-transform:uppercase; color:var(--muted); border-bottom:1px solid var(--line); padding-bottom:4px; }
+.vers .vsheet .rrh { display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap; } .vers .vsheet .rrh span:last-child { font-size:13px; color:var(--muted); }
+.vers .card { background:#FFFFFF; border:1px solid var(--line); border-radius:20px; padding:18px 20px; min-width:0; box-shadow:var(--shadow); }
+.vers .cardh { font:500 11px var(--mono); letter-spacing:.08em; text-transform:uppercase; color:var(--muted); margin:0 0 10px; overflow-wrap:anywhere; }
+.vers .vnote { margin:6px 0 0; font-size:13.5px; color:var(--muted); }
+.vers .vsplit { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.15fr); gap:18px; margin-top:18px; align-items:start; }
+.vers .vpane { position:sticky; top:76px; }
+.vers .vdoc { background:#FFFFFF; border:1px solid var(--line); border-radius:6px; box-shadow:0 2px 6px rgba(16,17,20,.06), 0 24px 48px -24px rgba(16,17,20,.25); padding:28px 32px; font:14px/1.55 var(--sans); color:var(--ink); max-height:calc(100vh - 140px); overflow:auto; overflow-wrap:anywhere; }
+.vers .vdoc p { margin:2px 0; } .vers .vdoc h4 { margin:14px 0 6px; font:600 11px var(--mono); letter-spacing:.08em; text-transform:uppercase; color:var(--muted); border-bottom:1px solid var(--line); padding-bottom:4px; }
+.vers .vbar { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; padding:12px; border-radius:16px; background:var(--soft); }
+.vers .vbarl { display:flex; align-items:center; gap:12px; }
+.vers .vh3 { margin:20px 0 8px; font:700 14px var(--sans); color:var(--ink); } .vers .vh3 small { display:block; margin-top:2px; font:500 12.5px var(--sans); color:var(--muted); }
+.vers .vgrp { margin:14px 0 6px; font:600 12px var(--mono); letter-spacing:.04em; color:var(--muted); }
+.vers .vjobs, .vers .vfacts { list-style:none; margin:0; padding:0; display:grid; gap:8px; }
+.vers .vjob, .vers .vfact { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; padding:12px 14px; border:1px solid var(--line); border-radius:14px; background:#FFFFFF; }
+.vers .vjob > div:first-child, .vers .vfact > div:first-child { flex:1 1 240px; min-width:0; display:grid; gap:4px; }
+.vers .vjob p, .vers .vfact p { margin:0; } .vers .vjt { display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:15px; } .vers .vjm { font-size:13.5px; color:#393D47; } .vers .vjd { font:500 12.5px var(--mono); color:var(--muted); }
+.vers .vft { display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; font-size:14.5px; color:var(--ink); }
+.vers .vfact blockquote { margin:0; padding:2px 0 2px 10px; border-left:3px solid var(--line); font-size:13px; color:var(--muted); overflow-wrap:anywhere; }
+.vers .vjob.rejected, .vers .vfact.rejected { opacity:.65; } .vers .vmore { margin-top:12px; }
+.vers button:focus-visible, .vers a:focus-visible { outline:2px solid var(--ink); outline-offset:2px; }
+@media (max-width:900px) { .vers .vsplit { grid-template-columns:minmax(0,1fr); } .vers .vpane { position:static; } .vers .vdoc { max-height:none; }
+  .vers .vrow { grid-template-columns:minmax(0,1fr); } .vers .varrow { display:none; } .vers .vhead { display:none; } .vers .vtools { position:static; } .vers .vsheet { padding:24px 20px; } }
+@media (max-width:600px) { .vers .sm, .vers .vchip, .vers .vseg button, .vers .vlink { min-height:44px; } .vers .vprogress { width:100%; box-sizing:border-box; } }
+@media (prefers-reduced-motion: reduce) { .vers .cb, .vers .ob, .vers .vseg button, .vers .vrow { transition:none; } }
 `;

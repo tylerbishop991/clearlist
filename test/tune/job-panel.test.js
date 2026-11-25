@@ -298,8 +298,8 @@ test('Résumés tab: each résumé as it reads with a download, the skills you s
   assert.match(r.text, /<nav class="tabs"[^]*?href="\/resumes"[^]*?Résumés[^]*?<\/nav>/, 'in the main nav');
   assert.match(r.text, /<h2 id="r-support">App Support<\/h2><span class="rst ok">Final<\/span>/);
   assert.match(r.text, /<h2 id="r-qa">Backend QA<\/h2><span class="rst ok">Final<\/span>/);
-  assert.match(r.text, /<a class="cb" href="\/resumes\/base\/support">Download \.docx<\/a>/);
-  assert.match(r.text, /<details class="rread"><summary>Read it<\/summary><div class="rpaper"><p class="rname">/, 'readable in place');
+  assert.match(r.text, /<a class="ob icon" href="\/resumes\/base\/support" aria-label="Download App Support as Word">/);
+  assert.match(r.text, /<a class="rthumb" href="\/resumes\/version\/support" tabindex="-1" aria-hidden="true"><div class="rpaper"><p class="rname">/, 'a page thumbnail');
   assert.match(r.text, /Skills you said you have · 0/);
   const doc = await new Promise((resolve, reject) => http.get({ host: '127.0.0.1', port, path: '/resumes/base/support', headers: { host: `127.0.0.1:${port}` } }, (res) => { const c = []; res.on('data', (x) => c.push(x)); res.on('end', () => resolve({ status: res.statusCode, type: res.headers['content-type'], buf: Buffer.concat(c) })); }).on('error', reject));
   assert.equal(doc.status, 200);

@@ -495,9 +495,12 @@ test('Version beside your original: rows pair your lines with the version, keys 
   await page.keyboard.press('e');
   await expect(page.locator('.vrow.cur form[data-rewordform]')).toBeVisible();
   await expect(page.locator('.vleft li').first()).toBeVisible();
-  await expect(page.locator('.vpaper .rname')).toBeVisible();
+  await expect(page.locator('.vsheet .rname')).toBeVisible();
+  await page.locator('button[data-filter="reworded"]').click();
+  expect(await page.locator('.vrow:visible').evaluateAll((els) => els.every((e) => e.dataset.label === 'reworded'))).toBe(true);
+  await page.locator('button[data-filter="all"]').click();
   await page.goto('/resumes');
-  await expect(page.locator('a[href="/resumes/version/support"]')).toBeVisible();
+  await expect(page.locator('a.cb[href="/resumes/version/support"]')).toBeVisible();
   await expect(page.locator('a[href="/resumes/original"]')).toBeVisible();
   expect(errors).toEqual([]);
 });

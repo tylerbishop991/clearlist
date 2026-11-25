@@ -50,7 +50,7 @@ test('Résumés tab: upload your original, What we read, and each version beside
   let tab = await C.req('GET', '/resumes');
   assert.doesNotMatch(tab.text, /\sstyle="/);
   assert.match(tab.text, /Upload or paste your résumé once/);
-  assert.match(tab.text, /<a class="ob" href="\/resumes\/version\/qa">Side by side<\/a>/);
+  assert.match(tab.text, /<a class="cb" href="\/resumes\/version\/qa"><svg[^>]*>.*?<\/svg>Side by side<\/a>/);
   assert.equal((await C.req('GET', '/resumes/build')).status, 302);
   assert.equal((await C.req('POST', '/api/resume/upload', { text: '' })).status, 400);
   assert.equal((await C.req('POST', '/api/resume/upload', { docx: 'bm90IGEgemlw' })).status, 400, 'not a Word file');
@@ -64,8 +64,8 @@ test('Résumés tab: upload your original, What we read, and each version beside
   const read = await C.req('GET', '/resumes/original');
   assert.equal(read.status, 200);
   assert.doesNotMatch(read.text, /\sstyle="/);
-  assert.match(read.text, /<div class="vorig"><p>Sam Sample<\/p><h4>Experience<\/h4>/);
-  assert.match(read.text, /data-fact="F8" data-decision="confirmed">Confirm/);
+  assert.match(read.text, /<div class="vdoc"><p>Sam Sample<\/p><h4>Experience<\/h4>/);
+  assert.match(read.text, /data-fact="F8" data-decision="confirmed"><svg[^>]*>.*?<\/svg>Confirm/);
   assert.match(read.text, /data-confirm-all/);
   const v = await C.req('GET', '/resumes/version/qa');
   assert.equal(v.status, 200);
@@ -93,12 +93,12 @@ test('Version beside the original: each line paired with where it came from, lab
   assert.match(page.text, /<span class="vtag vrew">Reworded<\/span>/);
   assert.match(page.text, /<span class="vtag vadd">Adds words<\/span>/);
   assert.match(page.text, /Left out of this version · \d+/);
-  assert.match(page.text, /<div class="vpaper"><div class="rpaper">/, 'the whole page under it');
+  assert.match(page.text, /<div class="vsheet"><div class="rpaper">/, 'the whole page under it');
   // Undo: a decided line goes back to waiting.
   const id = cmp.rows[0].id;
   assert.equal((await C.req('POST', '/api/resume/line', { id, decision: 'proposed' })).status, 200);
   assert.equal(C.bank().lines.find((l) => l.id === id).status, 'proposed');
-  assert.match((await C.req('GET', '/resumes/version/qa')).text, /<b data-left>1<\/b> to decide/);
+  assert.match((await C.req('GET', '/resumes/version/qa')).text, /<b><span data-left>1<\/span> to decide<\/b>/);
 });
 
 test('Confirm everything that matches word for word: jobs and quoted facts confirmed, anything failing its check left', async () => {
@@ -200,7 +200,7 @@ test('Build steps: confirm a fact, save roles, reword a line (it replaces the ol
   let bank = C.bank();
   assert.equal(bank.tracks.find((x) => x.id === 'qa').headlineId, newId, 'your wording takes its place');
   assert.equal(bank.lines.find((l) => l.id === newId).status, 'proposed', 'and waits for your approval');
-  assert.match((await C.req('GET', '/resumes')).text, /<span class="rst draft">Draft<\/span>/, 'the page is no longer final');
+  assert.match((await C.req('GET', '/resumes')).text, /<span class="rst draft">In review<\/span>/, 'the page is no longer final');
   assert.equal((await C.req('POST', '/api/resume/page', { track: 'qa' })).status, 400, 'not until every line is approved');
   assert.equal((await C.req('POST', '/api/resume/line', { id: newId, decision: 'approved' })).status, 200);
   assert.equal((await C.req('POST', '/api/resume/page', { track: 'qa' })).status, 200);
@@ -264,8 +264,8 @@ test('review fixes: roles can be confirmed, identity saved, rewording keeps one 
   const b0 = C.bank(); b0.roles.push({ id: 'help', employer: 'Help Co', title: 'Help Desk', start: '2020-01', end: '2021-01', location: '', kind: 'job', status: 'proposed' });
   fs.writeFileSync(path.join(C.dir, 'resume', 'bank.json'), JSON.stringify(b0));
   const page = (await C.req('GET', '/resumes/original')).text;
-  assert.match(page, /data-fact="role:help" data-decision="confirmed">Confirm/);
-  assert.match(page, /data-fact="role:help" data-decision="confirmed">Confirm/);
+  assert.match(page, /data-fact="role:help" data-decision="confirmed"><svg[^>]*>.*?<\/svg>Confirm/);
+  assert.match(page, /data-fact="role:help" data-decision="confirmed"><svg[^>]*>.*?<\/svg>Confirm/);
   assert.equal((await C.req('POST', '/api/resume/fact', { id: 'role:help', decision: 'confirmed' })).status, 200);
   assert.equal(C.bank().roles.find((r) => r.id === 'help').status, 'confirmed');
 
