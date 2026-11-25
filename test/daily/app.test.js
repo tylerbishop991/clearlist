@@ -397,12 +397,15 @@ test('product pages: review cases (copies, bad links, odd profiles, foreign data
   fs.rmSync(copilot);
   cdb = new DatabaseSync(copilot);
   cdb.exec('CREATE TABLE jobs (id INTEGER, created_at TEXT, company TEXT, title TEXT, url TEXT, ats_score, status TEXT)');
-  cdb.prepare('INSERT INTO jobs VALUES (1, ?, ?, ?, ?, ?, ?)').run(NOW, 'Co <b>', 'Role', 'javascript:alert(1)', '<img src=x onerror=alert(1)>', 'applied');
+  cdb.prepare('INSERT INTO jobs VALUES (1, ?, ?, ?, ?, ?, ?)').run(NOW, 'Co <b>', '<img src=x onerror=alert(1)>', 'javascript:alert(1)', 80, '<i>applied');
   cdb.close();
   r = await call('GET', '/resumes');
   assert.equal(r.status, 200);
   assert.doesNotMatch(r.text, /<img src=x/);
   assert.doesNotMatch(r.text, /Co <b>/);
+  assert.doesNotMatch(r.text, /<i>applied/);
+  assert.doesNotMatch(r.text, /href="javascript:/);
+  assert.match(r.text, /&lt;img src=x/, 'the row is shown, escaped');
   fs.rmSync(copilot);
   // A loadable profile with odd shapes still renders.
   const odd = createApp({ store, dir, port, now: () => NOW, loadProfile: () => ({ skills: { sql: null, linux: 'yes' }, targetFamilies: 'app_support', dealBreakers: 'none', eligibleLocations: null }) });

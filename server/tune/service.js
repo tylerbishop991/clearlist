@@ -233,10 +233,11 @@ export function tuneService({ dir, store, now = () => new Date().toISOString(), 
   function library() {
     const l = loaded();
     let claimed = [];
-    try { claimed = files.approvals().claimed; } catch { claimed = []; }
+    try { claimed = files.approvals().claimed.filter((c) => c && typeof c.text === 'string' && c.text.trim()); } catch { claimed = []; }
     if (!l.bank) return { tracks: [], claimed, problem: l.problem };
-    const tracks = (l.bank.tracks || []).map((t) => {
-      const name = SHORT[t.id] || t.name;
+    const tracks = (l.bank.tracks || []).filter((t) => t && t.id).map((t) => {
+      const name = SHORT[t.id] || t.name || t.id;
+      t = { ...t, targets: Array.isArray(t.targets) ? t.targets.filter((x) => typeof x === 'string') : [] };
       const base = l.bases.find((b) => b.id === t.id);
       try {
         const p = trackPage(l.bank, t.id, { preview: true, now: new Date(now()) });
