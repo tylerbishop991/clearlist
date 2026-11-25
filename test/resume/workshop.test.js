@@ -90,7 +90,7 @@ test('Version beside the original: each line paired with where it came from, lab
   assert.deepEqual(eks.words.filter((x) => x.added).map((x) => x.w), ['tracing', 'failures'], 'only words its original line does not say; cut/cutting is the same word');
   assert.ok(cmp.left.some((o) => /Oracle SQL Developer/.test(o.text)), 'an original line this version leaves out is listed');
   const page = await C.req('GET', '/resumes/version/qa');
-  assert.match(page.text, /<span class="vtag vrew">Reworded<\/span>/);
+  assert.match(page.text, /<span class="vtag vrew">Your words, reworded<\/span>/);
   assert.match(page.text, /<span class="vtag vadd">Adds words<\/span>/);
   assert.match(page.text, /Left out of this version · \d+/);
   assert.match(page.text, /<div class="vsheet"><div class="rpaper">/, 'the whole page under it');
@@ -320,6 +320,7 @@ test('a full page: the drafter is told the rules, a short version says so, and R
   const t = out.bank.tracks.find((x) => x.id === 'qa');
   assert.equal(t.status, 'proposed');
   assert.equal(t.page, null);
+  assert.deepEqual(t.previous.bulletIds, bank.tracks.find((x) => x.id === 'qa').bulletIds, 'the replaced lines are remembered');
   assert.ok(out.notes.some((n) => /short of a full page/.test(n)), 'a short result says so');
   // Over HTTP: the version page shows how much of a page it fills and offers the rewrite.
   const C = await boot();
@@ -339,5 +340,31 @@ test('before an upload, a version is compared with the notes its facts came from
   assert.deepEqual(cmp.left, [], 'notes hold more than a résumé: no left-out list against them');
   const page = (await C.req('GET', '/resumes/version/qa')).text;
   assert.match(page, /<p class="vinfo">Compared with the notes your facts were read from \(notes\.md\)/);
-  assert.match(page, /<span>Your notes<\/span>/);
+  assert.match(page, /From your notes/);
+});
+
+test('after a rewrite, each line is shown against the line it replaced: words struck and added, new lines, lines taken out', async () => {
+  const { saveBank } = await import('../../server/resume/facts.js');
+  const C = await boot();
+  const bank = loadBank(C.dir);
+  const t = bank.tracks.find((x) => x.id === 'qa');
+  const first = bank.lines.find((l) => l.id === t.bulletIds[0]);
+  const old = { ...first, id: 'L901', text: first.text.replace(/^\S+/, 'Handled'), status: 'approved' };
+  const gone = { ...first, id: 'L900', text: 'Answered customer phone calls about billing questions every morning.', status: 'approved' };
+  bank.lines.push(old, gone);
+  t.previous = { headlineId: t.headlineId, summaryIds: t.summaryIds, bulletIds: ['L901', ...t.bulletIds.slice(1), 'L900'], skillsIds: t.skillsIds };
+  saveBank(C.dir, bank);
+  const cmp = workshop({ dir: C.dir, now: () => new Date(NOW) }).compare('qa');
+  assert.equal(cmp.rewritten, true);
+  const r = cmp.rows.find((x) => x.id === first.id);
+  assert.equal(r.change, 'rewritten');
+  assert.equal(r.before, old.text);
+  assert.deepEqual(r.diff.filter((x) => x.op !== 'same').map((x) => x.op + ':' + x.w), ['del:Handled', 'add:' + first.text.split(' ')[0]]);
+  assert.ok(cmp.rows.filter((x) => x.id !== first.id).every((x) => x.change === 'unchanged'), cmp.rows.map((x) => x.change).join());
+  assert.deepEqual(cmp.removed.map((x) => x.text), [gone.text]);
+  const page = (await C.req('GET', '/resumes/version/qa')).text;
+  assert.match(page, /What this rewrite changed/);
+  assert.match(page, /<del>Handled<\/del>/);
+  assert.match(page, /Taken out in the rewrite · 1/);
+  assert.doesNotMatch(page, /class="vinfo"/, 'the notes banner is about the other comparison');
 });

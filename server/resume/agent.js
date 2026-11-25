@@ -105,7 +105,8 @@ export async function draftTracks({ bank: previous, llm, now = new Date(), onSte
     if (!headlineId && !summaryIds.length && !bulletIds.length && !skillsIds.length) { notes.push(`skipped "${d.name}": no usable lines`); continue; }
     if (redo) {
       // The same version, new lines: it keeps its id (and so its place everywhere) and needs approving again.
-      Object.assign(redo, { why: d.why || redo.why || '', status: 'proposed', headlineId, summaryIds, bulletIds, skillsIds, page: null });
+      const previous = { headlineId: redo.headlineId || null, summaryIds: redo.summaryIds || [], bulletIds: redo.bulletIds || [], skillsIds: redo.skillsIds || [], at: new Date(now || Date.now()).toISOString() };
+      Object.assign(redo, { why: d.why || redo.why || '', status: 'proposed', headlineId, summaryIds, bulletIds, skillsIds, page: null, previous });
       made.push(redo.id);
     } else {
       let id = slug(d.name);

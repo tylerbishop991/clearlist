@@ -12,12 +12,68 @@ import { aiCallText, aiMode } from '../resume/llm.js';
 const KIND = { headline: 'Header line', summary: 'Summary', bullet: 'Bullet', skills: 'Skills line' };
 // Same: word for word. Reworded: only your original's words. Adds words: built on your original, with
 // words it doesn't say (marked: check each). New claim: nothing in your original behind it.
-const LABEL = { same: ['Same', 'vsame'], reworded: ['Reworded', 'vrew'], adds: ['Adds words', 'vadd'], new: ['New claim', 'vnew'] };
+const LABEL = { same: ['Same words', 'vsame'], reworded: ['Your words, reworded', 'vrew'], adds: ['Adds words', 'vadd'], new: ['Not in your notes', 'vnew'] };
+// After a rewrite, each line is compared with the line it replaced instead.
+const CHANGE = { unchanged: ['Unchanged', 'vsame'], rewritten: ['Rewritten', 'vrew'], new: ['New line', 'vnew'] };
+
+/** The checks in plain words: "fix" ones stop a plain Accept, "look" ones are worth a glance. */
+export function plainChecks(errors = [], flags = []) {
+  const fix = [], look = [], notTools = [];
+  const say = (m) => {
+    let x;
+    if ((x = m.match(/^"(.+?)" claims more ownership than .*?\(at most "(.+?)"-level verbs\)/))) return [`"${x[1]}" may sound like more than you did. Your notes back verbs like "${x[2]}".`];
+    if ((x = m.match(/^"?(.+?)"? is not in the cited facts$/))) return [`"${x[1]}" isn't in the notes this line is based on. Keep it only if it's true.`];
+    if ((x = m.match(/^"?(.+?)"? is not in any confirmed fact$/))) return [`"${x[1]}" isn't in any note you confirmed.`];
+    if ((x = m.match(/^"(.+?)" is not a tool/))) { notTools.push(x[1]); return null; }
+    if ((x = m.match(/^starts with "(.+?)"/))) return [`Starts with "${x[1]}": make sure it doesn't claim more than you did.`];
+    if ((x = m.match(/^"(.+?)" adds no information/))) return [`"${x[1]}" adds nothing; you could cut it.`];
+    if (/^rests on three or more facts$/.test(m)) return null;
+    return [m.charAt(0).toUpperCase() + m.slice(1) + '.'];
+  };
+  for (const e of errors) { const s = say(e); if (s) fix.push(...s); }
+  for (const f of flags) { const s = say(f); if (s) look.push(...s); }
+  if (notTools.length) look.push(`Not tool names: ${notTools.join(', ')}. Fine on a skills line if true; Edit to drop them.`);
+  return { fix, look };
+}
+
+/** The new line with its added words marked (after a rewrite: added since the line it replaced). */
+/** One side of a word diff, with each run of changed words in a single tag. */
+function runs(diff, skip, mark, tag) {
+  const out = [];
+  for (const x of diff) {
+    if (x.op === skip) continue;
+    const last = out[out.length - 1];
+    if (last && last.on === (x.op === mark)) last.ws.push(x.w); else out.push({ on: x.op === mark, ws: [x.w] });
+  }
+  return out.map((g) => (g.on ? `<${tag}>${esc(g.ws.join(' '))}</${tag}>` : esc(g.ws.join(' ')))).join(' ');
+}
+const afterText = (r) => (r.diff ? runs(r.diff, 'del', 'add', 'ins') : words(r.words));
+/** The replaced line with its removed words struck through. */
+const beforeText = (r) => runs(r.diff, 'add', 'del', 'del');
+
+const NONE = {
+  headline: (src) => `Written from your job titles and the focus of your ${src}, not from one line.`,
+  skills: () => 'Collected from the tools named across the notes you confirmed, not from one line.',
+};
+function leftSide(r, src) {
+  if (r.change) {
+    if (r.change === 'unchanged') return `<p class="vlh">Before the rewrite</p><p class="vnone">${ICON.ok}Same line as before.</p>`;
+    if (r.before) return `<p class="vlh">Before the rewrite</p><p class="vbefore">${beforeText(r)}</p>`;
+    const src2 = r.from.length ? `<p class="vlh vlh-r">Written from your ${src}</p><ul class="vsrc">${r.from.slice(0, 3).map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : '';
+    return `<p class="vlh">Before the rewrite</p><p class="vnone">${ICON.plus}New line: the earlier version had nothing like it.</p>${src2}`;
+  }
+  if (!r.from.length) return `<p class="vlh">From your ${src}</p><p class="vnone">${ICON.info}${esc(NONE[r.kind]?.(src) || `Nothing in your ${src} says this. Check it's true before you accept it.`)}</p>`;
+  const items = r.from.map((t) => `<li>${esc(t)}</li>`);
+  return `<p class="vlh">From your ${src} · ${plural(r.from.length, 'line')}</p><ul class="vsrc">${items.slice(0, 3).join('')}</ul>${items.length > 3 ? `<details class="vmoresrc"><summary>${items.length - 3} more</summary><ul class="vsrc">${items.slice(3).join('')}</ul></details>` : ''}`;
+}
 const ICON = {
   ok: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg>',
   no: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
   edit: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>',
   undo: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>',
+  info: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.5"/></svg>',
+  plus: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
+  warn: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17v.5"/></svg>',
   arrow: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-5-5l5 5-5 5"/></svg>',
 };
 const words = (ws) => ws.map((x) => (x.added ? `<mark title="Not in your original">${esc(x.w)}</mark>` : esc(x.w))).join('');
@@ -65,19 +121,21 @@ ${grouped(factsTodo)}${decided.length ? (factsTodo.length ? `<button type="butto
 }
 
 // ---------- One version beside your original ----------
-function row(r) {
-  const [label, cls] = LABEL[r.label];
+function row(r, src) {
+  const [label0, cls] = r.change ? CHANGE[r.change] : LABEL[r.label];
+  const label = r.label === 'new' && !r.change ? `Not in your ${src}` : label0;
+  const chk = plainChecks(r.errors, r.flags);
   const todo = r.status === 'proposed' || Boolean(r.stale);
   const state = r.stale ? 'needs a new look' : r.status === 'approved' ? 'accepted' : r.status === 'rejected' ? 'rejected' : 'to decide';
   const acts = todo || r.status === 'rejected'
     ? `<div class="vseg"><button type="button" class="vok" data-line="${esc(r.id)}" data-decision="approved"${r.errors.length ? ' data-force' : ''}>${ICON.ok}${r.errors.length ? 'Accept anyway' : 'Accept'}</button>${r.status !== 'rejected' ? `<button type="button" class="vno" data-line="${esc(r.id)}" data-decision="rejected">${ICON.no}Reject</button>` : ''}<button type="button" data-reword="${esc(r.id)}">${ICON.edit}Edit</button></div>${r.status === 'rejected' ? `<button type="button" class="vlink" data-line="${esc(r.id)}" data-decision="proposed">${ICON.undo}Undo</button>` : ''}`
     : `<div class="vseg"><button type="button" data-reword="${esc(r.id)}">${ICON.edit}Edit</button><button type="button" class="vno" data-line="${esc(r.id)}" data-decision="rejected">${ICON.no}Reject</button></div><button type="button" class="vlink" data-line="${esc(r.id)}" data-decision="proposed">${ICON.undo}Undo</button>`;
-  return `<li class="vrow ${esc(r.status)}${todo ? ' todo' : ''} l-${esc(r.label)}" id="row-${esc(r.id)}" data-line-id="${esc(r.id)}" data-label="${esc(r.label)}"${todo ? ' data-todo' : ''}${r.errors.length ? ' data-errors' : ''}>
-<div class="vl">${r.from.length ? r.from.map((t) => `<p>${esc(t)}</p>`).join('') : `<p class="vnone">${r.label === 'new' ? 'Nothing in your original behind it' : 'Words from your original as a whole'}</p>`}</div>
+  return `<li class="vrow ${esc(r.status)}${todo ? ' todo' : ''} l-${esc(r.change || r.label)}" id="row-${esc(r.id)}" data-line-id="${esc(r.id)}" data-label="${esc(r.change || r.label)}"${todo ? ' data-todo' : ''}${r.errors.length ? ' data-errors' : ''}>
+<div class="vl">${leftSide(r, src)}</div>
 <span class="varrow" aria-hidden="true">${ICON.arrow}</span>
-<div class="vr"><p class="vk"><span class="vtag ${cls}">${label}</span><span class="vstate">${esc(state)}</span><span class="vkind">${esc(KIND[r.kind] || r.kind)}</span></p>
-<p class="vtext">${words(r.words)}</p>
-${[...r.errors.map((e) => `<p class="vprob">${esc(e)}</p>`), ...r.flags.map((n) => `<p class="vflag">${esc(n)}</p>`), r.stale ? `<p class="vflag">${esc(r.stale)}</p>` : ''].join('')}
+<div class="vr"><p class="vk"><span class="vtag ${cls}">${label}</span><span class="vstate">${esc(state)}</span><span class="vkind">${esc(KIND[r.kind] || r.kind)}${r.facts > 1 ? ` · from ${r.facts} notes` : ''}</span></p>
+${r.change === 'rewritten' ? '<p class="vlh vlh-r">After</p>' : ''}<p class="vtext">${afterText(r)}</p>
+${chk.fix.length ? `<div class="vcheck fix"><p>${ICON.warn}Check before accepting</p><ul>${chk.fix.map((m) => `<li>${esc(m)}</li>`).join('')}</ul></div>` : ''}${chk.look.length || r.stale ? `<div class="vcheck look"><p>${ICON.info}Worth a look</p><ul>${[...chk.look, ...(r.stale ? [r.stale] : [])].map((m) => `<li>${esc(m)}</li>`).join('')}</ul></div>` : ''}
 <form class="vedit" data-rewordform="${esc(r.id)}" hidden><label for="rw-${esc(r.id)}">Your wording</label><textarea id="rw-${esc(r.id)}" name="text" rows="2" maxlength="400">${esc(r.words.map((x) => x.w).join(''))}</textarea><div class="vbtns"><button class="cb sm" type="submit">Save my wording</button><button class="ob sm" type="button" data-reword="${esc(r.id)}">Cancel</button></div></form>
 <div class="vacts">${acts}</div></div></li>`;
 }
@@ -97,8 +155,10 @@ export function renderVersion({ status, nav, now, nonce, model }) {
   const { cmp, run } = model;
   const t = cmp.track;
   const todo = cmp.rows.filter((r) => r.status === 'proposed' || r.stale).length;
-  const counts = { same: 0, reworded: 0, adds: 0, new: 0 };
-  for (const r of cmp.rows) counts[r.label]++;
+  const counts = { same: 0, reworded: 0, adds: 0, new: 0, unchanged: 0, rewritten: 0 };
+  for (const r of cmp.rows) { counts[r.label]++; if (r.change) counts[r.change === 'new' ? 'fresh' : r.change] = (counts[r.change === 'new' ? 'fresh' : r.change] || 0) + 1; }
+  const src = cmp.original?.notes ? 'notes' : 'original';
+  const removed = cmp.removed || [];
   const approve = t.ok ? '<span class="vdone">Approved: used for jobs</span>'
     : t.todo.length ? `<button type="button" class="cb" disabled aria-describedby="v-why">Approve this version</button><span class="vwhy" id="v-why">${esc(t.todo[0])}${t.todo.length > 1 ? ` (+${t.todo.length - 1} more)` : ''}</span>`
       : `<button type="button" class="cb" data-page="${esc(t.id)}">Approve this version</button>`;
@@ -111,11 +171,13 @@ export function renderVersion({ status, nav, now, nonce, model }) {
 <p class="vchips">${t.targets.map((x) => `<span>${esc(x)}</span>`).join('') || '<span>No titles yet</span>'}</p>${fill(t)}</div>
 <div class="vprogress">${ring(cmp.rows.length - todo, cmp.rows.length)}<div><b><span data-left>${todo}</span> to decide</b><small>of ${plural(cmp.rows.length, 'line')}</small></div><div class="vapprove">${approve}</div></div></div>
 ${runLine(run)}${!cmp.original ? '<p class="vprob vbanner">Upload your original résumé on the Résumés tab to see this version beside it. Until then the left side is empty.</p>'
-    : cmp.original.notes ? `<p class="vinfo">Compared with the notes your facts were read from (${esc(cmp.original.file)}). Upload your résumé on the Résumés tab to compare with it instead.</p>` : ''}
-<div class="vtools"><div class="vfilters" role="group" aria-label="Show">${chip('all', 'All', cmp.rows.length)}${chip('todo', 'To decide', todo, 'c-todo')}${chip('same', 'Same', counts.same, 'c-same')}${chip('reworded', 'Reworded', counts.reworded, 'c-rew')}${chip('adds', 'Adds words', counts.adds, 'c-add')}${chip('new', 'New claim', counts.new, 'c-new')}</div>
-<div class="vbtns"><button type="button" class="ob sm" data-next>Next to decide <kbd>n</kbd></button><button type="button" class="ob sm" data-safe>Accept all “Same”</button></div></div>
-<div class="vhead" aria-hidden="true"><span>${cmp.original?.notes ? 'Your notes' : 'Your original'}</span><span></span><span>${esc(t.name)}</span></div>
-${groups.map(([g, rs]) => `<section class="vgroup" aria-label="${esc(g)}"><h2 class="vgh">${esc(g)}</h2><ol class="vrows" data-rows>${rs.map(row).join('')}</ol></section>`).join('')}
+    : cmp.original.notes && !cmp.rewritten ? `<p class="vinfo">Compared with the notes your facts were read from (${esc(cmp.original.file)}). Upload your résumé on the Résumés tab to compare with it instead.</p>` : ''}
+${cmp.rewritten ? `<div class="vsum"><b>What this rewrite changed</b><span><i class="d-rew"></i>${plural(counts.rewritten || 0, 'line')} reworded</span><span><i class="d-new"></i>${plural(counts.fresh || 0, 'new line')}</span><span><i class="d-same"></i>${counts.unchanged || 0} unchanged</span>${removed.length ? `<a href="#v-removed"><i class="d-out"></i>${plural(removed.length, 'line')} taken out</a>` : ''}</div>` : ''}
+<div class="vtools"><div class="vfilters" role="group" aria-label="Show">${chip('all', 'All', cmp.rows.length)}${chip('todo', 'To decide', todo, 'c-todo')}${cmp.rewritten ? `${chip('rewritten', 'Rewritten', counts.rewritten || 0, 'c-rew')}${chip('new', 'New line', counts.fresh || 0, 'c-new')}${chip('unchanged', 'Unchanged', counts.unchanged || 0, 'c-same')}` : `${chip('same', 'Same words', counts.same, 'c-same')}${chip('reworded', 'Reworded', counts.reworded, 'c-rew')}${chip('adds', 'Adds words', counts.adds, 'c-add')}${chip('new', `Not in your ${src}`, counts.new, 'c-new')}`}</div>
+<div class="vbtns"><button type="button" class="ob sm" data-next>Next to decide <kbd>n</kbd></button><button type="button" class="ob sm" data-safe>Accept all ${cmp.rewritten ? '“Unchanged”' : '“Same words”'}</button></div></div>
+<p class="vlegend">${cmp.rewritten ? `<span><del>struck</del> taken out</span><span><ins>green</ins> added in the rewrite</span><span><mark>highlighted</mark> (new lines) not in your ${src}: check it is true</span>` : `<span><mark>highlighted</mark> words aren't in the ${src} beside it: check each is true</span>`}<span class="vlg-fix">${ICON.warn}Check before accepting</span><span class="vlg-look">${ICON.info}Worth a look</span></p>
+${groups.map(([g, rs]) => `<section class="vgroup" aria-label="${esc(g)}"><h2 class="vgh">${esc(g)}</h2><ol class="vrows" data-rows>${rs.map((r) => row(r, src)).join('')}</ol></section>`).join('')}
+${removed.length ? `<section class="vgroup vleftg" aria-labelledby="v-removed"><h2 id="v-removed" class="vgh">Taken out in the rewrite · ${removed.length}</h2><p class="vnote">These lines were in the version before the rewrite and nothing in the new one replaces them.</p><ul class="vleft">${removed.map((o) => `<li><p>${esc(o.text)}</p><span>${esc(KIND[o.kind] || o.kind)}</span></li>`).join('')}</ul></section>` : ''}
 <p class="vkeys"><kbd>j</kbd> <kbd>k</kbd> move · <kbd>a</kbd> accept · <kbd>r</kbd> reject · <kbd>e</kbd> edit · <kbd>u</kbd> undo · <kbd>n</kbd> next to decide</p>
 ${cmp.left.length ? `<section class="vgroup vleftg" aria-labelledby="v-left"><h2 id="v-left" class="vgh">Left out of this version · ${cmp.left.length}</h2><ul class="vleft">${cmp.left.map((o) => `<li><p>${esc(o.text)}</p><span>${esc(o.section)}</span></li>`).join('')}</ul></section>` : ''}
 ${t.model ? `<section class="vgroup" aria-labelledby="v-page"><h2 id="v-page" class="vgh">The whole page</h2><div class="vsheet">${paper(t.model)}</div></section>` : ''}</div>`;
@@ -177,7 +239,7 @@ root.addEventListener('click', async (e) => {
   if (e.target.closest('button[data-next]')) return nextTodo();
   const sf = e.target.closest('button[data-safe]');
   if (sf) {
-    const same = rows.filter((x) => x.hasAttribute('data-todo') && x.dataset.label === 'same' && !x.hasAttribute('data-errors'));
+    const same = rows.filter((x) => x.hasAttribute('data-todo') && (x.dataset.label === 'same' || x.dataset.label === 'unchanged') && !x.hasAttribute('data-errors'));
     if (!same.length) return toast('No undecided Same lines');
     sf.disabled = true;
     let n = 0;
@@ -257,6 +319,15 @@ const CSS = `
 .vers .vk { display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:12.5px; color:var(--muted); }
 .vers .vtag { font:600 11.5px var(--sans); border-radius:999px; padding:2px 9px; } .vers .vsame { background:#EEF0F3; color:#393D47; } .vers .vrew { background:var(--bluebg); color:var(--blue); } .vers .vadd { background:var(--warnbg); color:var(--warn); } .vers .vnew { background:var(--badbg); color:var(--bad); }
 .vers .vstate { font:600 11px var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--muted); } .vers .todo .vstate { color:var(--warn); } .vers .approved:not(.todo) .vstate { color:var(--ok); }
+.vers .vlh { margin:0 0 6px; font:600 11px var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--muted); } .vers .vlh-r { margin-top:12px; }
+.vers .vsrc { margin:0; padding:0 0 0 16px; display:grid; gap:5px; } .vers .vsrc li { text-wrap:pretty; } .vers .vmoresrc { margin-top:6px; font-size:12.5px; color:var(--muted); } .vers .vmoresrc summary { cursor:pointer; font-weight:600; }
+.vers .vl .vnone { display:flex; gap:8px; align-items:flex-start; font-style:normal; color:var(--muted); text-wrap:pretty; } .vers .vnone svg { flex:none; margin-top:2px; }
+.vers .vbefore { margin:0; color:#5B606B; text-wrap:pretty; } .vers del { color:var(--bad); text-decoration-thickness:1.5px; background:#FCE8E8; border-radius:3px; padding:0 2px; }
+.vers ins { text-decoration:none; background:#DDF3E4; color:#0E5A2B; border-radius:4px; padding:0 3px; box-shadow:inset 0 -2px 0 #7CC79A; }
+.vers .vcheck { margin:10px 0 0; padding:9px 12px; border-radius:10px; font-size:13px; line-height:1.45; } .vers .vcheck p { margin:0 0 4px; display:flex; gap:6px; align-items:center; font-weight:700; } .vers .vcheck ul { margin:0; padding-left:18px; display:grid; gap:3px; } .vers .vcheck li { text-wrap:pretty; overflow-wrap:anywhere; }
+.vers .vcheck.fix { background:#FDECEC; color:#8A1C1C; } .vers .vcheck.look { background:var(--soft); color:#4A4F59; }
+.vers .vlegend { margin:10px 0 0; display:flex; flex-wrap:wrap; gap:6px 18px; font-size:12.5px; color:var(--muted); } .vers .vlegend span { display:inline-flex; gap:6px; align-items:center; } .vers .vlg-fix { color:#8A1C1C; } .vers .vlegend mark { background:#FFE6C2; color:#5C2B05; border-radius:4px; padding:0 3px; }
+.vers .vsum { margin:14px 0 0; padding:12px 16px; border-radius:14px; background:var(--paper); border:1px solid var(--rule); display:flex; flex-wrap:wrap; gap:8px 20px; align-items:center; font-size:14px; } .vers .vsum b { margin-right:4px; } .vers .vsum span, .vers .vsum a { display:inline-flex; gap:7px; align-items:center; } .vers .vsum i { width:9px; height:9px; border-radius:50%; } .vers .d-rew { background:var(--blue); } .vers .d-new { background:var(--bad); } .vers .d-same { background:#C9CDD5; } .vers .d-out { background:#7A7F8A; }
 .vers .vtext { font-size:15.5px; line-height:1.55; color:var(--ink); overflow-wrap:anywhere; text-wrap:pretty; } .vers .vtext mark { background:#FFE6C2; color:#5C2B05; border-radius:4px; padding:0 3px; box-shadow:inset 0 -2px 0 #E8A94A; }
 .vers .vprob { margin:0; font-size:13px; color:var(--bad); font-weight:600; overflow-wrap:anywhere; } .vers .vflag { margin:0; font-size:13px; color:var(--warn); overflow-wrap:anywhere; }
 .vers .vacts { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }

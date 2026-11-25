@@ -60,6 +60,36 @@ function markAgainst(text, allowed) {
   });
 }
 
+/** A note line as a person wrote it, without its markdown: bold marks, bullets, numbering, headings. */
+export const cleanNote = (s) => String(s).replace(/\*\*|__/g, '').replace(/^\s*(?:#+\s+|[-*\u2022]\s+|\d+[.)]\s+)/, '').replace(/\s+/g, ' ').trim();
+
+const keyWords = (s) => new Set(normText(s).split(' ').filter((p) => p && !FILLER.has(p)).map(stem));
+/** How much two lines share, 0 to 1: shared key words over the longer line's. */
+function overlap(a, b) {
+  const x = keyWords(a), y = keyWords(b);
+  let n = 0;
+  for (const w of x) if (y.has(w)) n++;
+  return n / Math.max(1, x.size, y.size);
+}
+
+/** Word-level changes from an earlier line to a new one: [{ w, op: 'same' | 'add' | 'del' }]. */
+export function diffWords(before, after) {
+  const A = String(before).split(/\s+/).filter(Boolean), B = String(after).split(/\s+/).filter(Boolean);
+  const k = (w) => normText(w) || w;
+  const L = Array.from({ length: A.length + 1 }, () => new Array(B.length + 1).fill(0));
+  for (let i = A.length - 1; i >= 0; i--) for (let j = B.length - 1; j >= 0; j--) L[i][j] = k(A[i]) === k(B[j]) ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  const out = [];
+  let i = 0, j = 0;
+  while (i < A.length && j < B.length) {
+    if (k(A[i]) === k(B[j])) { out.push({ w: B[j], op: 'same' }); i++; j++; }
+    else if (L[i + 1][j] >= L[i][j + 1]) out.push({ w: A[i++], op: 'del' });
+    else out.push({ w: B[j++], op: 'add' });
+  }
+  while (i < A.length) out.push({ w: A[i++], op: 'del' });
+  while (j < B.length) out.push({ w: B[j++], op: 'add' });
+  return out;
+}
+
 const R = (dir, ...p) => path.join(dir, 'resume', ...p);
 export const sourcesFile = (dir) => R(dir, 'sources.json');
 export const lockFile = (dir) => R(dir, 'bank.lock');
@@ -345,8 +375,27 @@ export function workshop({ dir, llm, propose, draft, now = () => new Date() }) {
       } else { words = markAgainst(l.text, new Set()); label = 'new'; }
       return { id: l.id, kind: l.kind, status: l.status, stale: l.status === 'approved' ? approvalProblem(bank, l, now()) : null,
         where: roles.get(l.roleId) ? `${roles.get(l.roleId).title}, ${roles.get(l.roleId).employer}` : l.roleId === 'projects' ? 'Projects' : '',
-        words, errors: l.checks?.errors || [], flags: l.checks?.flags || [], label, from: from.map((n) => olines.find((o) => o.n === n)?.text || '') };
+        words, errors: l.checks?.errors || [], flags: l.checks?.flags || [], label, facts: cited.length,
+        from: from.map((n) => cleanNote(olines.find((o) => o.n === n)?.text || '')).filter(Boolean), text: l.text };
     });
+    // After a rewrite: pair each new line with the replaced line it most resembles (same kind), so the
+    // page can show what changed word by word, which lines are new, and which were dropped.
+    let removed = [];
+    const prevLines = t.previous ? lineIdsOf(t.previous).map((id) => (bank.lines || []).find((l) => l.id === id)).filter(Boolean) : null;
+    if (prevLines) {
+      const free = new Set(prevLines.map((p) => p.id));
+      for (const r of rows) {
+        let best = free.has(r.id) ? prevLines.find((p) => p.id === r.id) : null, score = best ? 1 : 0;
+        if (!best) for (const p of prevLines) { if (!free.has(p.id) || p.kind !== r.kind) continue; const s = overlap(p.text, r.text); if (s > score) { score = s; best = p; } }
+        if (best && score >= 0.3) {
+          free.delete(best.id);
+          r.before = best.text;
+          r.change = normText(best.text) === normText(r.text) ? 'unchanged' : 'rewritten';
+          r.diff = diffWords(best.text, r.text);
+        } else r.change = 'new';
+      }
+      removed = prevLines.filter((p) => free.has(p.id)).map((p) => ({ kind: p.kind, text: p.text }));
+    }
     // Left out: lines under a heading (not your name and contact above the first one), skills and education aside.
     const firstHeading = olines.find((o) => o.heading)?.n ?? Infinity;
     const left = olines.filter((o) => !o.heading && !used.has(o.n) && (o.n > firstHeading || firstHeading === Infinity) && o.section !== 'skills' && o.section !== 'education');
@@ -354,7 +403,7 @@ export function workshop({ dir, llm, propose, draft, now = () => new Date() }) {
     try { page = trackPage(bank, trackId, { preview: true, now: now() }); } catch { page = null; }
     return { track: { id: t.id, name: t.name, targets: t.targets || [], ok: Boolean(page?.ok), todo: page?.problems || [], approved: Boolean(page?.pageApproved), model: page?.model || null, words: pageWords(bank, t.id, now()), page: PAGE_WORDS },
       // Notes hold much more than a résumé, so "left out" is listed only against an uploaded original.
-      original: orig, rows, left: orig?.notes ? [] : left.map((o) => ({ section: o.section, text: o.text })) };
+      original: orig, rows, rewritten: Boolean(prevLines), removed, left: orig?.notes ? [] : left.map((o) => ({ section: o.section, text: o.text })) };
   }
 
   /** Start an AI step in the background; the page polls state().run. One at a time, under the lock. */
