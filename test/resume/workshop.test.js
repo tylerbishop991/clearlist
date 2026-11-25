@@ -53,7 +53,7 @@ test('Build page: notes, facts to review, roles, lines and pages; CSP-safe; link
   const r = await C.req('GET', '/resumes/build');
   assert.equal(r.status, 200);
   assert.doesNotMatch(r.text, /\sstyle="/);
-  for (const h of ['1 · Your notes', '2 · Facts · 1 to review', '3 · You, and the roles you\'re aiming for', '4 · Lines', '5 · Pages']) assert.ok(r.text.includes(h), h);
+  for (const h of ['1 · Your notes', '2 · Facts · <span data-left="facts">1</span> to review', '3 · You, and the roles you\'re aiming for', '4 · Lines', '5 · Pages']) assert.ok(r.text.includes(h), h);
   assert.match(r.text, /data-fact="F8" data-decision="confirmed">Confirm/);
   assert.match(r.text, /<textarea id="b-roles" name="roles"[^>]*>QA Analyst\nJunior SRE<\/textarea>/);
   assert.match(r.text, /<b>Backend QA<\/b> <span class="bst approved">final<\/span>/);

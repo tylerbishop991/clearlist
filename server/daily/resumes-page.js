@@ -7,7 +7,7 @@ import { esc, safeUrl, pageLayout as layout, plural } from './render.js';
 const shortDay = (iso) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 
 /** One résumé as it reads: name and headline, summary, roles and their bullets, education, skills. */
-function paper(m) {
+export function paper(m) {
   const list = (xs) => (xs.length ? `<ul>${xs.map((b) => `<li>${esc(b)}</li>`).join('')}</ul>` : '');
   const roles = m.roles.map((r) => `<div class="rrole"><p class="rrh"><b>${esc(r.title)}</b>, ${esc(r.employer)}${r.location ? ` · ${esc(r.location)}` : ''}<span>${esc(r.dates)}</span></p>${list(r.bullets)}${r.sections.map((s) => `<p class="rsec">${esc(s.label)}</p>${list(s.bullets)}`).join('')}</div>`).join('');
   return `<div class="rpaper"><p class="rname">${esc(m.header.name)}</p>${m.header.headline ? `<p class="rhead">${esc(m.header.headline)}</p>` : ''}${m.header.contact.length ? `<p class="rcontact">${m.header.contact.map(esc).join(' · ')}</p>` : ''}

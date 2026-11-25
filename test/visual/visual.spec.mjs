@@ -478,3 +478,28 @@ test('Today: the résumé hub loads the tuned résumé, follows the picker, and 
   await expect(hub.locator('[data-hub-tune] .rhk').first()).toContainText(`Tuned ${otherName}`);
   expect(briefs.map((b) => b.base)).toEqual([await page.locator('.tdside:not([hidden]) .rhub').getAttribute('data-base'), other]);
 });
+
+test('Build: one step at a time, opening on what needs you; lines one card at a time with keys', async ({ page }, info) => {
+  test.skip(!['desktop-light', 'phone-light'].includes(info.project.name), 'one desktop and one phone');
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('/resumes/build');
+  const visible = async () => page.locator('[data-panel]:visible').evaluateAll((els) => els.map((e) => e.id));
+  expect(await visible()).toHaveLength(1);
+  await page.locator('.bsteps button[data-goto="lines"]').click();
+  expect(await visible()).toEqual(['lines']);
+  await expect(page).toHaveURL(/#lines$/);
+  const cards = page.locator('[data-cards] > li:visible');
+  await expect(cards).toHaveCount(1);
+  await expect(page.locator('[data-pos]')).toContainText(/^Line 1 of \d+/);
+  await page.keyboard.press('j');
+  await expect(page.locator('[data-pos]')).toContainText(/^Line 2 of /);
+  await page.locator('button[data-all]').click();
+  expect(await cards.count()).toBeGreaterThan(1);
+  await page.locator('button[data-goto="pages"]').first().click();
+  expect(await visible()).toEqual(['pages']);
+  await expect(page.locator('#pages .bprev .rname').first()).toBeVisible();
+  await page.reload();
+  expect(await visible()).toEqual(['pages'], 'a reload comes back to the same step');
+  expect(errors).toEqual([]);
+});

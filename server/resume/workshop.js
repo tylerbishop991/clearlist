@@ -92,7 +92,7 @@ export function workshop({ dir, llm, propose, draft, now = () => new Date() }) {
     const tracks = (bank.tracks || []).map((t) => {
       let p = null;
       try { p = trackPage(bank, t.id, { preview: true, now: now() }); } catch (err) { return { id: t.id, name: t.name, targets: t.targets || [], ok: false, todo: [err.message], lineIds: lineIdsOf(t), approved: false }; }
-      return { id: t.id, name: t.name, why: t.why || '', targets: t.targets || [], ok: p.ok, approved: p.pageApproved, todo: p.problems, lineIds: lineIdsOf(t) };
+      return { id: t.id, name: t.name, why: t.why || '', targets: t.targets || [], ok: p.ok, approved: p.pageApproved, todo: p.problems, lineIds: lineIdsOf(t), model: p.model };
     });
     return { identity: bank.identity, goals: bank.goals || { targetRoles: [], notes: '' }, roles: bank.roles, facts, lines, tracks,
       conflicts: conflicts(bank).map((c) => c.problem), notes: knownSources(dir).map((f) => path.basename(f)), run, shape: shapeProblems(bank) };
