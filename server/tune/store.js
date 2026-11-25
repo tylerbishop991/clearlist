@@ -14,7 +14,7 @@ import { pairKey } from './tuner.js';
 export const KEEP_DAYS = 7;
 const ID = /^[a-f0-9]{16}$/;
 const PAIR_MAX = 80;
-const CLAIM_MAX = 200;
+const CLAIM_MAX = 500; // a requirement line, as the posting wrote it
 
 const writeAtomic = (file, text) => {
   fs.mkdirSync(path.dirname(file), { recursive: true });

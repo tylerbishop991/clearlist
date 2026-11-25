@@ -16,7 +16,7 @@ function marked(after, jobSays, youSay) {
   return `${esc(after.slice(0, m.index))}<mark>${esc(m[0])}</mark>${esc(after.slice(m.index + m[0].length))}`;
 }
 const pairBtns = (p, approve = true) => `<div class="tbtns">${approve ? `<button class="cb sm" type="button" data-pair="approved" data-job="${esc(p.jobSays)}" data-resume="${esc(p.youSay)}">Approve</button>` : ''}<button class="ob sm" type="button" data-pair="declined" data-job="${esc(p.jobSays)}" data-resume="${esc(p.youSay)}">Never use</button></div>`;
-const says = (p) => `Job says <b>${esc(p.jobSays)}</b>, you say <b>${esc(p.youSay)}</b>`;
+const says = (p) => (p.youSay == null ? `Job says <b>${esc(p.jobSays)}</b>` : `Job says <b>${esc(p.jobSays)}</b>, you say <b>${esc(p.youSay)}</b>`);
 
 /**
  * The short form for Today's résumé hub: the safety check, each change as "job's words (yours)",
@@ -39,7 +39,7 @@ export function renderTuneResult({ base, report, job }) {
   const check = c.ok ? '<p class="tcheck ok"><b>Safety check passed.</b> Only the words below changed: no new hidden, white or tiny text, and no unexpected words.</p>'
     : `<p class="tcheck bad" role="alert"><b>Safety check failed.</b> ${esc([...c.problems, ...c.unexpectedWords.map((w) => `unexpected word "${w}"`)].join('; '))}. Download is off.</p>`;
   const changes = report.applied.length ? `<ol class="tchanges">${report.applied.map((a) => a.kind === 'claimed' ? `<li><div class="tch"><span class="tsec">${esc(SECTION[a.section] || a.section)}</span>Added <b>${esc(a.jobSays)}</b>: you said you have it</div>
-<p class="tb"><small>Before</small>${esc(a.before)}</p><p class="ta"><small>After</small>${esc(a.after)}</p><div class="tbtns"><button class="ob sm" type="button" data-claim="${esc(a.jobSays)}" data-have="no">I don't have it</button></div></li>`
+<p class="tb"><small>Before</small>${esc(a.before)}</p><p class="ta"><small>After</small>${esc(a.after)}</p><div class="tbtns"><button class="ob sm" type="button" data-claim="${esc(a.claim || a.jobSays)}" data-have="no">I don't have it</button></div></li>`
   : `<li><div class="tch"><span class="tsec">${esc(SECTION[a.section] || a.section)}</span>${says(a)} → <b>${esc(a.jobSays)} (${esc(a.youSay)})</b></div>
 <p class="tb"><small>Before</small>${esc(a.before)}</p><p class="ta"><small>After</small>${marked(a.after, a.jobSays, a.youSay)}</p>${pairBtns(a, false)}</li>`).join('')}</ol>`
     : '<p class="tnone">No wording changes. The copy would be the same as your base résumé.</p>';

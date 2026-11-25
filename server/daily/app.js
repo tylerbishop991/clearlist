@@ -666,7 +666,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
           const recs = tuner.recommendMany(rows.slice(0, 40), { nearest: true });
           for (const r of rows) r.pick = recs.get(r.dedupe_key) || null;
         } catch { bases = []; }
-        return html(renderTodayFocus({ ...page, rows, ctx: { ...paneCtx(rows), bases, claims }, counts: today.counts, due, learn: learnModel() }));
+        return html(renderTodayFocus({ ...page, rows, ctx: { ...paneCtx(rows), bases, claims, claimable: true }, counts: today.counts, due, learn: learnModel() }));
       }
       if (url.pathname === '/done') return html(renderDone({ ...page, done: today.done, saved: today.shown.filter((r) => r.action?.action === 'saved'), decidedEarlier: today.decidedEarlier }));
       if (url.pathname === '/filtered') return html(renderFiltered({ ...page, ...filteredModel() }));
@@ -709,6 +709,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         const texts = jobTexts(store.db, model.list.map((r) => r.job_id));
         postingFacts(model.list, texts);
         model.ctx = paneCtx(model.all.filter((r) => r.status === 'shown'));
+        try { model.ctx.claims = tuner.approvals().claimed.map((c) => String(c.text)); } catch { /* shown as Not evidenced */ }
         return html(renderJobsBoard({ ...page, query, model }));
       }
       if (url.pathname === '/companies') return html(renderCompanies({ ...page, model: companies(store.db), coverage: coverage(store.db), query: coverageQuery(url.searchParams) }));

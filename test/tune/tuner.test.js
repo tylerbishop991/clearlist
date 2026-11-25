@@ -164,9 +164,11 @@ test('tune: a skill you said you have is added once, at the end of the Skills li
   assert.ok(!report.gaps.some((g) => g.term === 'Terraform'), 'no longer a gap');
   assert.ok(report.checks.ok, JSON.stringify(report.checks));
   // A requirement line that names it counts too; an unrelated claim adds nothing.
-  assert.ok(claimCovers(['Experience with Terraform'], ['Terraform']));
-  assert.ok(!claimCovers(['Kubernetes'], ['Terraform']));
-  assert.ok(!claimCovers(['Terraformer'], ['Terraform']), 'whole words only');
+  assert.ok(claimCovers('Experience with Terraform', 'Terraform'));
+  assert.ok(!claimCovers('Kubernetes', 'Terraform'));
+  assert.ok(!claimCovers('Terraformer', 'Terraform'), 'whole words only');
+  assert.ok(!claimCovers('Ability to go above and beyond', 'Go'), 'short wordings match case');
+  assert.ok(claimCovers('Experience with Go', 'Go'));
   // Rebuilding a sent copy adds exactly what it added, whatever is claimed today.
   const again = tune({ base, jdText: JD, pairs: APPROVED.approved, added: ['Terraform'] });
   assert.ok(again.bytes.equals(bytes));
@@ -179,4 +181,22 @@ test('tune: with no Skills line, a claimed skill is left for you to place by han
   const { bytes, report } = tune({ base, jdText: JD, approvals: { approved: [], declined: [], claimed: [{ text: 'Terraform' }] } });
   assert.ok(report.needsHandEdit.some((s) => s.jobSays === 'Terraform' && /no Skills line/.test(s.why)));
   assert.doesNotMatch(textOf(bytes), /Terraform/);
+});
+
+test('tune: a claim adds only the job wording it names; a line naming several adds none; added skills come after pairings', () => {
+  const base = buildDocx(model());
+  // An alias the job uses is not added from a claim of another name.
+  const alias = tune({ base, jdText: 'Requirements\n- Amazon Web Services\n- Terraform', approvals: { approved: [], declined: [], claimed: [{ text: 'Kubernetes' }, { text: 'Terraform' }] } });
+  assert.deepEqual(alias.report.applied.filter((a) => a.kind === 'claimed').map((a) => a.jobSays), ['Terraform']);
+  // One line that names two gaps adds neither, and says why.
+  const broad = tune({ base, jdText: 'Requirements\n- Terraform\n- Kubernetes', approvals: { approved: [], declined: [], claimed: [{ text: 'Terraform or Kubernetes' }] } });
+  assert.equal(broad.report.applied.length, 0);
+  assert.ok(broad.report.needsHandEdit.some((s) => s.jobSays === 'Terraform' && s.claim === 'Terraform or Kubernetes' && /names several things/.test(s.why)));
+  assert.doesNotMatch(textOf(broad.bytes), /Terraform|Kubernetes/);
+  // The claim that covered it is reported, so "I don't have it" can take back the right one.
+  const line = tune({ base, jdText: JD, approvals: { ...APPROVED, claimed: [{ text: 'Experience with Terraform' }] } });
+  const add = line.report.applied.find((a) => a.kind === 'claimed');
+  assert.equal(add.claim, 'Experience with Terraform');
+  assert.equal(line.report.applied[line.report.applied.length - 1], add, 'added after the pairings');
+  assert.ok(line.report.checks.ok);
 });

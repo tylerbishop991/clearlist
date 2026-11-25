@@ -259,7 +259,7 @@ test('I have this: a claim turns a Not evidenced row and a gap into something yo
   const before = await call('/api/tune/brief', { base: 'support', job: key });
   assert.match(before.json.html, /data-claim="Amazon Web Services" title="I have this">Amazon Web Services \+<\/button>/, 'a gap can be claimed from the hub');
 
-  assert.equal((await call('/api/tune/claim', { text: 'x'.repeat(201), have: true })).status, 400);
+  assert.equal((await call('/api/tune/claim', { text: 'x'.repeat(501), have: true })).status, 400);
   assert.equal((await call('/api/tune/claim', { text: AWS, have: 'yes' })).status, 400);
   assert.equal((await call('/api/tune/claim', { text: AWS, have: true })).status, 200);
 

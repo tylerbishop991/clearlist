@@ -68,9 +68,17 @@ function applyOne(xml, stylesXml, jobForm, mineForms, used) {
   return null;
 }
 
-/** Whether something you said you have (a skill, or a requirement line naming one) covers a job's wording. */
-export function claimCovers(claims, forms) {
-  return claims.some((c) => forms.some((f) => f && (wordPattern(f).test(c) || c.trim().toLowerCase() === f.trim().toLowerCase())));
+/**
+ * Whether one thing you said you have covers the job's own wording: the same words, or that wording
+ * as a whole word inside it ("Experience with Terraform" covers "Terraform"). Only the job's wording
+ * counts, never a taxonomy alias of it, so a claim can't add words you never wrote; short wordings
+ * ("Go", "R") must match case too, so "go above and beyond" is not Go.
+ */
+export function claimCovers(claim, jobSays) {
+  const c = String(claim).trim(), j = String(jobSays).trim();
+  if (!c || !j) return false;
+  if (c.toLowerCase() === j.toLowerCase()) return true;
+  return wordPattern(j, j.length <= 3 ? '' : 'i').test(c);
 }
 
 /** Add a skill you said you have to the end of the first Skills line. Returns { xml, section, before, after } or null. */
@@ -117,18 +125,27 @@ export function tune({ base, jdText, approvals = { approved: [], declined: [] },
   const used = new Set();
   const report = { applied: [], pending: [], declined: [], needsHandEdit: [], gaps: [], already: [] };
   const fixed = pairs ? { approved: pairs, declined: [] } : null;
-  const claims = (approvals.claimed || []).map((c) => String(c.text || ''));
+  const claims = (approvals.claimed || []).map((c) => String(c.text || '')).filter((c) => c.trim());
+  // A claim that names several of this job's gaps ("AWS, Azure or GCP") says you have one of them,
+  // not all: it adds none, and each can be claimed on its own.
+  const covering = (jobSays) => claims.filter((c) => claimCovers(c, jobSays));
+  const asked = an.items.map((it) => longest(it.jdForms));
+  const tooBroad = new Set(claims.filter((c) => asked.filter((j) => claimCovers(c, j)).length > 1));
+  const toAdd = [];
   for (const it of an.items) {
     if (it.status === 'matched') { report.already.push(it.term); continue; }
     const jobSays = longest(it.jdForms);
     if (it.status === 'missing') {
-      const claimed = fixed ? (added || []).some((a) => a.toLowerCase() === jobSays.toLowerCase()) : claimCovers(claims, [jobSays, it.term]);
-      if (!claimed) { report.gaps.push({ term: it.term, importance: it.importance, jobSays }); continue; }
-      const res = addToSkills(xml, stylesXml, jobSays);
-      const rec = { term: it.term, importance: it.importance, jobSays, youSay: null, kind: 'claimed' };
-      if (!res) { report.needsHandEdit.push({ ...rec, why: 'you said you have it, but this résumé has no Skills line to add it to' }); continue; }
-      xml = res.xml;
-      report.applied.push({ ...rec, section: res.section, before: res.before, after: res.after });
+      const by = fixed ? ((added || []).some((a) => a.toLowerCase() === jobSays.toLowerCase()) ? jobSays : null)
+        : covering(jobSays).find((c) => !tooBroad.has(c)) || null;
+      const gap = { term: it.term, importance: it.importance, jobSays };
+      if (!by) {
+        const broad = !fixed && covering(jobSays).find((c) => tooBroad.has(c));
+        if (broad) report.needsHandEdit.push({ ...gap, youSay: null, kind: 'claimed', claim: broad, why: `"${broad}" names several things this job asks for; claim it on its own to add it` });
+        else report.gaps.push(gap);
+        continue;
+      }
+      toAdd.push({ ...gap, youSay: null, kind: 'claimed', claim: by });
       continue;
     }
     const rec = { term: it.term, importance: it.importance, jobSays, youSay: it.resumeForms[0], kind: it.status };
@@ -139,6 +156,13 @@ export function tune({ base, jdText, approvals = { approved: [], declined: [] },
     // could wrap Grafana and the record would say Splunk).
     const res = applyOne(xml, stylesXml, jobSays, [rec.youSay], used);
     if (!res) { report.needsHandEdit.push({ ...rec, why: 'your wording only appears inside a sentence, in a heading or split across formatting; edit by hand if it reads well' }); continue; }
+    xml = res.xml;
+    report.applied.push({ ...rec, section: res.section, before: res.before, after: res.after });
+  }
+  // Claimed skills last, so no pairing can wrap words that were only just added.
+  for (const rec of toAdd) {
+    const res = addToSkills(xml, stylesXml, rec.jobSays);
+    if (!res) { report.needsHandEdit.push({ ...rec, why: 'you said you have it, but this résumé has no Skills line to add it to' }); continue; }
     xml = res.xml;
     report.applied.push({ ...rec, section: res.section, before: res.before, after: res.after });
   }
