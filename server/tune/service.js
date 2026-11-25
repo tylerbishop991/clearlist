@@ -35,6 +35,23 @@ export function bankDir({ dir, settings = {}, env = process.env }) {
   return tries.find((d) => fs.existsSync(path.join(d, 'resume', 'bank.json'))) || null;
 }
 
+const list = (xs) => (xs.length > 3 ? `${xs.slice(0, 3).join(', ')} and ${xs.length - 3} more` : xs.join(', '));
+/**
+ * Why the matcher picked this résumé, in plain lines from its own numbers: the title against the
+ * track's target roles, the required tools it has, the ones it has but doesn't show, and the next
+ * closest résumé. The matcher's cautions (its reasons) come first.
+ */
+export function explain(best, next, name = (id) => id) {
+  if (!best) return [];
+  // A title that is not a clean match is already one of the matcher's cautions; only a match is added.
+  const out = best.titleHit === 1 ? ['The job title is one of this résumé\'s target roles'] : [];
+  const must = best.held + best.dontHave.length;
+  if (must) out.push(`You have ${best.held} of the ${must} tools the posting requires${best.dontHave.length ? `; missing ${list(best.dontHave)}` : ''}`);
+  if (best.notOnPage?.length) out.push(`This résumé doesn't show ${list(best.notOnPage)}, though you have it: say so in a cover note`);
+  if (next) out.push(`Next closest: ${name(next.trackId)}`);
+  return out;
+}
+
 export function tuneService({ dir, store, now = () => new Date().toISOString(), settings = () => ({}), env = process.env }) {
   const files = tuneFiles(dir, now);
 
@@ -84,7 +101,7 @@ export function tuneService({ dir, store, now = () => new Date().toISOString(), 
       const name = (id) => l.bases.find((b) => b.id === id)?.name || id;
       const ranking = m.ranking.map((r) => ({ id: r.trackId, name: name(r.trackId), score: r.score, dontHave: r.dontHave }));
       const best = m.best ? { id: m.best.trackId, name: name(m.best.trackId) } : null;
-      return { verdict: m.verdict, why: m.reasons || [], best, ranking };
+      return { verdict: m.verdict, why: [...(m.reasons || []), ...explain(m.best, m.ranking[1], name)], best, ranking };
     } catch {
       return null;
     }
@@ -103,7 +120,7 @@ export function tuneService({ dir, store, now = () => new Date().toISOString(), 
     for (const r of rows) {
       const rec = recommendFor(r, l);
       const fits = /^apply/.test(rec?.verdict || '');
-      if (rec?.best && (fits || nearest)) out.set(r.dedupe_key, { id: rec.best.id, name: rec.best.name, verdict: rec.verdict, fits });
+      if (rec?.best && (fits || nearest)) out.set(r.dedupe_key, { id: rec.best.id, name: rec.best.name, verdict: rec.verdict, fits, why: rec.why.slice(0, 5) });
     }
     return out;
   }

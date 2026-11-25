@@ -26,7 +26,7 @@ import { copilotApplied, copilotPending, importCopilot } from '../sourcing/copil
 import { isDate } from '../sourcing/applications.js';
 import { boardQuery, boardModel, renderJobsBoard, renderTodayFocus, listingCheck, checkedWithin, LISTING } from './board.js';
 import { REMOVED } from '../sourcing/liveness.js';
-import { renderTune, renderTuneResult } from './tune-page.js';
+import { renderTune, renderTuneResult, renderTuneBrief } from './tune-page.js';
 import { tuneService } from '../tune/service.js';
 
 const ALL_LOCATIONS = ['dfw', 'remote_us', 'texas', 'us_other', 'remote_other', 'non_us', 'unknown'];
@@ -553,7 +553,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     }
   }
   async function postTune(req, res, op) {
-    const body = await readBody(req, op === 'run' || op === 'save' ? TUNE_BODY : MAX_BODY);
+    const body = await readBody(req, op === 'run' || op === 'save' || op === 'brief' ? TUNE_BODY : MAX_BODY);
     if (op === 'pairing') {
       tuner.setPairing(body.job, body.resume, body.decision);
       return json(res, 200, { ok: true });
@@ -561,6 +561,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     if (op === 'used') return json(res, 200, { ok: true, ...tuner.markUsed(body.id) });
     const a = tuneArgs(body);
     if (op === 'save') return json(res, 200, { ok: true, ...tuner.save(a) });
+    if (op === 'brief') { const b = tuner.run(a); return json(res, 200, { ok: true, html: renderTuneBrief({ base: b.base, report: b.report }) }); }
     const r = tuner.run(a);
     return json(res, 200, { ok: true, html: renderTuneResult({ base: r.base, report: r.report, job: a.jobKey ? tuner.job(a.jobKey) : null }) });
   }
@@ -613,7 +614,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         const pm = url.pathname.match(/^[/]api[/]profile[/](adopt|preview|save|restore)$/);
         if (pm) return await postProfile(req, res, pm[1]);
         if (url.pathname === '/api/learned') return await postLearned(req, res);
-        const tm = url.pathname.match(/^[/]api[/]tune(?:[/](save|pairing|used))?$/);
+        const tm = url.pathname.match(/^[/]api[/]tune(?:[/](save|pairing|used|brief))?$/);
         if (tm) return await postTune(req, res, tm[1] || 'run');
         return send(res, 404, 'text/plain', 'not found');
       }

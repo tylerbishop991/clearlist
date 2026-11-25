@@ -185,7 +185,9 @@ function serve(port, withData, withLogs = withData, { learn = false } = {}) {
   // Visual runs must not change the fixture: decisions and settings are refused.
   const server = http.createServer((req, res) => {
     // VISUAL_WRITABLE=1 (owner walk-through videos only) lets the sample be changed in memory.
-    if (req.method === 'POST' && process.env.VISUAL_WRITABLE !== '1') { res.writeHead(403, { 'content-type': 'text/plain' }); return res.end('read-only fixture'); }
+    // Tuning a résumé for display (Today's hub) writes nothing, so it is allowed.
+    const readOnlyPost = req.url === '/api/tune/brief';
+    if (req.method === 'POST' && !readOnlyPost && process.env.VISUAL_WRITABLE !== '1') { res.writeHead(403, { 'content-type': 'text/plain' }); return res.end('read-only fixture'); }
     return app(req, res);
   });
   return new Promise((resolve) => server.listen(port, '127.0.0.1', () => resolve(server)));

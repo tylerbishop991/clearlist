@@ -18,6 +18,21 @@ function marked(after, jobSays, youSay) {
 const pairBtns = (p, approve = true) => `<div class="tbtns">${approve ? `<button class="cb sm" type="button" data-pair="approved" data-job="${esc(p.jobSays)}" data-resume="${esc(p.youSay)}">Approve</button>` : ''}<button class="ob sm" type="button" data-pair="declined" data-job="${esc(p.jobSays)}" data-resume="${esc(p.youSay)}">Never use</button></div>`;
 const says = (p) => `Job says <b>${esc(p.jobSays)}</b>, you say <b>${esc(p.youSay)}</b>`;
 
+/**
+ * The short form for Today's résumé hub: the safety check, each change as "job's words (yours)",
+ * how many pairings wait for approval, and the gaps. Download and the rest stay on the card and the job page.
+ */
+export function renderTuneBrief({ base, report }) {
+  const c = report.checks;
+  const check = c.ok ? '<p class="rhok">Safety check passed: only these words change.</p>' : '<p class="rhbad" role="alert">Safety check failed: download is off. Open the job to see why.</p>';
+  const changes = report.applied.length
+    ? `<ul class="rhchg">${report.applied.map((a) => `<li><span>${esc(SECTION[a.section] || a.section)}</span>${esc(a.youSay)} → <b>${esc(a.jobSays)} (${esc(a.youSay)})</b></li>`).join('')}</ul>`
+    : '<p class="rhnote">No wording changes: the copy is your base résumé as it is.</p>';
+  const pending = report.pending.length ? `<p class="rhnote">${plural(report.pending.length, 'pairing')} waiting for your one-time approval on the job page.</p>` : '';
+  const gaps = report.gaps.length ? `<p class="rhk">Gaps, not added · ${report.gaps.length}</p><div class="rhgaps">${report.gaps.map((g) => `<span class="tgap ${esc(g.importance)}">${esc(g.jobSays)}</span>`).join('')}</div>` : '';
+  return `<p class="rhk">Tuned ${esc(base.name)} · ${plural(report.applied.length, 'change')}</p>${changes}${check}${pending}${gaps}`;
+}
+
 /** The results for one base and job text: changes, approvals waiting, gaps and the actions. */
 export function renderTuneResult({ base, report, job }) {
   const c = report.checks;

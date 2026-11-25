@@ -181,8 +181,24 @@ function resumePick(r, i, ctx, part) {
   const href = `/job/${esc(encodeURIComponent(r.dedupe_key))}#resume`;
   if (!String(r.description || '').trim()) return `<p class="vres">Résumé to send: <a href="${href}">${esc(p.name)}</a>${p.fits ? '' : ' (nearest; none fits closely)'}</p>`;
   const id = `res-${part}-${i}`;
-  const opts = ctx.bases.map((b) => `<option value="${esc(b.id)}"${b.id === p.id ? ' selected' : ''}>${esc(b.name)}${b.id === p.id ? (p.fits ? ' (best fit)' : ' (nearest)') : ''}</option>`).join('');
+  const opts = ctx.bases.map((b) => `<option value="${esc(b.id)}" data-name="${esc(b.name)}"${b.id === p.id ? ' selected' : ''}>${esc(b.name)}${b.id === p.id ? (p.fits ? ' (best fit)' : ' (nearest)') : ''}</option>`).join('');
   return `<div class="vres rpick"><label for="${id}">Résumé to send</label><select id="${id}" data-res-base>${opts}</select><button type="button" class="ob" data-res-dl data-key="${esc(r.dedupe_key)}">Download tuned</button><a href="${href}">See what changes</a></div>`;
+}
+
+// Today's résumé hub, beside the card on wide screens: the résumé the card's picker will send, the
+// matcher's verdict and why, and that résumé tuned for this posting (filled in by the page script
+// from /api/tune/brief, and again whenever the picker changes).
+const HUB_VERDICT = { apply: 'Good fit', 'apply with gaps': 'Fits, with gaps', skip: 'Nearest; a stretch', 'no track': 'Nearest; no close fit' };
+function resumeHub(r, i, ctx) {
+  const p = r.pick;
+  if (!p || !ctx.bases?.length) return '';
+  const canTune = Boolean(String(r.description || '').trim());
+  return `<section class="tile rhub" data-hub data-i="${i}"${canTune ? ' data-can' : ''} data-key="${esc(r.dedupe_key)}" data-base="${esc(p.id)}" aria-labelledby="rh-${i}"><small id="rh-${i}">Résumé for this job</small>
+<p class="rhn"><b data-hub-name>${esc(p.name)}</b><span class="rhv ${esc(p.verdict.replace(/ /g, '-'))}">${esc(HUB_VERDICT[p.verdict] || p.verdict)}</span></p>
+${p.why?.length ? `<ul class="rhwhy">${p.why.map((w) => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}
+<p class="rhnote" data-hub-picked hidden>Your pick. The matcher recommends ${esc(p.name)} for this job; pick it again to see why.</p>
+<div class="rhtune" data-hub-tune aria-live="polite">${canTune ? '<p class="rhnote">Tuning…</p>' : '<p class="rhnote">This posting has no description saved, so it cannot be tuned here. Open the job to paste it.</p>'}</div>
+<a class="rhopen" href="/job/${esc(encodeURIComponent(r.dedupe_key))}#resume">Open the full tuned résumé</a></section>`;
 }
 
 // compact (Today): the score joins the header, posted and pay join the company line, at most six
@@ -228,7 +244,7 @@ ${compact ? '' : '<p class="cap">“Not evidenced” means your profile doesn\'t
   const co = `<div class="tile s4 co"><small>Company</small><span><b>${esc(r.company)}</b>${open ? ` · ${open} open role${open === 1 ? '' : 's'} here` : ''}</span>${r.employer_slug ? `<a href="/company/${esc(encodeURIComponent(r.employer_slug))}">Company page →</a>` : ''}</div>`;
   const warnT = warn.length ? `<div class="tile s4 warnt"><small>Heads up</small><ul>${warn.slice(0, 3).map((w) => `<li>${esc(shorten(w, 160))}</li>`).join('')}</ul></div>` : '';
   // Today's right column carries the gap and heads-up beside the job; narrow screens keep them in the card (.inl).
-  if (part === 'side') return `<div class="tdside" data-i="${i}"${i === 0 ? '' : ' hidden'}>${gapTile}${warnT}</div>`;
+  if (part === 'side') return `<div class="tdside" data-i="${i}"${i === 0 ? '' : ' hidden'}>${resumeHub(r, i, ctx)}${gapTile}${warnT}</div>`;
   const inl = (html) => (compact ? html.replace('class="tile ', 'class="tile inl ') : html);
   return `<article class="pane" id="pane-${i}" aria-labelledby="pt-${i}"${i === 0 ? '' : ' hidden'}>
 <header class="ph"><span class="lg big" aria-hidden="true">${esc(mg.letters)}</span><div class="pt"><h2 id="pt-${i}">${compact ? `<a href="/job/${key}" title="Full posting and history">${esc(r.title)}</a>` : esc(r.title)}</h2>
@@ -434,7 +450,31 @@ function show(i, dir) {
   root.querySelector('.tdend').hidden = upcoming.length > 0;
   if (!reduce && prev !== i) panes[i].animate([{ opacity: 0, transform: 'translateX(' + (dir || 1) * 16 + 'px)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: 'cubic-bezier(0.23,1,0.32,1)' });
   if (root.getBoundingClientRect().top < 0) root.scrollIntoView({ block: 'start', behavior: reduce ? 'auto' : 'smooth' });
+  hub(i);
 }
+// The résumé hub beside the card: tuned on demand for the job on screen and the picker's base.
+const hubDone = {};
+async function hub(i, force) {
+  const h = root.querySelector('.rhub[data-i="' + i + '"]'); if (!h || !h.hasAttribute('data-can')) return;
+  const out = h.querySelector('[data-hub-tune]');
+  const sel = panes[i] && panes[i].querySelector('select[data-res-base]');
+  const base = sel ? sel.value : h.dataset.base;
+  if (!force && hubDone[i] === base) return;
+  hubDone[i] = base;
+  const o = sel && sel.selectedOptions[0];
+  if (o) h.querySelector('[data-hub-name]').textContent = o.dataset.name;
+  // A different pick: the verdict and reasons were for the recommended one, so they step aside.
+  const mine = base === h.dataset.base;
+  h.querySelector('[data-hub-picked]').hidden = mine;
+  h.querySelectorAll('.rhv, .rhwhy').forEach((x) => { x.hidden = !mine; });
+  out.setAttribute('aria-busy', 'true');
+  try {
+    const r = await post('/api/tune/brief', { base, job: h.dataset.key });
+    if (hubDone[i] === base) out.innerHTML = r.html;
+  } catch (err) { if (hubDone[i] === base) { out.textContent = ''; const p = document.createElement('p'); p.className = 'rhnote'; p.textContent = 'Could not tune: ' + err.message; out.append(p); } }
+  finally { out.removeAttribute('aria-busy'); }
+}
+root.addEventListener('change', (e) => { const s = e.target.closest('select[data-res-base]'); if (s) hub(cur, true); });
 show(cur, 1);
 root.addEventListener('click', (e) => {
   const m = e.target.closest('[data-move]'); if (m) return show(cur + +m.dataset.move, +m.dataset.move);

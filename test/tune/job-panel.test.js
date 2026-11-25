@@ -10,7 +10,7 @@ import { openStore } from '../../server/sourcing/store.js';
 import { makeJob } from '../../server/sourcing/normalize.js';
 import { createApp, rematch } from '../../server/daily/app.js';
 import { loadSettings } from '../../server/config.js';
-import { tuneService } from '../../server/tune/service.js';
+import { tuneService, explain } from '../../server/tune/service.js';
 import { writeSampleBank, bankWithFinalTrack } from './sample-tracks.js';
 
 const NOW = '2026-11-21T14:00:00.000Z';
@@ -98,9 +98,29 @@ test('job page: a job none of the résumés fits says so and names the nearest, 
 test('Today: each card names the résumé to send and links to it on the job page', async () => {
   const r = await A.get('/');
   assert.equal(r.status, 200);
-  assert.match(r.text, /<div class="vres rpick"><label for="res-main-\d+">Résumé to send<\/label><select id="res-main-\d+" data-res-base>.*<option value="support" selected>App Support \(best fit\)<\/option>.*<\/select><button type="button" class="ob" data-res-dl data-key="[^"]+">Download tuned<\/button>/, 'beside Apply: the best fit chosen, with a tuned download');
-  assert.match(r.text, /<option value="qa">Backend QA<\/option>/, 'any other base can be picked');
+  assert.match(r.text, /<div class="vres rpick"><label for="res-main-\d+">Résumé to send<\/label><select id="res-main-\d+" data-res-base>.*<option value="support" data-name="App Support" selected>App Support \(best fit\)<\/option>.*<\/select><button type="button" class="ob" data-res-dl data-key="[^"]+">Download tuned<\/button>/, 'beside Apply: the best fit chosen, with a tuned download');
+  assert.match(r.text, /<option value="qa" data-name="Backend QA">Backend QA<\/option>/, 'any other base can be picked');
   assert.match(r.text, /root\.addEventListener\('click', async \(e\) => \{\n  const b = e\.target\.closest\('button\[data-res-dl\]'\)/);
+});
+
+test('Today: the résumé hub beside the card names the résumé, the verdict and why, and loads it tuned', async () => {
+  const r = await A.get('/');
+  assert.doesNotMatch(r.text, /\sstyle="/, 'CSP: no style attributes');
+  assert.match(r.text, /<div class="tdside" data-i="\d+"[^>]*><section class="tile rhub" data-hub data-i="\d+" data-can data-key="[^"]+" data-base="support" aria-labelledby="rh-\d+"><small id="rh-\d+">Résumé for this job<\/small>\n<p class="rhn"><b data-hub-name>App Support<\/b><span class="rhv apply[^"]*">(Good fit|Fits, with gaps)<\/span><\/p>\n<ul class="rhwhy"><li>/);
+  assert.match(r.text, /<option value="support" data-name="App Support" selected>/, 'the hub reads the picked name from the option');
+  assert.match(r.text, /const r = await post\('\/api\/tune\/brief', \{ base, job: h\.dataset\.key \}\);/, 'the hub tunes on demand');
+  assert.match(r.text, /root\.addEventListener\('change', \(e\) => \{ const s = e\.target\.closest\('select\[data-res-base\]'\); if \(s\) hub\(cur, true\); \}\);/, 'and again when the picker changes');
+  const port = A.server.address().port;
+  const brief = await new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port, path: '/api/tune/brief', method: 'POST', headers: { host: `127.0.0.1:${port}`, origin: `http://127.0.0.1:${port}`, 'content-type': 'application/json' } }, (res) => {
+      let text = ''; res.on('data', (c) => { text += c; }); res.on('end', () => resolve({ status: res.statusCode, json: JSON.parse(text) }));
+    });
+    req.on('error', reject); req.end(JSON.stringify({ base: 'support', job: A.key('Application Support Analyst') }));
+  });
+  assert.equal(brief.status, 200, JSON.stringify(brief.json));
+  assert.match(brief.json.html, /^<p class="rhk">Tuned App Support · \d+ changes?<\/p>/);
+  assert.match(brief.json.html, /class="rh(ok|bad)"/, 'the safety check is shown');
+  assert.doesNotMatch(brief.json.html, /data-download|Mark as used/, 'download stays on the card and the job page');
 });
 
 test('Today: Download tuned, then I applied, records that copy as the résumé sent', async () => {
@@ -205,4 +225,20 @@ test('service: recommendations follow edits to the bank (cache keyed on the file
     assert.equal(svc.recommend(key), null, 'a broken bank recommends nothing');
     assert.equal(svc.recommendMany([{ dedupe_key: 'k', title: 'QA Analyst' }]).size, 0);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('why: plain lines from the matcher\'s numbers, and the hub shows them', async () => {
+  const best = { trackId: 'support', titleHit: 1, held: 2, dontHave: ['Jenkins'], notOnPage: ['Linux'] };
+  assert.deepEqual(explain(best, { trackId: 'qa' }, (id) => ({ qa: 'Backend QA' })[id]), [
+    'The job title is one of this résumé\'s target roles',
+    'You have 2 of the 3 tools the posting requires; missing Jenkins',
+    'This résumé doesn\'t show Linux, though you have it: say so in a cover note',
+    'Next closest: Backend QA',
+  ]);
+  assert.deepEqual(explain({ titleHit: 0.5, held: 0, dontHave: [] }, null), [], 'a partial title is the matcher\'s own caution, not repeated');
+  assert.match(explain({ titleHit: 0, held: 1, dontHave: ['a', 'b', 'c', 'd'] }, null)[0], /missing a, b, c and 1 more$/);
+  assert.deepEqual(explain(null), []);
+  const r = await A.get('/');
+  assert.match(r.text, /<ul class="rhwhy"><li>.*<li>You have \d+ of the \d+ tools the posting requires/, 'the hub says why');
+  assert.match(r.text, /<p class="rhnote" data-hub-picked hidden>Your pick\. The matcher recommends App Support for this job;/, 'a different pick is labelled as yours');
 });
