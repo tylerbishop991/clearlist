@@ -509,6 +509,17 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     try { sent = tuner.sent(); } catch { /* the list is optional */ }
     return { bases, problem, job, baseId, text: job?.description || '', result, error, sent };
   }
+  // Applications: which base résumé fits each open one (from its saved posting when Clearlist has
+  // it, else the title), nearest included, as a.pick. Optional: a résumé problem just shows none.
+  function applicationResumes(apps) {
+    try {
+      const open = apps.filter((a) => a.outcome == null || a.outcome === 'offer').slice(0, 60);
+      const desc = store.db.prepare('SELECT description FROM sourced_jobs WHERE id = ?');
+      const rows = open.map((a) => ({ dedupe_key: `app:${a.id}`, title: a.title, company: a.company, description: a.sourced_id ? desc.get(a.sourced_id)?.description || '' : '' }));
+      const recs = tuner.recommendMany(rows, { nearest: true });
+      for (const a of open) a.pick = recs.get(`app:${a.id}`) || null;
+    } catch { /* optional */ }
+  }
   // The job page's Résumé panel: the best-fitting base, tuned for this posting. Never throws:
   // a résumé problem must not take the job page down.
   function resumePanel(key) {
@@ -689,6 +700,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
       if (url.pathname === '/applications') {
         if (!apps) apps = store.applications.list(); // a store problem shows as an error here, not as "no applications"
         const copilot = copilotApplied(copilotFile());
+        applicationResumes(apps);
         return html(renderApplications({ ...page, model: { apps, copilot: { pending: copilot.problem ? 0 : copilotPending(store, copilot.rows).length } } }));
       }
       if (url.pathname === '/resumes') return html(renderResumes({ ...page, model: resumesModel() }));

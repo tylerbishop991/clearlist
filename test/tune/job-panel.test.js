@@ -65,6 +65,7 @@ test('job page: names the best-fitting résumé and shows it tuned for this post
   assert.doesNotMatch(sup.text, /\sstyle="/, 'CSP: no style attributes');
   assert.match(sup.text, /<section class="sec tunebox" id="resume">/);
   assert.match(sup.text, /Use <b>App Support<\/b>/);
+  assert.match(sup.text, /<div class="row-actions">.*<a class="b" href="#resume">Résumé to send: App Support ↓<\/a>/, 'named at the top, jumping to the panel');
   assert.match(sup.text, /<option value="support" data-name="App Support" selected>App Support \(best fit\)<\/option>/);
   assert.match(sup.text, /<option value="qa" data-name="Backend QA">Backend QA<\/option>/);
   assert.match(sup.text, /<form class="tform tinline" data-tune data-auto data-job="[^"]+" autocomplete="off">/);
@@ -91,13 +92,30 @@ test('job page: a job none of the résumés fits says so and names the nearest, 
   const r = await A.get(`/job/${encodeURIComponent(A.key('Warehouse Forklift Operator'))}`);
   assert.equal(r.status, 200);
   assert.match(r.text, /None of your résumés is a close fit for this job; the nearest is <b>[^<]+<\/b>/);
-  assert.doesNotMatch(r.text, /\(best fit\)|Use <b>/);
+  assert.doesNotMatch(r.text, /\(best fit\)|Use <b>|Résumé to send/);
 });
 
 test('Today: each card names the résumé to send and links to it on the job page', async () => {
   const r = await A.get('/');
   assert.equal(r.status, 200);
   assert.match(r.text, /<p class="vres">Résumé to send: <a href="\/job\/[^"#]+#resume">(App Support|Backend QA)<\/a>, tuned for this job<\/p>/);
+});
+
+test('Applications: each open application names the résumé to use (or the nearest) and the one sent', async () => {
+  const sup = A.store.applications.start({ dedupeKey: A.key('Application Support Analyst'), source: 'manual', at: NOW });
+  A.store.applications.start({ dedupeKey: A.key('Warehouse Forklift Operator'), source: 'manual', at: NOW });
+  A.store.applications.start({ dedupeKey: 'manual:qa-elsewhere', source: 'manual', title: 'QA Analyst', company: 'Elsewhere', at: NOW });
+  const ended = A.store.applications.start({ dedupeKey: A.key('QA Analyst'), source: 'manual', at: NOW });
+  A.store.applications.setOutcome(ended.id, 'rejected', { at: NOW });
+  A.store.applications.setPeople(sup.id, { resume: 'App Support [abc123] (unchanged)', at: NOW });
+  const r = await A.get('/applications');
+  assert.equal(r.status, 200);
+  assert.doesNotMatch(r.text, /\sstyle="/, 'CSP: no style attributes');
+  const key = encodeURIComponent(A.key('Application Support Analyst')).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  assert.match(r.text, new RegExp(`Résumé sent: <b>App Support \\[abc123\\] \\(unchanged\\)</b> · Best fit: <a href="/job/${key}#resume">App Support</a> <span class="rfit">fits`));
+  assert.match(r.text, /No résumé is a close fit; the nearest is <a href="\/job\/[^"]+#resume">/, 'a job none fits says so');
+  assert.match(r.text, /Résumé to use: <a href="\/tune\?base=qa">Backend QA<\/a>/, 'one Clearlist never saw links to the Tune page');
+  assert.equal((r.text.match(/class="rres"/g) || []).length, 3, 'the ended one shows no pick (and sent nothing)');
 });
 
 test('Tune page: opened from a job, the base defaults to the best fit, not the first', async () => {

@@ -15,6 +15,13 @@ const stateTag = (a) => (a ? `<span class="status ${a === 'applied' ? 'ap' : a =
 const qs = (o) => Object.entries(o).filter(([, v]) => v !== '' && v != null && v !== 0).map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&');
 
 // Posting text: the store keeps plain text; split it into paragraphs and bullet runs, escaped.
+// At the top of the job page: which résumé to send, jumping to it tuned below the posting.
+const resumeJump = (resume) => {
+  const best = resume?.rec?.best;
+  if (!best || !/^apply/.test(resume.rec.verdict || '')) return '';
+  return `<a class="b" href="#resume">Résumé to send: ${esc(best.name)} ↓</a>`;
+};
+
 export function postingHtml(text) {
   const lines = String(text || '').replace(/\r/g, '').split('\n').map((l) => l.trim()).filter(Boolean);
   if (!lines.length) return '<p class="muted">The posting has no description.</p>';
@@ -49,7 +56,7 @@ export function renderJob({ status, nav, now, nonce, model, resume = null }) {
 <article class="sheet paper wide">
 <div class="sheethead"><div><div class="kicker">${job.employer_slug ? `<a href="/company/${esc(encodeURIComponent(job.employer_slug))}">${esc(job.company)}</a>` : esc(job.company)} · ${esc(places(job.location))}</div>
 <h1 class="title">${esc(job.title)}</h1><div class="facts num">${facts}</div>
-<div class="row-actions"><a class="b primary" href="${esc(safeUrl(job.url))}" target="_blank" rel="noopener noreferrer">Open posting ↗</a>${last ? stateTag(last.action) : ''}${job.closed_at ? '<span class="status no">Closed</span>' : ''}</div></div>
+<div class="row-actions"><a class="b primary" href="${esc(safeUrl(job.url))}" target="_blank" rel="noopener noreferrer">Open posting ↗</a>${resumeJump(resume)}${last ? stateTag(last.action) : ''}${job.closed_at ? '<span class="status no">Closed</span>' : ''}</div></div>
 <div class="score ${cls}" role="img" aria-label="Match ${n ?? 'not scored'}${n == null ? '' : ` of 100, ${word}`}"><span class="big" aria-hidden="true">${n ?? '—'}</span><span class="word" aria-hidden="true">${word}</span>${n == null ? '' : ruler(n)}</div></div>
 <div class="cols">
 <div class="main">
