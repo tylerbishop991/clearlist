@@ -52,7 +52,7 @@ export function checkLine(bank, line, now = new Date()) {
   if (!LINE_KINDS.includes(line.kind)) return { ok: false, errors: [`unknown kind ${line.kind}`], flags };
   const text = String(line.text ?? '').trim();
   if (!text) return { ok: false, errors: ['the line is empty'], flags };
-  const have = new Set([...usable(bank).values()].filter((f) => f.kind !== 'exclusion').flatMap((f) => f.tools || []));
+  const have = new Set([...usable(bank).values()].filter((f) => f.kind !== 'exclusion').flatMap((f) => [...(f.tools || []), ...findTools(`${f.claim || ''} ${f.quote || ''}`, vocab).map((t) => t.canon)]));
   for (const t of [...have]) for (const b of vocab.broader[t] || []) have.add(b);
   const ex = excludedTools(bank);
   if (line.kind === 'bullet') {
@@ -126,7 +126,10 @@ export function addLine(bank, { kind, text, factIds = [], roleId = null, section
   if (rejected) return { line: rejected, added: false };
   const same = bank.lines.find((l) => l.kind === kind && norm(l.text) === norm(text) && (l.roleId || null) === (roleId || null) && (l.sectionId || null) === (sectionId || null));
   if (same) return { line: same, added: false };
-  const line = { id: nextId(bank), kind, text: text.trim(), factIds: [...new Set(factIds)], roleId, sectionId, requires, status: 'proposed', origin, from, approval: null };
+  // One punctuation style per page: sentences (bullets, summary) end with a period; a header or skills line has none.
+  text = text.trim();
+  if (kind === 'bullet' || kind === 'summary') { if (!/[.!?]$/.test(text)) text += '.'; } else text = text.replace(/\.+$/, '');
+  const line = { id: nextId(bank), kind, text, factIds: [...new Set(factIds)], roleId, sectionId, requires, status: 'proposed', origin, from, approval: null };
   line.checks = checkLine(bank, line, now);
   bank.lines.push(line);
   return { line, added: true };

@@ -301,20 +301,22 @@ test('notes files never overwrite each other, even saved in the same millisecond
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('a full page: the drafter is told the rules, a short version says so, and Rewrite replaces it in place', async () => {
-  const { skill, draftTracks, pageWords, PAGE_WORDS } = await import('../../server/resume/agent.js');
-  const rules = skill('drafter');
-  assert.match(rules, /## Filling one page \(hard rules\)/);
+test('a full page: the writer is told the rules, a short version says so, and Rewrite replaces it in place', async () => {
+  const { writerPrompt, draftTracks, pageWords, PAGE_WORDS } = await import('../../server/resume/agent.js');
+  const rules = writerPrompt('one');
+  assert.match(rules, /# The résumé writer/);
   assert.match(rules, /475 to 600 words/);
-  assert.match(rules, /8 to 12 bullets/);
+  assert.match(rules, /# Skill: summary/);
   const bank = bankWithFinalTrack(new Date(NOW));
   const words = pageWords(bank, 'qa', new Date(NOW));
   assert.ok(words > 50 && words < PAGE_WORDS.min, `the sample page is short (${words})`);
   // Rewrite: the model's single track replaces the version's lines; it keeps its id and needs approving again.
-  let asked = '';
-  const llm = { spent: 0, call: async (step, { user }) => { asked = user; return { value: { tracks: [{ name: 'x', why: 'w', targets: [], headline: 'QA Analyst | Regression testing', summary: [], bullets: [{ roleId: 'qa', sectionId: null, factIds: ['F1'], text: bank.facts[0].variants[0] }], skills: [] }], notes: [] }, usage: {} }; } };
+  let asked = '', prompt = '';
+  const llm = { spent: 0, call: async (step, { user, skill: sk }) => { asked = user; prompt = sk; return { value: { tracks: [{ name: 'x', why: 'w', targets: [], headline: 'QA Analyst | Regression testing', summary: [], bullets: [{ roleId: 'qa', sectionId: null, factIds: ['F1'], text: bank.facts[0].variants[0] }], skills: [] }], notes: [] }, usage: {} }; } };
   const out = await draftTracks({ bank, llm, now: new Date(NOW), only: { name: 'Backend QA', targets: ['QA Analyst'], replace: 'qa' } });
-  assert.match(asked, /replaces their current draft of it, which came out short/);
+  assert.match(asked, /This replaces their current draft of this version\. It came to about \d+ words, short of a full page/);
+  assert.match(asked, /The current draft:\n- L\d+ \(/, 'the rewrite sees the lines it replaces');
+  assert.equal(prompt, writerPrompt('one'), 'one version gets the writer without the choosing-tracks step');
   assert.deepEqual(out.tracks, ['qa']);
   assert.equal(out.bank.tracks.length, bank.tracks.length, 'no second version');
   const t = out.bank.tracks.find((x) => x.id === 'qa');

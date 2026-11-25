@@ -123,7 +123,7 @@ test('drafting: new tracks and lines come in as proposed; decided lines and exis
   const calls = [];
   const out = await draftTracks({ bank: b, llm: { call: async (step, req) => { calls.push({ step, ...req }); return { value, usage: {} }; } }, now: NOW });
   assert.equal(calls[0].schema, DRAFT_SCHEMA);
-  assert.match(calls[0].skill, /Skill: drafting/);
+  assert.match(calls[0].skill, /^# The résumé writer[\s\S]*# Step: choosing the tracks[\s\S]*# Self-review rubric/);
   assert.ok(!calls[0].bank.includes('sam@example.com') && !calls[0].bank.includes('Sam Sample'), 'name and contact are never sent');
   assert.deepEqual(out.tracks, ['pre-production-support']);
   assert.match(out.notes.join(), /already have a track/);

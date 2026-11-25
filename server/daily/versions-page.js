@@ -146,7 +146,7 @@ function fill(t) {
   const pct = Math.min(100, Math.round((100 * w) / p.target));
   const short = w < p.min, long = w > p.max;
   const say = short ? (pct < 40 ? 'Under half a page' : pct < 75 ? 'About half to three quarters of a page' : 'Almost a full page') : long ? 'Over one page' : 'A full page';
-  return `<div class="vfill${short || long ? ' warn' : ''}"><div><b>${say}</b><small class="num">about ${w} words · a full page is ${p.target} to ${p.max - 50}</small></div><svg class="vfillbar" viewBox="0 0 100 8" preserveAspectRatio="none" role="img" aria-label="${pct}% of a page"><rect width="100" height="8" rx="4" class="vfb-bg"/><rect width="${pct}" height="8" rx="4" class="vfb-fg"/></svg>${short ? `<button type="button" class="cb sm" data-rewrite="${esc(t.id)}">Rewrite to fill the page (${aiMode() === 'api' ? 'AI, up to $2.50' : 'résumé agent, on your plan'})</button>` : ''}</div>`;
+  return `<div class="vfill${short || long ? ' warn' : ''}"><div><b>${say}</b><small class="num">about ${w} words · a full page is ${p.target} to ${p.max - 50}</small></div><svg class="vfillbar" viewBox="0 0 100 8" preserveAspectRatio="none" role="img" aria-label="${pct}% of a page"><rect width="100" height="8" rx="4" class="vfb-bg"/><rect width="${pct}" height="8" rx="4" class="vfb-fg"/></svg>${short ? `<button type="button" class="cb sm" data-rewrite="${esc(t.id)}">Rewrite to fill the page (${aiMode() === 'api' ? 'AI, up to $2.50' : 'résumé agent, on your plan'})</button>` : `<button type="button" class="ob sm" data-rewrite="${esc(t.id)}">Rewrite this version</button>`}</div>`;
 }
 
 const GROUP = (r) => (r.kind === 'headline' ? 'Header' : r.kind === 'summary' ? 'Summary' : r.kind === 'skills' ? 'Skills' : r.where || 'Experience');
@@ -252,7 +252,7 @@ root.addEventListener('click', async (e) => {
   const ca = e.target.closest('button[data-confirm-all]');
   if (ca) return send('/api/resume/confirm-all', {}, (o) => 'Confirmed ' + o.facts + ' fact(s)' + (o.left.length ? '; ' + o.left.length + ' need a look' : '') + '. Confirm each job yourself.', ca);
   const rw = e.target.closest('button[data-rewrite]');
-  if (rw) { if (!confirm('This runs ${aiCallText()} to rewrite this version as a full page. Lines you approved are reused where they fit; you go through the rest here. Go ahead?')) return; return send('/api/resume/run', { kind: 'version', replace: rw.dataset.rewrite }, 'Rewriting it now. This page updates when it is ready.', rw); }
+  if (rw) { if (!confirm('This runs ${aiCallText()} to rewrite this version with the résumé writer. Lines you approved are reused where they fit; you go through the rest here. Go ahead?')) return; return send('/api/resume/run', { kind: 'version', replace: rw.dataset.rewrite }, 'Rewriting it now. This page updates when it is ready.', rw); }
   const s = e.target.closest('button[data-run-start]');
   if (s) { if (!confirm('This runs ${aiCallText()}. Go ahead?')) return; return send('/api/resume/run', { kind: s.dataset.runStart }, 'Started. This page updates when it finishes.', s); }
 });

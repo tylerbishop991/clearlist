@@ -9,7 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { citable, PROJECTS } from './compose.js';
 import { confirmedRoles, shapeProblems, conflicts, squash } from './facts.js';
-import { addLine } from './lines.js';
+import { addLine, checkLine } from './lines.js';
 import { trackPage } from './tracks.js';
 import { pageText } from './compose.js';
 
@@ -22,6 +22,19 @@ export function pageWords(bank, trackId, now = new Date()) {
 
 const SKILL_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'skills');
 export const skill = (name) => fs.readFileSync(path.join(SKILL_DIR, `${name}.md`), 'utf8');
+
+// The résumé writer: a dedicated agent whose whole prompt is its own pack of skills, templates and
+// a rubric (server/resume/writer). Files go in this order; the rubric is last, freshest before it answers.
+const WRITER_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'writer');
+const TEMPLATES = ['templates/choosing', 'templates/experienced-ic', 'templates/early-career', 'templates/career-changer', 'templates/support-operations', 'templates/generic'];
+const CRAFT = ['skills/tailoring', 'skills/bullets', 'skills/truthful-language', 'skills/summary', 'skills/headline', 'skills/skills-section', 'skills/one-page-fit', 'skills/style'];
+export const WRITER_FILES = { all: ['AGENT', 'steps/draft-tracks', ...TEMPLATES, ...CRAFT, 'rubric'], one: ['AGENT', ...TEMPLATES, ...CRAFT, 'rubric'] };
+/** The writer's prompt for a step: "all" drafts the person's tracks, "one" drafts or rewrites one version. */
+export function writerPrompt(step) {
+  const files = WRITER_FILES[step];
+  if (!files) throw new Error(`no writer step "${step}"`);
+  return files.map((f) => fs.readFileSync(path.join(WRITER_DIR, `${f}.md`), 'utf8').trim()).join('\n\n---\n\n');
+}
 
 const str = { type: 'string' };
 const ids = { type: 'array', items: str };
@@ -44,13 +57,35 @@ export const MAX_NEW_LINES = 60;
 export const DEFAULT_MAX_TRACKS = 6;
 const maxTracks = (bank) => { const n = Number(bank.goals?.maxTracks); return Number.isInteger(n) && n > 0 && n <= 12 ? n : DEFAULT_MAX_TRACKS; };
 
+/** What a rewrite is told about the version it replaces: its lines, what the checks said, its length and the facts it left unused. */
+export function rewriteBrief(bank, track, now = new Date()) {
+  const ids = [track.headlineId, ...(track.summaryIds || []), ...(track.bulletIds || []), ...(track.skillsIds || [])].filter(Boolean);
+  const lines = ids.map((id) => (bank.lines || []).find((l) => l.id === id)).filter(Boolean);
+  const cited = new Set(lines.flatMap((l) => l.factIds || []));
+  // Exactly the facts the writer is sent (exclusions are rules, not facts to use).
+  const left = [...citable(bank, now).values()].filter((f) => f.kind !== 'exclusion').map((f) => f.id).filter((id) => !cited.has(id));
+  const words = pageWords(bank, track.id, now);
+  const show = (l) => {
+    const errs = l.checks?.errors || [], flags = l.checks?.flags || [];
+    const failed = errs.length ? (l.status === 'approved' ? `\n  checks failed, but the person accepted it anyway: ${errs.join('; ')}` : `\n  checks failed: ${errs.join('; ')}`) : '';
+    return `- ${l.id} (${l.kind}, ${l.status}${(l.factIds || []).length ? `, cites ${l.factIds.join(' ')}` : ''}): ${l.text}${failed}${flags.length ? `\n  worth a look: ${flags.join('; ')}` : ''}`;
+  };
+  const fit = words < PAGE_WORDS.min ? `It came to about ${words} words, short of a full page (${PAGE_WORDS.min} to ${PAGE_WORDS.max}).` : words > PAGE_WORDS.max ? `It came to about ${words} words, over one page.` : `It came to about ${words} words.`;
+  const bullets = lines.filter((l) => l.kind === 'bullet');
+  const avg = bullets.length ? Math.round(bullets.reduce((n, l) => n + l.text.split(/\s+/).length, 0) / bullets.length) : 0;
+  return [`This replaces their current draft of this version. ${fit} It has ${bullets.length} bullets averaging ${avg} words. Make it better, not longer: reuse its approved lines word for word where they still fit; fix lines whose checks failed with the smallest change; work left-out facts into existing bullets where they add real detail, or into new bullets only within the template's cap.`,
+    'The current draft:', ...lines.map(show),
+    left.length ? `Confirmed facts it does not cite: ${left.join(', ')}.` : 'It already cites every confirmed fact.'].join('\n');
+}
+
 /** What the drafter sees: the person's goals, confirmed jobs and sections, citable facts with quotes, and the lines they already decided on. */
 export function draftContext(bank, now = new Date()) {
   const facts = [...citable(bank, now).values()].filter((f) => f.kind !== 'exclusion')
     .map(({ id, kind, roleId, claim, verbCeiling, numbers, tools, forbid, variants, source }) => ({ id, kind, roleId, claim, verbCeiling, numbers, tools, forbid, variants, quote: source?.quote || '' }));
   const roles = confirmedRoles(bank).map(({ id, employer, title, start, end, kind, sections }) => ({ id, employer, title, start, end, kind, sections: sections || [] }));
   const exclusions = [...citable(bank, now).values()].filter((f) => f.kind === 'exclusion').map((f) => f.claim);
-  const decided = (bank.lines || []).filter((l) => l.status !== 'proposed').map(({ id, kind, status, text }) => ({ id, kind, status, text }));
+  // With where each line sits and what it cites, and any check it failed that the person accepted anyway.
+  const decided = (bank.lines || []).filter((l) => l.status !== 'proposed').map((l) => ({ id: l.id, kind: l.kind, status: l.status, text: l.text, factIds: l.factIds || [], roleId: l.roleId || null, sectionId: l.sectionId || null, ...(l.checks?.errors?.length ? { checksFailed: l.checks.errors } : {}) }));
   return `THE PERSON'S BANK (the only things that may be claimed)\n${JSON.stringify({
     goals: bank.goals || { targetRoles: [], notes: '' }, roles, projectsRoleId: PROJECTS, facts, exclusions, swaps: bank.swaps || [],
     linesAlreadyDecided: decided, tracksAlready: (bank.tracks || []).map((t) => ({ id: t.id, name: t.name, targets: t.targets })),
@@ -79,10 +114,10 @@ export async function draftTracks({ bank: previous, llm, now = new Date(), onSte
   if (!room) throw Object.assign(new Error(`you already have ${(bank.tracks || []).length} tracks, your limit; raise it with "goals --max-tracks" or remove one first`), { status: 400 });
   onStep('draft');
   const ask = only
-    ? `Draft exactly one track, named "${only.name}", aimed at these job titles: ${only.targets.join(', ')}. Make it a complete, full one-page résumé for those titles (follow "Filling one page"). Leave out whole jobs, projects or bullets that don't serve them.${redo ? ' This replaces their current draft of it, which came out short: reuse its approved lines where they fit, and add more of their facts.' : ''}`
+    ? `Draft exactly one track, named "${only.name}", aimed at these job titles: ${only.targets.join(', ')}. Make it a complete, full one-page résumé for those titles: pick the template that fits this person, follow the skills, and check every line and the whole page against the rubric before you answer. Leave out whole jobs, projects or bullets that don't serve them.${redo ? `\n\n${rewriteBrief(bank, redo, now)}` : ''}`
     : `Draft this person's tracks. They already have ${(bank.tracks || []).length} track(s); propose only tracks they don't have, at most ${room} more.`;
   const seen = only ? { ...bank, goals: { ...(bank.goals || {}), targetRoles: only.targets } } : bank;
-  const { value, usage } = await llm.call('draft', { skill: skill('drafter'), bank: draftContext(seen, now), user: ask, schema: DRAFT_SCHEMA, effort: 'high', maxTokens: 16000 });
+  const { value, usage } = await llm.call('draft', { skill: writerPrompt(only ? 'one' : 'all'), bank: draftContext(seen, now), user: ask, schema: DRAFT_SCHEMA, effort: 'high', maxTokens: 16000 });
   if (only) for (const d of value.tracks || []) { d.name = only.name; d.targets = only.targets; }
   const notes = [...(value.notes || [])];
   const made = [];
@@ -96,6 +131,8 @@ export async function draftTracks({ bank: previous, llm, now = new Date(), onSte
       const { line, added: isNew } = addLine(bank, spec, now);
       if (line.status === 'rejected') { notes.push(`dropped a wording you rejected before (${line.id})`); return null; }
       if (isNew) added++;
+      // A reused line is checked again: the checks may have improved since it was written.
+      else if (line.status !== 'rejected') line.checks = checkLine(bank, line, now);
       return line.id;
     };
     const headlineId = d.headline ? use({ kind: 'headline', text: d.headline }) : null;
