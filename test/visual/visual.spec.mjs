@@ -57,8 +57,8 @@ const SCENES = [
   // Add an application by hand, open over the page.
   { name: 'applications-add', path: '/applications', act: async (page) => { await page.locator('details.addapp > summary').click(); await expect(page.locator('#new-co')).toBeVisible(); } },
   { name: 'resumes', path: '/resumes' },
-  { name: 'build', path: '/resumes/build' },
-  { name: 'build-edit', path: '/resumes/build?track=support' },
+  { name: 'original', path: '/resumes/original' },
+  { name: 'version', path: '/resumes/version/support' },
   // The hidden Tune résumé page, opened from a job: one approved change, one waiting, the gaps.
   { name: 'tune', path: '/jobs', act: async (page) => { const href = await page.locator('.jlist a.jl').filter({ hasText: 'Redbud Insurance' }).first().getAttribute('href'); await page.goto(`/tune?job=${href.slice(5)}`); await expect(page.locator('#t-chg')).toBeVisible(); } },
   // The résumé on the job itself: the best-fitting base, tuned for this posting.
@@ -479,27 +479,25 @@ test('Today: the résumé hub loads the tuned résumé, follows the picker, and 
   expect(briefs.map((b) => b.base)).toEqual([await page.locator('.tdside:not([hidden]) .rhub').getAttribute('data-base'), other]);
 });
 
-test('Build: one step at a time, opening on what needs you; lines one card at a time with keys', async ({ page }, info) => {
+test('Version beside your original: rows pair your lines with the version, keys move, left-out lines listed', async ({ page }, info) => {
   test.skip(!['desktop-light', 'phone-light'].includes(info.project.name), 'one desktop and one phone');
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto('/resumes/build');
-  const visible = async () => page.locator('[data-panel]:visible').evaluateAll((els) => els.map((e) => e.id));
-  expect(await visible()).toHaveLength(1);
-  await page.locator('.bsteps button[data-goto="lines"]').click();
-  expect(await visible()).toEqual(['lines']);
-  await expect(page).toHaveURL(/#lines$/);
-  const cards = page.locator('[data-cards] > li:visible');
-  await expect(cards).toHaveCount(1);
-  await expect(page.locator('[data-pos]')).toContainText(/^Line 1 of \d+/);
+  await page.goto('/resumes/version/support');
+  const rows = page.locator('.vrow');
+  expect(await rows.count()).toBeGreaterThan(2);
+  await expect(page.locator('.vrow .vtag.vrew').first()).toBeVisible();
+  await expect(page.locator('.vrow .vl p').first()).not.toHaveText('');
+  await expect(page.locator('.vrow.cur')).toHaveCount(1);
+  const first = await page.locator('.vrow.cur').getAttribute('data-line-id');
   await page.keyboard.press('j');
-  await expect(page.locator('[data-pos]')).toContainText(/^Line 2 of /);
-  await page.locator('button[data-all]').click();
-  expect(await cards.count()).toBeGreaterThan(1);
-  await page.locator('button[data-goto="pages"]').first().click();
-  expect(await visible()).toEqual(['pages']);
-  await expect(page.locator('#pages .bprev .rname').first()).toBeVisible();
-  await page.reload();
-  expect(await visible()).toEqual(['pages'], 'a reload comes back to the same step');
+  expect(await page.locator('.vrow.cur').getAttribute('data-line-id')).not.toBe(first);
+  await page.keyboard.press('e');
+  await expect(page.locator('.vrow.cur form[data-rewordform]')).toBeVisible();
+  await expect(page.locator('.vleft li').first()).toBeVisible();
+  await expect(page.locator('.vpaper .rname')).toBeVisible();
+  await page.goto('/resumes');
+  await expect(page.locator('a[href="/resumes/version/support"]')).toBeVisible();
+  await expect(page.locator('a[href="/resumes/original"]')).toBeVisible();
   expect(errors).toEqual([]);
 });

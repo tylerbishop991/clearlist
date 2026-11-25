@@ -8,6 +8,19 @@ import path from 'node:path';
 import { loadBank, saveBank, setStatus, quoteProblems, metadataProblems, conflicts, shapeProblems } from './facts.js';
 import { addLine, setLineStatus, approvalProblem } from './lines.js';
 import { trackPage, approvePage } from './tracks.js';
+import { unzip, partsOf, paragraphs } from '../tune/docx.js';
+
+const HEADING = /^\s*(summary|profile|professional summary|skills|technical skills|core skills|experience|work experience|professional experience|employment|education|certifications|projects)\s*:?\s*$/i;
+const SECTION_OF = (h) => (/skill/i.test(h) ? 'skills' : /experience|employment/i.test(h) ? 'experience' : /summary|profile/i.test(h) ? 'summary' : h.toLowerCase());
+const normText = (s) => String(s).toLowerCase().replace(/^[-*\u2022\s]+/, '').replace(/[^a-z0-9#+%]+/g, ' ').trim();
+/** Your original résumé as lines, each tagged with the section it sits under (null before the first heading). */
+export function originalLines(text) {
+  let sec = null;
+  return String(text).split(/\r?\n/).map((t) => t.trim()).filter(Boolean).map((t, n) => {
+    if (HEADING.test(t)) { sec = SECTION_OF(t.replace(/:\s*$/, '').trim()); return { n, text: t, heading: true, section: sec }; }
+    return { n, text: t, heading: false, section: sec };
+  });
+}
 
 const R = (dir, ...p) => path.join(dir, 'resume', ...p);
 export const sourcesFile = (dir) => R(dir, 'sources.json');
@@ -129,9 +142,26 @@ export function workshop({ dir, llm, propose, draft, now = () => new Date() }) {
   });
 
   const setLine = (id, decision, { force = false } = {}) => change((bank) => {
-    if (!['approved', 'rejected'].includes(decision)) throw bad('decision is approved or rejected');
+    // 'proposed' is Undo: the line goes back to waiting for your decision.
+    if (!['approved', 'rejected', 'proposed'].includes(decision)) throw bad('decision is approved, rejected or proposed');
     if (typeof id !== 'string' || !/^L\d+$/.test(id)) throw bad('which line?');
     setLineStatus(bank, id, decision, { force: force === true, now: now() });
+  });
+
+  /**
+   * "Here's what we read" → Confirm everything that checks out: each proposed job, then each proposed
+   * fact whose quote is word for word in your files. Anything that fails its check stays for you.
+   */
+  const confirmAll = () => change((bank) => {
+    const sources = readSources(knownSources(dir));
+    let roles = 0, facts = 0;
+    const left = [];
+    for (const r of bank.roles) if ((r.status || 'proposed') === 'proposed') { setStatus(bank, `role:${r.id}`, 'confirmed'); roles++; }
+    for (const f of bank.facts) {
+      if (f.status !== 'proposed') continue;
+      try { setStatus(bank, f.id, 'confirmed', sources); facts++; } catch (err) { left.push(`${f.id}: ${err.message}`); }
+    }
+    return { roles, facts, left };
   });
 
   /** Your wording for a line: a new line in the same place, citing the same facts, put in its place on every track. */
@@ -155,7 +185,7 @@ export function workshop({ dir, llm, propose, draft, now = () => new Date() }) {
   const approve = (trackId) => change((bank) => { approvePage(bank, String(trackId), now()); });
 
   /** Pasted notes become a notes file the facts quote from (kept with the bank, never sent anywhere else). */
-  function addNotes(text) {
+  function addNotes(text, prefix = 'notes') {
     if (typeof text !== 'string' || !text.trim()) throw bad('paste some notes first');
     if (text.length > NOTES_MAX) throw bad(`notes are at most ${NOTES_MAX} characters at a time`);
     assertUnlocked(dir);
@@ -165,7 +195,7 @@ export function workshop({ dir, llm, propose, draft, now = () => new Date() }) {
     let file;
     for (let n = 1; ; n++) {
       // A new name every time: quotes are matched by file name, so a file is never overwritten.
-      file = R(dir, 'notes', `notes-${stamp}${n > 1 ? `-${n}` : ''}.txt`);
+      file = R(dir, 'notes', `${prefix}-${stamp}${n > 1 ? `-${n}` : ''}.txt`);
       try { fs.writeFileSync(file, text.replace(/\r\n/g, '\n'), { flag: 'wx' }); break; } catch (err) { if (err.code !== 'EEXIST' || n > 50) throw err; }
     }
     const files = [...known.filter((f) => path.basename(f).toLowerCase() !== path.basename(file).toLowerCase()), file];
@@ -175,9 +205,91 @@ export function workshop({ dir, llm, propose, draft, now = () => new Date() }) {
     return { file: path.basename(file) };
   }
 
+  /**
+   * Your original résumé, pasted or uploaded as Word: kept as a notes file (so facts quote it word for
+   * word) and marked as the original every version is compared with. A new upload replaces the mark.
+   */
+  function upload({ text, docx }) {
+    let body = text;
+    if (typeof docx === 'string' && docx) {
+      let entries;
+      try { entries = unzip(Buffer.from(docx, 'base64')); } catch { throw bad('that file is not a Word document (.docx)'); }
+      const parts = partsOf(entries);
+      if (!parts['word/document.xml']) throw bad('that file is not a Word document (.docx)');
+      body = paragraphs(parts['word/document.xml'], parts['word/styles.xml']).map((p) => p.text).join('\n');
+    }
+    if (typeof body !== 'string' || !body.trim()) throw bad('paste your résumé, or choose a Word file');
+    if (body.length > NOTES_MAX) throw bad(`a résumé is at most ${NOTES_MAX} characters`);
+    const { file } = addNotes(body, 'original');
+    change((bank) => { bank.original = { file, at: now().toISOString() }; });
+    return { file, lines: originalLines(body).length };
+  }
+
+  /** Your original as lines, or null before an upload. */
+  function original() {
+    const bank = loadBank(dir);
+    if (!bank.original?.file) return null;
+    const f = knownSources(dir).find((x) => path.basename(x) === bank.original.file);
+    let text = '';
+    try { text = fs.readFileSync(f || R(dir, 'notes', bank.original.file), 'utf8'); } catch { return { file: bank.original.file, at: bank.original.at, missing: true, lines: [] }; }
+    return { file: bank.original.file, at: bank.original.at, missing: false, lines: originalLines(text) };
+  }
+
+  /**
+   * One version beside your original: each line of the version, in page order, with the original
+   * line(s) it comes from and how it differs: same, reworded (new words marked), or a new claim (no
+   * original line behind it). Plus the original lines this version leaves out.
+   */
+  function compare(trackId) {
+    const bank = loadBank(dir);
+    const t = (bank.tracks || []).find((x) => x.id === trackId);
+    if (!t) throw bad('no such version', 404);
+    const orig = original();
+    const olines = orig?.lines || [];
+    const facts = new Map(bank.facts.map((f) => [f.id, f]));
+    const roles = new Map(bank.roles.map((r) => [r.id, r]));
+    const find = (quote) => {
+      const q = normText(quote);
+      if (q.length < 8) return [];
+      return olines.filter((o) => !o.heading && (normText(o.text).includes(q) || (normText(o.text).length >= 12 && q.includes(normText(o.text))))).map((o) => o.n);
+    };
+    const used = new Set();
+    const rows = lineIdsOf(t).map((id) => (bank.lines || []).find((l) => l.id === id)).filter(Boolean).map((l) => {
+      let from = [...new Set((l.factIds || []).flatMap((fid) => { const f = facts.get(fid); return f && orig && f.source?.file === orig.file ? find(f.source?.quote || '') : []; }))];
+      const exact = olines.filter((o) => !o.heading && normText(o.text) === normText(l.text)).map((o) => o.n);
+      if (exact.length) from = [...new Set([...exact, ...from])];
+      for (const n of from) used.add(n);
+      // A header or skills line cites no single original line: it is "reworded" when every word in
+      // it is somewhere in your original, and a new claim otherwise (the words that aren't are marked).
+      let words = markedWords(bank, l);
+      let label = exact.length ? 'same' : from.length ? 'reworded' : 'new';
+      if (label === 'new' && !(l.factIds || []).length && olines.length) {
+        const all = new Set(olines.flatMap((o) => normText(o.text).split(' ')));
+        words = l.text.split(/(\s+)/).filter((w) => w !== '').map((w) => { const k = normText(w); return { w, added: Boolean(k) && k.split(' ').some((p) => p.length >= 3 && !all.has(p)) }; });
+        if (!words.some((x) => x.added)) label = 'reworded';
+      }
+      return { id: l.id, kind: l.kind, status: l.status, stale: l.status === 'approved' ? approvalProblem(bank, l, now()) : null,
+        where: roles.get(l.roleId) ? `${roles.get(l.roleId).title}, ${roles.get(l.roleId).employer}` : l.roleId === 'projects' ? 'Projects' : '',
+        words, errors: l.checks?.errors || [], flags: l.checks?.flags || [], label, from: from.map((n) => olines.find((o) => o.n === n)?.text || '') };
+    });
+    const left = olines.filter((o) => !o.heading && !used.has(o.n) && o.section && o.section !== 'skills' && o.section !== 'education');
+    let page = null;
+    try { page = trackPage(bank, trackId, { preview: true, now: now() }); } catch { page = null; }
+    return { track: { id: t.id, name: t.name, targets: t.targets || [], ok: Boolean(page?.ok), todo: page?.problems || [], approved: Boolean(page?.pageApproved), model: page?.model || null },
+      original: orig, rows, left: left.map((o) => ({ section: o.section, text: o.text })) };
+  }
+
   /** Start an AI step in the background; the page polls state().run. One at a time, under the lock. */
-  function start(kind, { cap = 2.5 } = {}) {
-    if (!['propose', 'draft'].includes(kind)) throw bad('which step?');
+  function start(kind, { cap = 2.5, name = '', targets = [] } = {}) {
+    if (!['propose', 'draft', 'version'].includes(kind)) throw bad('which step?');
+    let only = null;
+    if (kind === 'version') {
+      const n = typeof name === 'string' ? name.replace(/\s+/g, ' ').trim() : '';
+      const ts = (Array.isArray(targets) ? targets : []).map((x) => String(x).replace(/\s+/g, ' ').trim()).filter(Boolean).slice(0, 6);
+      if (!n || n.length > 60) throw bad('name the version (up to 60 characters), for example App Support');
+      if (!ts.length || ts.some((x) => x.length > 80)) throw bad('name at least one job title it is aimed at');
+      only = { name: n, targets: ts };
+    }
     if (run?.state === 'running') throw bad('an AI step is already running', 409);
     assertUnlocked(dir);
     const bank0 = loadBank(dir);
@@ -185,7 +297,8 @@ export function workshop({ dir, llm, propose, draft, now = () => new Date() }) {
     if (p.length) throw bad(`fix the bank first (nothing was sent): ${p[0]}`);
     if (kind === 'propose' && !knownSources(dir).length) throw bad('add your notes first');
     if (kind === 'draft' && !(bank0.goals?.targetRoles || []).length) throw bad('say which roles you are aiming for first');
-    run = { kind, state: 'running', message: kind === 'propose' ? 'Reading your notes…' : 'Drafting résumés…', spent: 0, at: now().toISOString() };
+    if (only && (bank0.tracks || []).some((x) => x.name.toLowerCase() === only.name.toLowerCase())) throw bad(`you already have a version named ${only.name}`);
+    run = { kind, state: 'running', message: kind === 'propose' ? 'Reading your résumé and notes…' : only ? `Writing the ${only.name} version…` : 'Drafting résumés…', spent: 0, at: now().toISOString(), track: null };
     const mine = run;
     (async () => {
       let client = null;
@@ -198,9 +311,10 @@ export function workshop({ dir, llm, propose, draft, now = () => new Date() }) {
             saveBank(dir, out.bank);
             mine.message = `${out.added} new fact(s) to review${out.conflicts?.length ? `; ${out.conflicts.length} for you to decide` : ''}.`;
           } else {
-            const out = await draft({ bank, llm: client, onStep: (s) => { mine.message = `Drafting: ${s}`; } });
+            const out = await draft({ bank, llm: client, only, onStep: (s) => { mine.message = only ? `Writing the ${only.name} version…` : `Drafting: ${s}`; } });
             saveBank(dir, out.bank);
-            mine.message = `${out.tracks.length} résumé(s) drafted, ${out.added} new line(s) to review.`;
+            mine.track = out.tracks[0] || null;
+            mine.message = only ? (out.tracks.length ? `The ${only.name} version is ready: ${out.added} new line(s) to review.` : `No ${only.name} version came back: ${out.notes.join('; ') || 'nothing usable'}.`) : `${out.tracks.length} résumé(s) drafted, ${out.added} new line(s) to review.`;
           }
         });
         mine.state = 'done';
@@ -212,5 +326,5 @@ export function workshop({ dir, llm, propose, draft, now = () => new Date() }) {
     return { ...run };
   }
 
-  return { state, setIdentity, setGoals, setFact, setLine, reword, approve, addNotes, start, get run() { return run; } };
+  return { state, setIdentity, setGoals, setFact, setLine, confirmAll, reword, approve, addNotes, upload, original, compare, start, get run() { return run; } };
 }

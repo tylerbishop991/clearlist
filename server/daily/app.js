@@ -33,7 +33,7 @@ import { workshop as resumeWorkshop } from '../resume/workshop.js';
 import { proposeFacts } from '../resume/extract.js';
 import { draftTracks } from '../resume/agent.js';
 import { createClaude } from '../resume/claude.js';
-import { renderBuild } from './build-page.js';
+import { renderOriginal, renderVersion } from './versions-page.js';
 
 const ALL_LOCATIONS = ['dfw', 'remote_us', 'texas', 'us_other', 'remote_other', 'non_us', 'unknown'];
 const LEVELS = ['senior', 'lead', 'staff', 'principal'];
@@ -513,7 +513,8 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     return workshops.get(where);
   }
   async function postResume(req, res, op) {
-    const body = await readBody(req, op === 'notes' ? TUNE_BODY : MAX_BODY);
+    // A Word file comes as base64: 2 MB of it is a long résumé.
+    const body = await readBody(req, op === 'upload' ? 2 * 1024 * 1024 : op === 'notes' ? TUNE_BODY : MAX_BODY);
     const w = shop();
     if (op === 'goals') w.setGoals({ roles: body.roles, notes: body.notes });
     else if (op === 'identity') w.setIdentity({ name: body.name, headline: body.headline, contact: body.contact });
@@ -522,7 +523,9 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     else if (op === 'reword') return json(res, 200, { ok: true, ...w.reword(body.id, body.text) });
     else if (op === 'page') w.approve(body.track);
     else if (op === 'notes') return json(res, 200, { ok: true, ...w.addNotes(body.text) });
-    else if (op === 'run') return json(res, 200, { ok: true, run: w.start(body.kind) });
+    else if (op === 'run') return json(res, 200, { ok: true, run: w.start(body.kind, { name: body.name, targets: body.targets }) });
+    else if (op === 'upload') return json(res, 200, { ok: true, ...w.upload({ text: body.text, docx: body.docx }) });
+    else if (op === 'confirm-all') return json(res, 200, { ok: true, ...w.confirmAll() });
     return json(res, 200, { ok: true });
   }
   const TUNE_BODY = 256 * 1024; // a pasted posting (up to 60,000 characters) as UTF-8 JSON
@@ -647,7 +650,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         if (url.pathname === '/api/learned') return await postLearned(req, res);
         const tm = url.pathname.match(/^[/]api[/]tune(?:[/](save|pairing|used|brief|claim))?$/);
         if (tm) return await postTune(req, res, tm[1] || 'run');
-        const rm = url.pathname.match(/^[/]api[/]resume[/](goals|identity|fact|line|reword|page|notes|run)$/);
+        const rm = url.pathname.match(/^[/]api[/]resume[/](goals|identity|fact|line|reword|page|notes|run|upload|confirm-all)$/);
         if (rm) return await postResume(req, res, rm[1]);
         return send(res, 404, 'text/plain', 'not found');
       }
@@ -766,11 +769,18 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         applicationResumes(apps);
         return html(renderApplications({ ...page, model: { apps, copilot: { pending: copilot.problem ? 0 : copilotPending(store, copilot.rows).length } } }));
       }
-      if (url.pathname === '/resumes/build') {
-        let state = null, problem = null;
-        try { state = shop().state(); } catch (err) { problem = err.message; }
-        const track = url.searchParams.get('track');
-        return html(renderBuild({ ...page, model: { state, problem, track: track && state?.tracks.some((t) => t.id === track) ? track : null } }));
+      // The step-by-step builder was replaced by versions beside your original.
+      if (url.pathname === '/resumes/build') { res.writeHead(302, { location: '/resumes' }); return res.end(); }
+      if (url.pathname === '/resumes/original') {
+        let state = null, original = null, problem = null;
+        try { const w = shop(); state = w.state(); original = w.original(); } catch (err) { problem = err.message; }
+        return html(renderOriginal({ ...page, model: { state, original, problem } }));
+      }
+      const vm = url.pathname.match(/^[/]resumes[/]version[/]([a-z0-9-]{1,80})$/);
+      if (vm) {
+        let cmp;
+        try { cmp = shop().compare(vm[1]); } catch (err) { if (err.status === 404) return send(res, 404, 'text/plain', 'No version with that name.'); throw err; }
+        return html(renderVersion({ ...page, model: { cmp, run: shop().run } }));
       }
       if (url.pathname === '/resumes') {
         // Each part is optional: a résumé-bank or Resume Copilot problem shows on its own part.
@@ -778,7 +788,9 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         try { library = tuner.library(); } catch (err) { library.problem = err.message; }
         let sent = [];
         try { sent = tuner.sent(); } catch { sent = []; }
-        return html(renderResumes({ ...page, model: { library, sent, copilot: resumesModel() } }));
+        let original = null, toConfirm = 0, run = null;
+        try { const w = shop(); original = w.original(); const st = w.state(); toConfirm = st.facts.filter((f) => f.status === 'proposed').length + st.roles.filter((r) => (r.status || 'proposed') === 'proposed').length; run = w.run ? { ...w.run } : null; } catch { /* shown as no original */ }
+        return html(renderResumes({ ...page, model: { library, sent, copilot: resumesModel(), original, toConfirm, run } }));
       }
       if (url.pathname === '/tune') return html(renderTune({ ...page, model: tuneModel(url.searchParams) }));
       if (url.pathname === '/welcome') return html(renderWelcome({ ...page, model: welcomeModel() }));

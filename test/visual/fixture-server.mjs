@@ -20,7 +20,7 @@ const { openStore } = await import('../../server/sourcing/store.js');
 const { makeJob } = await import('../../server/sourcing/normalize.js');
 const { createApp, rematch } = await import('../../server/daily/app.js');
 const { loadSettings } = await import('../../server/config.js');
-const { writeSampleBank } = await import('../tune/sample-tracks.js');
+const { writeSampleBank, writeSampleOriginal } = await import('../tune/sample-tracks.js');
 
 const PROFILE = {
   targetFamilies: ['app_support', 'qa_test', 'tech_support'],
@@ -151,6 +151,7 @@ function makeDir(withLogs) {
   fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ profilePath: path.join(dir, 'profile.json'), matching: { showAt: 55 } }));
   // SAMPLE résumé bank (one final page) and one approved pairing, for the hidden Tune résumé page.
   writeSampleBank(dir, undefined, { second: true });
+  writeSampleOriginal(dir);
   fs.mkdirSync(path.join(dir, 'tune'));
   fs.writeFileSync(path.join(dir, 'tune', 'approvals.json'), JSON.stringify({ approved: [{ job: 'tickets', resume: 'Jira', date: '2026-11-20' }], declined: [] }));
   if (withLogs) {

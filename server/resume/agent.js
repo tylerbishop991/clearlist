@@ -53,19 +53,26 @@ const slug = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').re
 /**
  * Drafts new tracks into a copy of the bank. Existing tracks and every line you already decided on
  * are left exactly as they are; a draft repeating a line you rejected is dropped, with a note.
+ * `only` ({ name, targets }) drafts exactly one version you named, aimed at those titles (the Résumés
+ * tab's "New version"); it may leave out whole jobs or projects that don't serve them.
  * @returns {{ bank, tracks: string[], added: number, notes: string[], usage }}
  */
-export async function draftTracks({ bank: previous, llm, now = new Date(), onStep = () => {} }) {
+export async function draftTracks({ bank: previous, llm, now = new Date(), onStep = () => {}, only = null }) {
   const problems = [...shapeProblems(previous), ...conflicts(previous).map((c) => c.problem)];
   if (problems.length) throw Object.assign(new Error(`settle the fact bank first: ${problems[0]}`), { status: 400 });
   const bank = structuredClone(previous);
   if (citable(bank, now).size <= 1) throw Object.assign(new Error('no confirmed facts yet: confirm your facts first'), { status: 400 });
-  const room = Math.max(0, maxTracks(bank) - (bank.tracks || []).length);
+  if (only && (bank.tracks || []).some((t) => squash(t.name) === squash(only.name))) throw Object.assign(new Error(`you already have a version named ${only.name}`), { status: 400 });
+  const room = only ? 1 : Math.max(0, maxTracks(bank) - (bank.tracks || []).length);
   // Nothing to pay for when there's no room for another track.
   if (!room) throw Object.assign(new Error(`you already have ${(bank.tracks || []).length} tracks, your limit; raise it with "goals --max-tracks" or remove one first`), { status: 400 });
   onStep('draft');
-  const ask = `Draft this person's tracks. They already have ${(bank.tracks || []).length} track(s); propose only tracks they don't have, at most ${room} more.`;
-  const { value, usage } = await llm.call('draft', { skill: skill('drafter'), bank: draftContext(bank, now), user: ask, schema: DRAFT_SCHEMA, effort: 'high', maxTokens: 16000 });
+  const ask = only
+    ? `Draft exactly one track, named "${only.name}", aimed at these job titles: ${only.targets.join(', ')}. Make it a complete one-page résumé for those titles. Leave out whole jobs, projects or bullets that don't serve them.`
+    : `Draft this person's tracks. They already have ${(bank.tracks || []).length} track(s); propose only tracks they don't have, at most ${room} more.`;
+  const seen = only ? { ...bank, goals: { ...(bank.goals || {}), targetRoles: only.targets } } : bank;
+  const { value, usage } = await llm.call('draft', { skill: skill('drafter'), bank: draftContext(seen, now), user: ask, schema: DRAFT_SCHEMA, effort: 'high', maxTokens: 16000 });
+  if (only) for (const d of value.tracks || []) { d.name = only.name; d.targets = only.targets; }
   const notes = [...(value.notes || [])];
   const made = [];
   let added = 0;

@@ -10,7 +10,7 @@ import { createApp } from '../../server/daily/app.js';
 import { loadBank } from '../../server/resume/facts.js';
 import { workshop, withLock, lockFile } from '../../server/resume/workshop.js';
 import { SOURCES } from './sample-bank.js';
-import { bankWithFinalTrack } from '../tune/sample-tracks.js';
+import { bankWithFinalTrack, writeSampleOriginal } from '../tune/sample-tracks.js';
 
 const NOW = '2026-11-21T14:00:00.000Z';
 const open = [];
@@ -45,21 +45,85 @@ async function boot({ propose, draft } = {}) {
   return ctx;
 }
 
-test('Build page: notes, facts to review, roles, lines and pages; CSP-safe; linked from the Résumés tab', async () => {
+test('Résumés tab: upload your original, What we read, and each version beside it; the old builder redirects', async () => {
   const C = await boot();
-  const tab = await C.req('GET', '/resumes');
-  assert.match(tab.text, /<a class="cb" href="\/resumes\/build">Build a résumé<\/a>/);
-  assert.match(tab.text, /<a class="ob" href="\/resumes\/build\?track=qa">Edit<\/a>/);
-  const r = await C.req('GET', '/resumes/build');
-  assert.equal(r.status, 200);
-  assert.doesNotMatch(r.text, /\sstyle="/);
-  for (const h of ['1 · Your notes', '2 · Facts · <span data-left="facts">1</span> to review', '3 · You, and the roles you\'re aiming for', '4 · Lines', '5 · Pages']) assert.ok(r.text.includes(h), h);
-  assert.match(r.text, /data-fact="F8" data-decision="confirmed">Confirm/);
-  assert.match(r.text, /<textarea id="b-roles" name="roles"[^>]*>QA Analyst\nJunior SRE<\/textarea>/);
-  assert.match(r.text, /<b>Backend QA<\/b> <span class="bst approved">final<\/span>/);
-  const edit = await C.req('GET', '/resumes/build?track=qa');
-  assert.match(edit.text, /<h1>Edit Backend QA<\/h1>/);
-  assert.doesNotMatch(edit.text, /1 · Your notes/, 'editing one résumé shows only its lines and page');
+  let tab = await C.req('GET', '/resumes');
+  assert.doesNotMatch(tab.text, /\sstyle="/);
+  assert.match(tab.text, /Upload or paste your résumé once/);
+  assert.match(tab.text, /<a class="ob" href="\/resumes\/version\/qa">Side by side<\/a>/);
+  assert.equal((await C.req('GET', '/resumes/build')).status, 302);
+  assert.equal((await C.req('POST', '/api/resume/upload', { text: '' })).status, 400);
+  assert.equal((await C.req('POST', '/api/resume/upload', { docx: 'bm90IGEgemlw' })).status, 400, 'not a Word file');
+  const up = await C.req('POST', '/api/resume/upload', { text: `Sam Sample\nExperience\n${SOURCES['notes.md']}` });
+  assert.equal(up.status, 200, up.text);
+  assert.match(up.json().file, /^original-.*\.txt$/);
+  assert.equal(C.bank().original.file, up.json().file);
+  tab = await C.req('GET', '/resumes');
+  assert.match(tab.text, new RegExp(`${up.json().file.replace(/[.]/g, '\\.')}, \\d+ lines\\. Every version below is shown beside it\\.`));
+  assert.match(tab.text, /href="\/resumes\/original">What we read · 1 to confirm<\/a>/);
+  const read = await C.req('GET', '/resumes/original');
+  assert.equal(read.status, 200);
+  assert.doesNotMatch(read.text, /\sstyle="/);
+  assert.match(read.text, /<div class="vorig"><p>Sam Sample<\/p><h4>Experience<\/h4>/);
+  assert.match(read.text, /data-fact="F8" data-decision="confirmed">Confirm/);
+  assert.match(read.text, /data-confirm-all/);
+  const v = await C.req('GET', '/resumes/version/qa');
+  assert.equal(v.status, 200);
+  assert.doesNotMatch(v.text, /\sstyle="/);
+  assert.equal((await C.req('GET', '/resumes/version/nope')).status, 404);
+});
+
+test('Version beside the original: each line paired with where it came from, labelled, and what was left out', async () => {
+  const C = await boot();
+  writeSampleOriginal(C.dir);
+  const w = workshop({ dir: C.dir, now: () => new Date(NOW) });
+  const cmp = w.compare('qa');
+  const labels = cmp.rows.map((r) => r.label);
+  assert.ok(labels.includes('reworded'), labels.join());
+  const bullet = cmp.rows.find((r) => r.kind === 'bullet' && r.label === 'reworded');
+  assert.ok(bullet.from[0].length > 10, 'paired with the original line it came from');
+  assert.ok(cmp.rows.filter((r) => r.kind === 'headline').every((r) => r.label === 'new'), 'a header with nothing behind it is a new claim');
+  assert.ok(cmp.left.some((o) => /Oracle SQL Developer/.test(o.text)), 'an original line this version leaves out is listed');
+  const page = await C.req('GET', '/resumes/version/qa');
+  assert.match(page.text, /<span class="vtag vrew">Reworded<\/span>/);
+  assert.match(page.text, /<span class="vtag vnew">New claim<\/span>/);
+  assert.match(page.text, /Left out of this version · \d+/);
+  assert.match(page.text, /<div class="vpaper"><div class="rpaper">/, 'the whole page under it');
+  // Undo: a decided line goes back to waiting.
+  const id = cmp.rows[0].id;
+  assert.equal((await C.req('POST', '/api/resume/line', { id, decision: 'proposed' })).status, 200);
+  assert.equal(C.bank().lines.find((l) => l.id === id).status, 'proposed');
+  assert.match((await C.req('GET', '/resumes/version/qa')).text, /<b data-left>1<\/b> to decide/);
+});
+
+test('Confirm everything that matches word for word: jobs and quoted facts confirmed, anything failing its check left', async () => {
+  const C = await boot();
+  const b = C.bank();
+  b.roles.push({ id: 'help', employer: 'Help Co', title: 'Help Desk', start: '2020-01', end: '2021-01', location: '', kind: 'job', status: 'proposed' });
+  b.facts.push({ ...b.facts.find((f) => f.id === 'F8'), id: 'F9', claim: 'Made up', source: { file: 'notes.md', quote: 'Not in the notes at all' } });
+  fs.writeFileSync(path.join(C.dir, 'resume', 'bank.json'), JSON.stringify(b));
+  const r = await C.req('POST', '/api/resume/confirm-all', {});
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.json().roles, 1);
+  assert.equal(r.json().facts, 1, 'F8 checks out');
+  assert.equal(r.json().left.length, 1, 'F9 does not');
+  assert.equal(C.bank().facts.find((f) => f.id === 'F9').status, 'proposed');
+});
+
+test('New version: one capped AI call writes exactly one version for the titles you name', async () => {
+  let seen = null;
+  const C = await boot({ draft: async ({ bank, only }) => { seen = only; const out = structuredClone(bank); out.tracks.push({ ...out.tracks[0], id: 'app-support', name: only.name, targets: only.targets, status: 'proposed', page: null }); return { bank: out, tracks: ['app-support'], added: 0, notes: [] }; } });
+  assert.equal((await C.req('POST', '/api/resume/run', { kind: 'version', name: '', targets: ['x'] })).status, 400);
+  assert.equal((await C.req('POST', '/api/resume/run', { kind: 'version', name: 'App Support', targets: [] })).status, 400);
+  assert.equal((await C.req('POST', '/api/resume/run', { kind: 'version', name: 'Backend QA', targets: ['QA'] })).status, 400, 'a name you already have');
+  assert.equal((await C.req('POST', '/api/resume/run', { kind: 'version', name: 'App Support', targets: ['Application Support Analyst'] })).status, 200);
+  for (let i = 0; i < 50 && (await C.req('GET', '/api/resume/run')).json().run.state === 'running'; i++) await new Promise((r) => setTimeout(r, 20));
+  const run = (await C.req('GET', '/api/resume/run')).json().run;
+  assert.equal(run.state, 'done', run.message);
+  assert.equal(run.track, 'app-support');
+  assert.deepEqual(seen, { name: 'App Support', targets: ['Application Support Analyst'] });
+  assert.equal(C.calls[0].capUsd, 2.5);
+  assert.match((await C.req('GET', '/resumes')).text, /href="\/resumes\/version\/app-support">Open it side by side<\/a>/);
 });
 
 test('Build steps: confirm a fact, save roles, reword a line (it replaces the old one on the page), approve it, approve the page', async () => {
@@ -106,7 +170,7 @@ test('AI steps: notes are saved as a source, a step runs in the background with 
   assert.equal(C.calls[0].capUsd, 2.5, 'the cap');
   assert.equal((await C.req('POST', '/api/resume/run', { kind: 'propose' })).status, 409, 'one at a time');
   assert.equal((await C.req('POST', '/api/resume/fact', { id: 'F8', decision: 'rejected' })).status, 409, 'no edits while it holds the bank');
-  assert.match((await C.req('GET', '/resumes/build')).text, /data-run="running"/);
+  assert.match((await C.req('GET', '/resumes')).text, /data-run="running"/);
   release();
   for (let i = 0; i < 50 && (await C.req('GET', '/api/resume/run')).json().run.state === 'running'; i++) await new Promise((r) => setTimeout(r, 20));
   const run = (await C.req('GET', '/api/resume/run')).json().run;
@@ -114,7 +178,7 @@ test('AI steps: notes are saved as a source, a step runs in the background with 
   assert.match(run.message, /2 new fact\(s\) to review/);
   assert.equal(run.spent, 0.42);
   assert.ok(!fs.existsSync(lockFile(C.dir)), 'the lock is released');
-  assert.match((await C.req('GET', '/resumes/build')).text, /Cost \$0\.42\./);
+  assert.match((await C.req('GET', '/resumes')).text, /Cost \$0\.42\./);
 });
 
 test('AI steps: a failure is reported with what it spent; a draft needs roles first', async () => {
@@ -143,8 +207,8 @@ test('review fixes: roles can be confirmed, identity saved, rewording keeps one 
   const C = await boot();
   const b0 = C.bank(); b0.roles.push({ id: 'help', employer: 'Help Co', title: 'Help Desk', start: '2020-01', end: '2021-01', location: '', kind: 'job', status: 'proposed' });
   fs.writeFileSync(path.join(C.dir, 'resume', 'bank.json'), JSON.stringify(b0));
-  const page = (await C.req('GET', '/resumes/build')).text;
-  assert.match(page, /Jobs and schooling · 1 to review/);
+  const page = (await C.req('GET', '/resumes/original')).text;
+  assert.match(page, /data-fact="role:help" data-decision="confirmed">Confirm/);
   assert.match(page, /data-fact="role:help" data-decision="confirmed">Confirm/);
   assert.equal((await C.req('POST', '/api/resume/fact', { id: 'role:help', decision: 'confirmed' })).status, 200);
   assert.equal(C.bank().roles.find((r) => r.id === 'help').status, 'confirmed');

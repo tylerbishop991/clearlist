@@ -2,7 +2,7 @@
 // tuner's tests and the visual fixture. Made-up candidate (test/resume/sample-bank.js); no real facts.
 import fs from 'node:fs';
 import path from 'node:path';
-import { sampleBank } from '../resume/sample-bank.js';
+import { sampleBank, SOURCES } from '../resume/sample-bank.js';
 import { addLine, setLineStatus } from '../../server/resume/lines.js';
 import { approvePage } from '../../server/resume/tracks.js';
 
@@ -31,4 +31,18 @@ export function bankWithFinalTrack(now = new Date('2026-11-21T14:00:00Z'), { sec
 export function writeSampleBank(dir, now, opts) {
   fs.mkdirSync(path.join(dir, 'resume'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'resume', 'bank.json'), JSON.stringify(bankWithFinalTrack(now, opts)));
+}
+
+/**
+ * Marks the SAMPLE notes (made-up candidate; the facts quote them) as the original résumé every version
+ * is compared with, as an upload would.
+ */
+export function writeSampleOriginal(dir) {
+  fs.mkdirSync(path.join(dir, 'resume'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'notes.md'), ['Experience', ...SOURCES['notes.md'].split('\n').filter((l) => !l.startsWith('#'))].join('\n'));
+  fs.writeFileSync(path.join(dir, 'resume', 'sources.json'), JSON.stringify([path.join(dir, 'notes.md')]));
+  const file = path.join(dir, 'resume', 'bank.json');
+  const bank = JSON.parse(fs.readFileSync(file, 'utf8'));
+  bank.original = { file: 'notes.md', at: '2026-11-20T12:00:00.000Z' };
+  fs.writeFileSync(file, JSON.stringify(bank));
 }
