@@ -104,9 +104,12 @@ test('Today: each card names the résumé to send and links to it on the job pag
 test('Applications: each open application names the résumé to use (or the nearest) and the one sent', async () => {
   const sup = A.store.applications.start({ dedupeKey: A.key('Application Support Analyst'), source: 'manual', at: NOW });
   A.store.applications.start({ dedupeKey: A.key('Warehouse Forklift Operator'), source: 'manual', at: NOW });
-  A.store.applications.start({ dedupeKey: 'manual:qa-elsewhere', source: 'manual', title: 'QA Analyst', company: 'Elsewhere', at: NOW });
+  const offer = A.store.applications.start({ dedupeKey: 'manual:qa-elsewhere', source: 'manual', title: 'QA Analyst', company: 'Elsewhere', at: NOW });
+  A.store.applications.setOutcome(offer.id, 'offer', { at: NOW }); // an offer is still open
+  A.store.applications.start({ dedupeKey: 'manual:untitled', source: 'manual', company: 'Nameless', at: NOW }); // nothing to match on
   const ended = A.store.applications.start({ dedupeKey: A.key('QA Analyst'), source: 'manual', at: NOW });
   A.store.applications.setOutcome(ended.id, 'rejected', { at: NOW });
+  A.store.applications.setPeople(ended.id, { resume: 'Backend QA [def456] (unchanged)', at: NOW });
   A.store.applications.setPeople(sup.id, { resume: 'App Support [abc123] (unchanged)', at: NOW });
   const r = await A.get('/applications');
   assert.equal(r.status, 200);
@@ -115,7 +118,15 @@ test('Applications: each open application names the résumé to use (or the near
   assert.match(r.text, new RegExp(`Résumé sent: <b>App Support \\[abc123\\] \\(unchanged\\)</b> · Best fit: <a href="/job/${key}#resume">App Support</a> <span class="rfit">fits`));
   assert.match(r.text, /No résumé is a close fit; the nearest is <a href="\/job\/[^"]+#resume">/, 'a job none fits says so');
   assert.match(r.text, /Résumé to use: <a href="\/tune\?base=qa">Backend QA<\/a>/, 'one Clearlist never saw links to the Tune page');
-  assert.equal((r.text.match(/class="rres"/g) || []).length, 3, 'the ended one shows no pick (and sent nothing)');
+  assert.match(r.text, /<p class="rres">Résumé sent: <b>Backend QA \[def456\] \(unchanged\)<\/b><\/p>/, 'an ended one keeps what was sent, with no pick');
+  assert.equal((r.text.match(/class="rres"/g) || []).length, 4, 'no line for the untitled one with no posting');
+});
+
+test('service: by default recommendMany names only résumés that fit; nearest: true keeps the rest', () => {
+  const svc = tuneService({ dir: A.dir, store: A.store, now: () => NOW, env: {} });
+  const fork = [{ dedupe_key: 'f', title: 'Warehouse Forklift Operator', company: 'Acme', description: DESC }];
+  assert.equal(svc.recommendMany(fork).size, 0);
+  assert.equal(svc.recommendMany(fork, { nearest: true }).get('f').fits, false);
 });
 
 test('Tune page: opened from a job, the base defaults to the best fit, not the first', async () => {

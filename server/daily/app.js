@@ -516,7 +516,8 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
       const open = apps.filter((a) => a.outcome == null || a.outcome === 'offer').slice(0, 60);
       const desc = store.db.prepare('SELECT description FROM sourced_jobs WHERE id = ?');
       const rows = open.map((a) => ({ dedupe_key: `app:${a.id}`, title: a.title, company: a.company, description: a.sourced_id ? desc.get(a.sourced_id)?.description || '' : '' }));
-      const recs = tuner.recommendMany(rows, { nearest: true });
+      // Nothing to match on (no title and no saved posting) would make "the nearest" arbitrary.
+      const recs = tuner.recommendMany(rows.filter((r) => String(r.title || '').trim() || r.description.trim()), { nearest: true });
       for (const a of open) a.pick = recs.get(`app:${a.id}`) || null;
     } catch { /* optional */ }
   }
