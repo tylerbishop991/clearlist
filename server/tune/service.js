@@ -171,6 +171,20 @@ export function tuneService({ dir, store, now = () => new Date().toISOString(), 
     return { record: rec.id, label, filled };
   }
 
+  /**
+   * "I applied" on Today right after "Download tuned": that copy (named by the page that downloaded
+   * it, and only if it was made for this job) becomes the one you sent (see markUsed). Never
+   * throws: { error } when it can't, so the decision still stands and the page can say why.
+   */
+  function markUsedFor(jobKey, id) {
+    try {
+      const t = files.temp(id);
+      if (!t) return { error: 'that tuned copy is gone (copies last 7 days); fill Résumé sent on Applications' };
+      if (t.meta.jobKey !== jobKey) return { error: 'that tuned copy was made for another job' };
+      return markUsed(id);
+    } catch (err) { return { error: err.message }; }
+  }
+
   /** The exact copy a record describes, rebuilt from the kept base + job text + recorded swaps, and verified. */
   function rebuild(recordId) {
     const rec = typeof recordId === 'string' && /^[a-f0-9]{16}$/.test(recordId) ? files.record(recordId) : null;
@@ -189,5 +203,5 @@ export function tuneService({ dir, store, now = () => new Date().toISOString(), 
   /** Records, newest first, without the job text. */
   const sent = () => files.records().reverse().map(({ jobText, ...r }) => r);
 
-  return { bases, recommend, recommendMany, job, run, save, markUsed, rebuild, sent, temp: files.temp, setPairing: files.setPairing, approvals: files.approvals, cleanup: files.cleanup };
+  return { bases, recommend, recommendMany, job, run, save, markUsed, markUsedFor, rebuild, sent, temp: files.temp, setPairing: files.setPairing, approvals: files.approvals, cleanup: files.cleanup };
 }

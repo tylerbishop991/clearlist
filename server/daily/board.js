@@ -173,6 +173,18 @@ function item(r, i, now, mine) {
 
 /** The detail: verdict and actions, the gap, the score, the evidence table, how to apply, and plain facts. */
 const RQ_COMPACT = 6; // requirements shown on Today; the rest are a click away
+// Beside Apply: which base résumé to send (the best fit chosen, or the nearest when none fits), and
+// a download of it tuned for this posting. Pressing "I applied" afterwards records it as sent.
+function resumePick(r, i, ctx, part) {
+  const p = r.pick;
+  if (!p || !ctx.bases?.length) return '';
+  const href = `/job/${esc(encodeURIComponent(r.dedupe_key))}#resume`;
+  if (!String(r.description || '').trim()) return `<p class="vres">Résumé to send: <a href="${href}">${esc(p.name)}</a>${p.fits ? '' : ' (nearest; none fits closely)'}</p>`;
+  const id = `res-${part}-${i}`;
+  const opts = ctx.bases.map((b) => `<option value="${esc(b.id)}"${b.id === p.id ? ' selected' : ''}>${esc(b.name)}${b.id === p.id ? (p.fits ? ' (best fit)' : ' (nearest)') : ''}</option>`).join('');
+  return `<div class="vres rpick"><label for="${id}">Résumé to send</label><select id="${id}" data-res-base>${opts}</select><button type="button" class="ob" data-res-dl data-key="${esc(r.dedupe_key)}">Download tuned</button><a href="${href}">See what changes</a></div>`;
+}
+
 // compact (Today): the score joins the header, posted and pay join the company line, at most six
 // requirements show, and the tiles the job page already has (prepare, posted, pay, company) stay there.
 function pane(r, i, now, ctx, { compact = false, part = 'main' } = {}) {
@@ -197,7 +209,7 @@ function pane(r, i, now, ctx, { compact = false, part = 'main' } = {}) {
   const headline = !shown ? 'Filtered out of your Today.' : n >= 80 ? 'Strong fit. Worth a tailored application.' : n >= 65 ? 'Good fit. Worth applying.' : 'Possible fit. Check the gaps first.';
   const verdict = shown
     ? `<div class="tile s2 verdict v-${b.cls}"><small>Fit</small><p class="vt">${headline}</p>${r.ghost?.length ? `<p class="lchk"><b>Check before applying:</b> ${esc(r.ghost.join('; '))}. Open the posting and make sure it is still taking applications before you tailor anything.</p>` : ''}${reasons.length ? `<ul>${reasons.slice(0, 2).map((x) => `<li>✓ ${esc(shorten(x, 170))}</li>`).join('')}</ul>` : ''}
-<div class="vb" role="group" aria-label="Decide">${url ? `<a class="go" href="${url}" target="_blank" rel="noopener noreferrer">Apply on their site ↗</a>` : ''}<button type="button" class="ob" data-act="applied" data-key="${key}" data-i="${i}" aria-pressed="${r.action === 'applied'}">I applied</button><button type="button" class="ob save" data-act="${r.action === 'saved' ? 'cleared' : 'saved'}" data-key="${key}" data-i="${i}" aria-pressed="${r.action === 'saved'}">${r.action === 'saved' ? 'Saved' : 'Save'}</button><button type="button" class="ob quiet" data-act="not_for_me" data-key="${key}" data-i="${i}" aria-pressed="${r.action === 'not_for_me'}">Not for me</button></div>${r.resume ? `<p class="vres">Résumé to send: <a href="/job/${esc(encodeURIComponent(r.dedupe_key))}#resume">${esc(r.resume.name)}</a>, tuned for this job</p>` : ''}</div>`
+<div class="vb" role="group" aria-label="Decide">${url ? `<a class="go" href="${url}" target="_blank" rel="noopener noreferrer">Apply on their site ↗</a>` : ''}<button type="button" class="ob" data-act="applied" data-key="${key}" data-i="${i}" aria-pressed="${r.action === 'applied'}">I applied</button><button type="button" class="ob save" data-act="${r.action === 'saved' ? 'cleared' : 'saved'}" data-key="${key}" data-i="${i}" aria-pressed="${r.action === 'saved'}">${r.action === 'saved' ? 'Saved' : 'Save'}</button><button type="button" class="ob quiet" data-act="not_for_me" data-key="${key}" data-i="${i}" aria-pressed="${r.action === 'not_for_me'}">Not for me</button></div>${resumePick(r, i, ctx, part)}</div>`
     : `<div class="tile s2 verdict v-off"><small>Fit</small><p class="vt">${headline}</p><ul>${(r.reasons || []).slice(0, 3).map((x) => `<li>${esc(reasonText(x))}</li>`).join('')}</ul>${url ? `<div class="vb"><a class="go" href="${url}" target="_blank" rel="noopener noreferrer">View posting ↗</a></div>` : ''}</div>`;
   const gapTile = gap
     ? `<div class="tile gapt"><small>Gap to address</small><p class="t2">${esc(shorten(gap.text, 70))}</p><p class="cap">${esc(gap.note)}.${gap.st === 'part' && /degree/i.test(gap.text) && ctx.years ? ` Your profile shows ${ctx.years} years of hands-on work; say so plainly.` : ''}</p></div>`
@@ -439,7 +451,9 @@ async function decide(b) {
   const before = group.find((x) => x.getAttribute('aria-pressed') === 'true');
   for (const x of group) x.disabled = true;
   try {
-    await post('/api/action', { key, action: send });
+    const tunedId = send === 'applied' ? tuned[key] : null;
+    const out = await post('/api/action', tunedId ? { key, action: send, tunedId } : { key, action: send });
+    if (tunedId) delete tuned[key];
     const now = send === 'cleared' ? null : send;
     for (const x of group) {
       if (x.classList.contains('save')) { const on = now === 'saved'; x.dataset.act = on ? 'cleared' : 'saved'; x.textContent = on ? 'Saved' : 'Save'; x.setAttribute('aria-pressed', String(on)); }
@@ -448,13 +462,31 @@ async function decide(b) {
     for (const d of [dashes[i], bits[i]]) { if (!d) continue; d.classList.remove('d-ap', 'd-sv', 'd-no'); if (now) d.classList.add(DASH[now]); }
     leftEl.textContent = left();
     last = { i, key, prev: before ? (before.classList.contains('save') ? 'saved' : before.dataset.act) : null };
-    toast(now ? DONE[now] + ' Press u to undo.' : 'Cleared.');
+    const sent = out && out.resume ? ' Résumé sent: ' + out.resume + '.' : out && out.resumeError ? ' The résumé was not recorded: ' + out.resumeError + '.' : '';
+    toast(now ? DONE[now] + sent + ' Press u to undo.' : 'Cleared.');
     // A decision moves you on to the next job; saving keeps you here.
     if (now === 'applied' || now === 'not_for_me') { const n = cur + 1 < panes.length ? cur + 1 : null; if (n != null) setTimeout(() => { if (cur === i) show(n, 1); }, reduce ? 0 : 450); }
   } catch (err) { toast('Not saved: ' + err.message); }
   finally { for (const x of group) x.disabled = false; }
 }
 root.addEventListener('click', (e) => { const b = e.target.closest('button[data-act]'); if (b && !b.disabled) decide(b); });
+// Download tuned: the chosen base tuned for this job's saved posting. The copy's id is kept here, so
+// "I applied" on this job (on this page) records exactly that copy as the résumé sent.
+const tuned = {};
+root.addEventListener('click', async (e) => {
+  const b = e.target.closest('button[data-res-dl]'); if (!b || b.disabled) return;
+  const sel = b.parentElement.querySelector('select[data-res-base]');
+  const was = b.textContent;
+  b.disabled = true; b.textContent = 'Tuning…';
+  try {
+    const out = await post('/api/tune/save', { base: sel.value, job: b.dataset.key });
+    tuned[b.dataset.key] = out.id;
+    location.href = '/tune/file/' + out.id;
+    b.textContent = 'Downloaded';
+    toast('Tuned copy downloaded. Press I applied once you send it, and it is recorded as your Résumé sent.');
+  } catch (err) { b.textContent = was; toast('Could not tune: ' + err.message); }
+  finally { b.disabled = false; }
+});
 addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest('input, textarea, select, [contenteditable]')) return;
   const pane = panes[cur];

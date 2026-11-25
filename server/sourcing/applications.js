@@ -191,7 +191,9 @@ export function applicationsApi(db, now = () => new Date().toISOString()) {
     return inTransaction(db, () => {
       const open = openFor(dedupeKey);
       if (!open || open.action_id == null || open.outcome != null) return false;
-      const events = db.prepare('SELECT COUNT(*) AS n FROM application_events WHERE application_id = ?').get(open.id).n;
+      // Recording only the résumé sent (Today's "I applied" after a tuned download does) is part
+      // of the decision, not later work on the application, so it does not block the undo.
+      const events = db.prepare("SELECT COUNT(*) AS n FROM application_events WHERE application_id = ? AND NOT (kind = 'people' AND detail LIKE 'resume: %' AND instr(detail, ' · ') = 0)").get(open.id).n;
       if (events > 1) return false;
       db.prepare("UPDATE applications SET outcome = 'undone', updated_at = ? WHERE id = ?").run(at, open.id);
       event(open.id, 'outcome', { detail: 'undone', at });
