@@ -474,7 +474,7 @@ body.clean main { max-width:1440px; } body.clean .top .in { max-width:1392px; } 
 .rhub .rhv { font:600 11px var(--mono); letter-spacing:.06em; text-transform:uppercase; border-radius:6px; padding:2px 7px; background:#EEF0F3; color:#393D47; }
 .rhub .rhv.apply { background:#E6F6EE; color:#0B5A3C; } .rhub .rhv.apply-with-gaps { background:#F5EAD3; color:#6B4500; } .rhub .rhv.skip, .rhub .rhv.no-track { background:#FDE4E1; color:#8A2B1D; }
 .rhub [hidden] { display:none !important; } .rhub .rhwhy { margin:0; padding-left:18px; font-size:13.5px; color:#393D47; display:grid; gap:3px; }
-.rhub .rhtune { display:grid; gap:6px; border-top:1px solid #E6E8ED; padding-top:10px; min-height:44px; } .rhub .rhtune[aria-busy="true"] { opacity:.6; }
+.rhub .rhtune { display:grid; gap:6px; border-top:1px solid #E6E8ED; padding-top:10px; min-height:44px; }
 .rhub .rhk { margin:0; font:500 11px var(--mono); letter-spacing:.08em; text-transform:uppercase; color:#5A5F6B; }
 .rhub .rhchg { list-style:none; margin:0; padding:0; display:grid; gap:6px; font-size:13.5px; color:#393D47; overflow-wrap:anywhere; } .rhub .rhchg span { display:block; font:500 11px var(--mono); color:#5A5F6B; } .rhub .rhchg b { color:#101114; }
 .rhub .rhok { margin:0; font-size:13px; color:#0B5A3C; } .rhub .rhbad { margin:0; font-size:13px; color:#8A2B1D; font-weight:600; } .rhub .rhnote { margin:0; font-size:13px; color:#5A5F6B; }
