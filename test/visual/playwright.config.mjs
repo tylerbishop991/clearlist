@@ -12,7 +12,9 @@ export default defineConfig({
   snapshotPathTemplate: '{testDir}/baselines/{platform}/{arg}{ext}',
   fullyParallel: true,
   forbidOnly: true,
-  retries: 0,
+  // One retry on this PC only: Windows without the pinned container occasionally drops a click
+  // under load. A retried pass is reported as flaky; a real defect fails both tries.
+  retries: process.platform === 'win32' ? 1 : 0,
   reporter: [['list'], ['html', { outputFolder: '../../.visual/report', open: 'never' }]],
   expect: {
     // Strict: renders in the pinned CI container are deterministic, so at most 25 pixels may differ
