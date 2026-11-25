@@ -1,7 +1,8 @@
 // Per-job wording tuner (ported from ats-lab lab/tailor.py, same rules). From a base résumé and a
 // job description it makes a COPY where skills you already show are written the way the job writes
 // them, e.g. "Jenkins" -> "CI/CD (Jenkins)". Enforced here:
-//   * rename or expand only: a skill the résumé doesn't support is never added, it is listed as a gap;
+//   * rename or expand only: a skill the résumé doesn't support is never added, it is listed as a gap,
+//     unless you said you have it ("I have this"): then it is added once, at the end of a Skills line;
 //   * visible body text only, one run at a time, so the run keeps its formatting;
 //     order of preference: Skills lines, then Summary, then Experience bullets;
 //   * plain lowercase job words ("ticketing") only in Skills/Summary lines; tool names may go in bullets;
@@ -67,6 +68,25 @@ function applyOne(xml, stylesXml, jobForm, mineForms, used) {
   return null;
 }
 
+/** Whether something you said you have (a skill, or a requirement line naming one) covers a job's wording. */
+export function claimCovers(claims, forms) {
+  return claims.some((c) => forms.some((f) => f && (wordPattern(f).test(c) || c.trim().toLowerCase() === f.trim().toLowerCase())));
+}
+
+/** Add a skill you said you have to the end of the first Skills line. Returns { xml, section, before, after } or null. */
+function addToSkills(xml, stylesXml, jobSays) {
+  for (const { sec, index, p } of withSections(xml, stylesXml)) {
+    if (sec !== 'skills' && sec !== 'technical skills') continue;
+    const runs = [...p.runs.entries()].filter(([, r]) => !r.hidden.length && r.text.trim());
+    if (!runs.length) continue;
+    const [, run] = runs[runs.length - 1];
+    const m = /^(.*?)([\s.;]*)$/s.exec(run.text); // keep closing punctuation and spacing after the new skill
+    const next = replaceRunText(xml, run, `${m[1]}, ${jobSays}${m[2]}`);
+    return { xml: next, section: sec, before: p.text, after: paragraphs(next, stylesXml)[index].text };
+  }
+  return null;
+}
+
 const TOKEN = /[A-Za-z0-9/+#.-]+/g;
 // Trailing "." or "-" is punctuation, not part of the word: "Jenkins." and "(Jenkins)." are the same Jenkins.
 const words = (s) => (s.match(TOKEN) || []).map((w) => w.replace(/[.-]+$/, '')).filter(Boolean);
@@ -79,11 +99,12 @@ export function addedWords(a, b) {
 
 /**
  * Tune one base résumé for one job.
- * @param {{ base: Buffer, jdText: string, approvals?: { approved: object[], declined: object[] }, pairs?: { job: string, resume: string }[] }} o
- *   pairs: the exact pairings to use (rebuilding a sent copy); the approvals are then ignored.
+ * @param {{ base: Buffer, jdText: string, approvals?: { approved: object[], declined: object[], claimed?: object[] }, pairs?: { job: string, resume: string }[], added?: string[] }} o
+ *   pairs: the exact pairings to use (rebuilding a sent copy); the approvals are then ignored, and
+ *   added names the exact claimed skills that copy added.
  * @returns {{ bytes: Buffer, report: object }}
  */
-export function tune({ base, jdText, approvals = { approved: [], declined: [] }, pairs = null }) {
+export function tune({ base, jdText, approvals = { approved: [], declined: [] }, pairs = null, added = null }) {
   const entries = unzip(base);
   const parts = partsOf(entries);
   const docXml = parts['word/document.xml'];
@@ -96,10 +117,20 @@ export function tune({ base, jdText, approvals = { approved: [], declined: [] },
   const used = new Set();
   const report = { applied: [], pending: [], declined: [], needsHandEdit: [], gaps: [], already: [] };
   const fixed = pairs ? { approved: pairs, declined: [] } : null;
+  const claims = (approvals.claimed || []).map((c) => String(c.text || ''));
   for (const it of an.items) {
     if (it.status === 'matched') { report.already.push(it.term); continue; }
     const jobSays = longest(it.jdForms);
-    if (it.status === 'missing') { report.gaps.push({ term: it.term, importance: it.importance, jobSays }); continue; }
+    if (it.status === 'missing') {
+      const claimed = fixed ? (added || []).some((a) => a.toLowerCase() === jobSays.toLowerCase()) : claimCovers(claims, [jobSays, it.term]);
+      if (!claimed) { report.gaps.push({ term: it.term, importance: it.importance, jobSays }); continue; }
+      const res = addToSkills(xml, stylesXml, jobSays);
+      const rec = { term: it.term, importance: it.importance, jobSays, youSay: null, kind: 'claimed' };
+      if (!res) { report.needsHandEdit.push({ ...rec, why: 'you said you have it, but this résumé has no Skills line to add it to' }); continue; }
+      xml = res.xml;
+      report.applied.push({ ...rec, section: res.section, before: res.before, after: res.after });
+      continue;
+    }
     const rec = { term: it.term, importance: it.importance, jobSays, youSay: it.resumeForms[0], kind: it.status };
     const st = fixed ? (pairStatus(jobSays, rec.youSay, fixed) === 'approved' ? 'approved' : 'declined') : pairStatus(jobSays, rec.youSay, approvals);
     if (st === 'pending') { report.pending.push(rec); continue; }

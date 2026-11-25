@@ -26,10 +26,10 @@ export function renderTuneBrief({ base, report }) {
   const c = report.checks;
   const check = c.ok ? '<p class="rhok">Safety check passed: only these words change.</p>' : '<p class="rhbad" role="alert">Safety check failed: download is off. Open the job to see why.</p>';
   const changes = report.applied.length
-    ? `<ul class="rhchg">${report.applied.map((a) => `<li><span>${esc(SECTION[a.section] || a.section)}</span>${esc(a.youSay)} → <b>${esc(a.jobSays)} (${esc(a.youSay)})</b></li>`).join('')}</ul>`
+    ? `<ul class="rhchg">${report.applied.map((a) => `<li><span>${esc(SECTION[a.section] || a.section)}</span>${a.kind === 'claimed' ? `Added <b>${esc(a.jobSays)}</b>: you said you have it` : `${esc(a.youSay)} → <b>${esc(a.jobSays)} (${esc(a.youSay)})</b>`}</li>`).join('')}</ul>`
     : '<p class="rhnote">No wording changes: the copy is your base résumé as it is.</p>';
   const pending = report.pending.length ? `<p class="rhnote">${plural(report.pending.length, 'pairing')} waiting for your one-time approval on the job page.</p>` : '';
-  const gaps = report.gaps.length ? `<p class="rhk">Gaps, not added · ${report.gaps.length}</p><div class="rhgaps">${report.gaps.map((g) => `<span class="tgap ${esc(g.importance)}">${esc(g.jobSays)}</span>`).join('')}</div>` : '';
+  const gaps = report.gaps.length ? `<p class="rhk">Gaps, not added · ${report.gaps.length}</p><p class="rhnote">Have one? Click it and it goes on your Skills line, for every job that asks.</p><div class="rhgaps">${report.gaps.map((g) => `<button type="button" class="tgap ${esc(g.importance)}" data-claim="${esc(g.jobSays)}" title="I have this">${esc(g.jobSays)} +</button>`).join('')}</div>` : '';
   return `<p class="rhk">Tuned ${esc(base.name)} · ${plural(report.applied.length, 'change')}</p>${changes}${check}${pending}${gaps}`;
 }
 
@@ -38,7 +38,9 @@ export function renderTuneResult({ base, report, job }) {
   const c = report.checks;
   const check = c.ok ? '<p class="tcheck ok"><b>Safety check passed.</b> Only the words below changed: no new hidden, white or tiny text, and no unexpected words.</p>'
     : `<p class="tcheck bad" role="alert"><b>Safety check failed.</b> ${esc([...c.problems, ...c.unexpectedWords.map((w) => `unexpected word "${w}"`)].join('; '))}. Download is off.</p>`;
-  const changes = report.applied.length ? `<ol class="tchanges">${report.applied.map((a) => `<li><div class="tch"><span class="tsec">${esc(SECTION[a.section] || a.section)}</span>${says(a)} → <b>${esc(a.jobSays)} (${esc(a.youSay)})</b></div>
+  const changes = report.applied.length ? `<ol class="tchanges">${report.applied.map((a) => a.kind === 'claimed' ? `<li><div class="tch"><span class="tsec">${esc(SECTION[a.section] || a.section)}</span>Added <b>${esc(a.jobSays)}</b>: you said you have it</div>
+<p class="tb"><small>Before</small>${esc(a.before)}</p><p class="ta"><small>After</small>${esc(a.after)}</p><div class="tbtns"><button class="ob sm" type="button" data-claim="${esc(a.jobSays)}" data-have="no">I don't have it</button></div></li>`
+  : `<li><div class="tch"><span class="tsec">${esc(SECTION[a.section] || a.section)}</span>${says(a)} → <b>${esc(a.jobSays)} (${esc(a.youSay)})</b></div>
 <p class="tb"><small>Before</small>${esc(a.before)}</p><p class="ta"><small>After</small>${marked(a.after, a.jobSays, a.youSay)}</p>${pairBtns(a, false)}</li>`).join('')}</ol>`
     : '<p class="tnone">No wording changes. The copy would be the same as your base résumé.</p>';
   const pending = report.pending.length ? `<section class="card tcard" aria-labelledby="t-pend"><h2 id="t-pend" class="cardh">Waiting for your one-time approval · ${report.pending.length}</h2>
@@ -49,7 +51,7 @@ export function renderTuneResult({ base, report, job }) {
   const declined = report.declined.length ? `<section class="card tcard" aria-labelledby="t-dec"><h2 id="t-dec" class="cardh">Never used · ${report.declined.length}</h2>
 <ul class="tlist">${report.declined.map((p) => `<li><div>${says(p)}</div><div class="tbtns"><button class="ob sm" type="button" data-pair="approved" data-job="${esc(p.jobSays)}" data-resume="${esc(p.youSay)}">Approve instead</button></div></li>`).join('')}</ul></section>` : '';
   const gaps = `<section class="card tcard" aria-labelledby="t-gaps"><h2 id="t-gaps" class="cardh">Gaps · not added · ${report.gaps.length}</h2>
-${report.gaps.length ? `<p class="tnote">Nothing on this résumé supports these, so they stay off it. Learn them, or speak to them in a cover note.</p><div class="tchips">${report.gaps.map((g) => `<span class="tgap ${esc(g.importance)}">${esc(g.jobSays)}<small>${esc(IMPORTANCE[g.importance])}</small></span>`).join('')}</div>` : '<p class="tnote">None: the résumé supports every skill this job names.</p>'}
+${report.gaps.length ? `<p class="tnote">Nothing on this résumé supports these, so they stay off it. If you do have one, click it: it goes on your Skills line, for every job that asks.</p><div class="tchips">${report.gaps.map((g) => `<button type="button" class="tgap ${esc(g.importance)}" data-claim="${esc(g.jobSays)}" title="I have this">${esc(g.jobSays)}<small>${esc(IMPORTANCE[g.importance])} · I have this</small></button>`).join('')}</div>` : '<p class="tnote">None: the résumé supports every skill this job names.</p>'}
 ${report.already.length ? `<p class="tnote">Already in the job's words: ${esc(report.already.join(', '))}.</p>` : ''}</section>`;
   const app = job?.application;
   const usedNote = !job ? 'Pasted text: Mark as used keeps the record; copy its Résumé sent line into the application yourself.'
@@ -128,6 +130,14 @@ if (tform && tform.dataset.auto != null) tform.base.addEventListener('change', (
   retune('Tuned with ' + tform.base.selectedOptions[0].dataset.name);
 });
 if (out) out.addEventListener('click', async (e) => {
+  const claim = e.target.closest('[data-claim]');
+  if (claim) {
+    const have = claim.dataset.have !== 'no';
+    claim.disabled = true;
+    try { await post('/api/tune/claim', { text: claim.dataset.claim, have }); }
+    catch (err) { toast('Not saved: ' + err.message); claim.disabled = false; return; }
+    return retune(have ? 'Added: on your Skills line for every job that asks' : 'Taken off');
+  }
   const pair = e.target.closest('[data-pair]');
   if (pair) {
     pair.disabled = true;
@@ -181,11 +191,13 @@ export const TUNE_CSS = `
 .tchips { display:flex; gap:8px; flex-wrap:wrap; }
 .tgap { display:inline-flex; align-items:baseline; gap:6px; font:600 13px var(--sans); border-radius:8px; padding:4px 10px; background:#EEF0F3; color:#101114; overflow-wrap:anywhere; }
 .tgap small { font:500 11px var(--mono); color:#4A4F5A; } .tgap.required { background:#FFE6D0; } .tgap.required small { color:#7A3A06; }
+button.tgap { border:1px solid transparent; min-height:32px; cursor:pointer; text-align:left; transition:border-color .16s var(--ease); } button.tgap:hover { border-color:#101114; } button.tgap:focus-visible { outline:2px solid #101114; outline-offset:2px; } button.tgap:disabled { opacity:.6; cursor:default; }
 .tpick { margin:0 0 12px; font-size:15px; color:var(--ink); } .tpick small { display:block; font-size:13px; color:var(--muted); margin-top:2px; }
 .tverdict { display:inline-block; font:600 11px var(--mono); letter-spacing:.06em; text-transform:uppercase; border-radius:6px; padding:2px 7px; margin-right:8px; background:#EEF0F3; color:#393D47; }
 .tverdict.apply { background:#E6F6EE; color:#0B5A3C; } .tverdict.apply-with-gaps { background:#F5EAD3; color:#6B4500; } .tverdict.skip, .tverdict.no-track { background:#FDE4E1; color:#8A2B1D; }
 .tinline { margin-bottom:4px; } .tpaste { margin-top:12px; } #resume { scroll-margin-top:72px; }
 @media (max-width:600px) {
+  button.tgap { min-height:44px; }
   .tunebox .card { padding:14px; border-radius:16px; }
   .tunebox select, .tunebox textarea, .tunebox .sm { min-height:44px; } .tunebox select { max-width:none; }
 }

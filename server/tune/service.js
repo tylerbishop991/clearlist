@@ -18,7 +18,7 @@ const bad = (msg, status = 400) => Object.assign(new Error(msg), { status });
 export function resumeSentLabel(baseName, sha, swaps) {
   const head = `${baseName} [${sha.slice(0, 6)}]`;
   if (!swaps.length) return `${head} (unchanged)`;
-  const items = swaps.map((s) => `${s.job} (${s.resume})`);
+  const items = swaps.map((s) => `${s.job} (${s.resume ?? 'added'})`); // added: a skill you said you have
   for (let n = items.length; n >= 0; n -= 1) {
     const line = `${head} + ${swaps.length} wording: ${items.slice(0, n).join(', ')}${n < items.length ? `${n ? ', ' : ''}…` : ''}`;
     if (line.length <= LABEL_MAX) return line;
@@ -214,7 +214,7 @@ export function tuneService({ dir, store, now = () => new Date().toISOString(), 
     const bytes = files.base(rec.baseFile);
     if (!bytes) throw bad('the saved base résumé for this record is missing', 409);
     if (sha256(bytes) !== rec.baseSha256) throw bad('the saved base résumé changed on disk; this copy cannot be rebuilt exactly', 409);
-    const out = tune({ base: bytes, jdText: rec.jobText, pairs: rec.swaps });
+    const out = tune({ base: bytes, jdText: rec.jobText, pairs: rec.swaps.filter((s) => s.resume != null), added: rec.swaps.filter((s) => s.resume == null).map((s) => s.job) });
     const got = out.report.applied.map((a) => `${a.jobSays}|${a.youSay}`).sort();
     const want = rec.swaps.map((s) => `${s.job}|${s.resume}`).sort();
     if (got.join('\n') !== want.join('\n')) throw bad(`the rebuilt copy differs from what was sent (${got.join(', ') || 'no swaps'} vs ${want.join(', ') || 'no swaps'})`, 409);
@@ -225,5 +225,6 @@ export function tuneService({ dir, store, now = () => new Date().toISOString(), 
   /** Records, newest first, without the job text. */
   const sent = () => files.records().reverse().map(({ jobText, ...r }) => r);
 
-  return { bases, recommend, recommendMany, job, run, save, markUsed, markUsedFor, rebuild, sent, temp: files.temp, setPairing: files.setPairing, approvals: files.approvals, cleanup: files.cleanup };
+  const setClaim = (text, have) => files.setClaim(text, have);
+  return { setClaim, bases, recommend, recommendMany, job, run, save, markUsed, markUsedFor, rebuild, sent, temp: files.temp, setPairing: files.setPairing, approvals: files.approvals, cleanup: files.cleanup };
 }

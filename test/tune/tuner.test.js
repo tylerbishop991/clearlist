@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import zlib from 'node:zlib';
 import { analyze, findTerms, splitSections } from '../../server/tune/jd.js';
-import { tune, checkCopy, pairStatus } from '../../server/tune/tuner.js';
+import { tune, checkCopy, pairStatus, claimCovers } from '../../server/tune/tuner.js';
 import { buildDocx } from '../../server/tune/build.js';
 import { unzip, zip, docText, paragraphs, partsOf } from '../../server/tune/docx.js';
 
@@ -149,4 +149,34 @@ test('docx: reads deflated entries (as Word writes them) and refuses text boxes'
   assert.equal(docText(unzip(deflated)), 'Hello');
   assert.throws(() => unzip(Buffer.from('not a zip at all, not at all')), /not a \.docx/);
   assert.throws(() => paragraphs('<w:body><w:p><w:r><w:txbxContent><w:p/></w:txbxContent></w:r></w:p></w:body>'), /text boxes or tables/);
+});
+
+test('tune: a skill you said you have is added once, at the end of the Skills line, and passes the safety check', () => {
+  const base = buildDocx(model());
+  const claimed = { ...APPROVED, claimed: [{ text: 'Terraform' }] };
+  const { bytes, report } = tune({ base, jdText: JD, approvals: claimed });
+  const add = report.applied.find((a) => a.kind === 'claimed');
+  assert.equal(add.jobSays, 'Terraform');
+  assert.equal(add.youSay, null);
+  assert.equal(add.section, 'skills');
+  assert.match(add.after, /Python, Splunk, Terraform$/);
+  assert.equal((textOf(bytes).match(/Terraform/g) || []).length, 1, 'added once');
+  assert.ok(!report.gaps.some((g) => g.term === 'Terraform'), 'no longer a gap');
+  assert.ok(report.checks.ok, JSON.stringify(report.checks));
+  // A requirement line that names it counts too; an unrelated claim adds nothing.
+  assert.ok(claimCovers(['Experience with Terraform'], ['Terraform']));
+  assert.ok(!claimCovers(['Kubernetes'], ['Terraform']));
+  assert.ok(!claimCovers(['Terraformer'], ['Terraform']), 'whole words only');
+  // Rebuilding a sent copy adds exactly what it added, whatever is claimed today.
+  const again = tune({ base, jdText: JD, pairs: APPROVED.approved, added: ['Terraform'] });
+  assert.ok(again.bytes.equals(bytes));
+  const none = tune({ base, jdText: JD, pairs: APPROVED.approved, added: [] });
+  assert.doesNotMatch(textOf(none.bytes), /Terraform/);
+});
+
+test('tune: with no Skills line, a claimed skill is left for you to place by hand', () => {
+  const base = buildDocx(model({ skills: [] }));
+  const { bytes, report } = tune({ base, jdText: JD, approvals: { approved: [], declined: [], claimed: [{ text: 'Terraform' }] } });
+  assert.ok(report.needsHandEdit.some((s) => s.jobSays === 'Terraform' && /no Skills line/.test(s.why)));
+  assert.doesNotMatch(textOf(bytes), /Terraform/);
 });

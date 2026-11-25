@@ -559,6 +559,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
       return json(res, 200, { ok: true });
     }
     if (op === 'used') return json(res, 200, { ok: true, ...tuner.markUsed(body.id) });
+    if (op === 'claim') { const s = tuner.setClaim(body.text, body.have); return json(res, 200, { ok: true, claimed: s.claimed.length }); }
     const a = tuneArgs(body);
     if (op === 'save') return json(res, 200, { ok: true, ...tuner.save(a) });
     if (op === 'brief') { const b = tuner.run(a); return json(res, 200, { ok: true, html: renderTuneBrief({ base: b.base, report: b.report }) }); }
@@ -614,7 +615,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         const pm = url.pathname.match(/^[/]api[/]profile[/](adopt|preview|save|restore)$/);
         if (pm) return await postProfile(req, res, pm[1]);
         if (url.pathname === '/api/learned') return await postLearned(req, res);
-        const tm = url.pathname.match(/^[/]api[/]tune(?:[/](save|pairing|used|brief))?$/);
+        const tm = url.pathname.match(/^[/]api[/]tune(?:[/](save|pairing|used|brief|claim))?$/);
         if (tm) return await postTune(req, res, tm[1] || 'run');
         return send(res, 404, 'text/plain', 'not found');
       }
@@ -658,12 +659,14 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         // each whole posting, so only the first 40 cards get one; Today rarely holds more.
         // Each card gets a résumé picker beside Apply: the best fit chosen (the nearest when none fits).
         let bases = [];
+        let claims = [];
         try {
           bases = tuner.bases().bases.map(({ id, name }) => ({ id, name }));
+          claims = tuner.approvals().claimed.map((c) => String(c.text));
           const recs = tuner.recommendMany(rows.slice(0, 40), { nearest: true });
           for (const r of rows) r.pick = recs.get(r.dedupe_key) || null;
         } catch { bases = []; }
-        return html(renderTodayFocus({ ...page, rows, ctx: { ...paneCtx(rows), bases }, counts: today.counts, due, learn: learnModel() }));
+        return html(renderTodayFocus({ ...page, rows, ctx: { ...paneCtx(rows), bases, claims }, counts: today.counts, due, learn: learnModel() }));
       }
       if (url.pathname === '/done') return html(renderDone({ ...page, done: today.done, saved: today.shown.filter((r) => r.action?.action === 'saved'), decidedEarlier: today.decidedEarlier }));
       if (url.pathname === '/filtered') return html(renderFiltered({ ...page, ...filteredModel() }));

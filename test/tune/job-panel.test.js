@@ -242,3 +242,43 @@ test('why: plain lines from the matcher\'s numbers, and the hub shows them', asy
   assert.match(r.text, /<ul class="rhwhy"><li>.*<li>You have \d+ of the \d+ tools the posting requires/, 'the hub says why');
   assert.match(r.text, /<p class="rhnote" data-hub-picked hidden>Your pick\. The matcher recommends App Support for this job;/, 'a different pick is labelled as yours');
 });
+
+test('I have this: a claim turns a Not evidenced row and a gap into something you have, tunes it in, and Undo takes it back', async () => {
+  const C = await boot();
+  const port = C.server.address().port;
+  const call = (p, body) => new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port, path: p, method: 'POST', headers: { host: `127.0.0.1:${port}`, origin: `http://127.0.0.1:${port}`, 'content-type': 'application/json' } }, (res) => {
+      let text = ''; res.on('data', (c) => { text += c; }); res.on('end', () => resolve({ status: res.statusCode, json: JSON.parse(text || '{}') }));
+    });
+    req.on('error', reject); req.end(JSON.stringify(body));
+  });
+  const AWS = 'Amazon Web Services';
+  const key = C.key('Application Support Analyst');
+  let today = (await C.get('/')).text;
+  assert.ok(today.includes(`<li class="none"><span class="st">Not evidenced</span><div><b>${AWS}</b><p>Nothing on your profile mentions this yet</p><div class="rqclaim"><button type="button" class="ob" data-claim="${AWS}">I have this</button>`));
+  const before = await call('/api/tune/brief', { base: 'support', job: key });
+  assert.match(before.json.html, /data-claim="Amazon Web Services" title="I have this">Amazon Web Services \+<\/button>/, 'a gap can be claimed from the hub');
+
+  assert.equal((await call('/api/tune/claim', { text: 'x'.repeat(201), have: true })).status, 400);
+  assert.equal((await call('/api/tune/claim', { text: AWS, have: 'yes' })).status, 400);
+  assert.equal((await call('/api/tune/claim', { text: AWS, have: true })).status, 200);
+
+  today = (await C.get('/')).text;
+  assert.ok(today.includes(`<li class="sup"><span class="st">Supported</span><div><b>${AWS}</b><p>You said you have this</p><div class="rqclaim"><button type="button" class="ob" data-claim="${AWS}" data-have="no">Undo</button>`));
+  const after = await call('/api/tune/brief', { base: 'support', job: key });
+  assert.ok(after.json.html.includes(`Added <b>${AWS}</b>: you said you have it`), after.json.html);
+  assert.match(after.json.html, /class="rhok"/, 'the copy still passes the safety check');
+  assert.ok(!after.json.html.includes(`data-claim="${AWS}"`));
+
+  // Sent and rebuilt: the record says it was added, and the rebuild adds exactly it.
+  const saved = (await call('/api/tune/save', { base: 'support', job: key })).json;
+  const svc = tuneService({ dir: C.dir, store: C.store, now: () => NOW, env: {} });
+  const used = svc.markUsed(saved.id);
+  assert.ok(used.label.includes(`${AWS} (added)`), used.label);
+  assert.equal((await call('/api/tune/claim', { text: AWS.toLowerCase(), have: false })).status, 200, 'Undo, any case');
+  assert.ok(svc.rebuild(svc.sent()[0].id).bytes.length > 0, 'a sent copy still rebuilds after the claim is taken back');
+
+  today = (await C.get('/')).text;
+  assert.ok(today.includes(`<li class="none"><span class="st">Not evidenced</span><div><b>${AWS}</b>`));
+  assert.match(today, /root\.addEventListener\('click', async \(e\) => \{\n  const b = e\.target\.closest\('button\[data-claim\]'\)/, 'the page sends the claim');
+});

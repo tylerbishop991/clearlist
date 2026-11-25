@@ -1,6 +1,7 @@
 // The tuner's own files in the data folder (<data>/tune), apart from the job store so the daily run
 // never sees them:
-//   approvals.json      pairings you approved or marked Never use (starts empty)
+//   approvals.json      pairings you approved or marked Never use, and skills you said you have
+//                       ("I have this": the tuner may add them to a Skills line); starts empty
 //   used.jsonl          one record per copy you marked used: job, base name + sha256, swaps, job text
 //   bases/<name>.<sha>.docx  each base version a record points at, kept once, so a copy can be rebuilt
 //   tmp/<id>.docx|.json      tuned copies: deleted when marked used, or after 7 days
@@ -13,6 +14,7 @@ import { pairKey } from './tuner.js';
 export const KEEP_DAYS = 7;
 const ID = /^[a-f0-9]{16}$/;
 const PAIR_MAX = 80;
+const CLAIM_MAX = 200;
 
 const writeAtomic = (file, text) => {
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -30,10 +32,26 @@ export function tuneFiles(dir, now = () => new Date().toISOString()) {
   function approvals() {
     let raw;
     try { raw = JSON.parse(fs.readFileSync(f('approvals.json'), 'utf8')); } catch (err) {
-      if (err.code === 'ENOENT') return { approved: [], declined: [] };
+      if (err.code === 'ENOENT') return { approved: [], declined: [], claimed: [] };
       throw new Error(`tune/approvals.json could not be read: ${err.message}`);
     }
-    return { approved: Array.isArray(raw?.approved) ? raw.approved : [], declined: Array.isArray(raw?.declined) ? raw.declined : [] };
+    return { approved: Array.isArray(raw?.approved) ? raw.approved : [], declined: Array.isArray(raw?.declined) ? raw.declined : [], claimed: Array.isArray(raw?.claimed) ? raw.claimed : [] };
+  }
+
+  /**
+   * "I have this" on something a job asks for: kept as you wrote it (a skill, or a requirement line
+   * that names one), or taken back. The tuner adds a gap it covers to the Skills line.
+   */
+  function setClaim(text, have) {
+    if (typeof text !== 'string' || !text.trim() || text.length > CLAIM_MAX) throw bad(`what you have must be text up to ${CLAIM_MAX} characters`);
+    if (typeof have !== 'boolean') throw bad('have is true or false');
+    const s = approvals();
+    const k = text.trim().toLowerCase();
+    s.claimed = s.claimed.filter((c) => String(c.text).trim().toLowerCase() !== k);
+    if (have) s.claimed.push({ text: text.trim(), date: now().slice(0, 10) });
+    writeAtomic(f('approvals.json'), `${JSON.stringify(s, null, 1)}
+`);
+    return s;
   }
 
   /** Approve a pairing, or mark it Never use ('declined'). Replaces any earlier decision on it. */
@@ -104,5 +122,5 @@ export function tuneFiles(dir, now = () => new Date().toISOString()) {
   }
   const record = (id) => records().find((r) => r.id === id) || null;
 
-  return { approvals, setPairing, cleanup, saveTemp, temp, removeTemp, keepBase, base, records, addRecord, record, newId: () => crypto.randomBytes(8).toString('hex') };
+  return { approvals, setPairing, setClaim, cleanup, saveTemp, temp, removeTemp, keepBase, base, records, addRecord, record, newId: () => crypto.randomBytes(8).toString('hex') };
 }
