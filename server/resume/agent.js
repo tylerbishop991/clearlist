@@ -66,7 +66,8 @@ export function rewriteBrief(bank, track, now = new Date()) {
   const left = [...citable(bank, now).values()].filter((f) => f.kind !== 'exclusion').map((f) => f.id).filter((id) => !cited.has(id));
   const words = pageWords(bank, track.id, now);
   const show = (l) => {
-    const errs = l.checks?.errors || [], flags = l.checks?.flags || [];
+    const c = checkLine(bank, l, now);
+    const errs = c.errors || [], flags = c.flags || [];
     const failed = errs.length ? (l.status === 'approved' ? `\n  checks failed, but the person accepted it anyway: ${errs.join('; ')}` : `\n  checks failed: ${errs.join('; ')}`) : '';
     return `- ${l.id} (${l.kind}, ${l.status}${(l.factIds || []).length ? `, cites ${l.factIds.join(' ')}` : ''}): ${l.text}${failed}${flags.length ? `\n  worth a look: ${flags.join('; ')}` : ''}`;
   };
@@ -85,7 +86,7 @@ export function draftContext(bank, now = new Date()) {
   const roles = confirmedRoles(bank).map(({ id, employer, title, start, end, kind, sections }) => ({ id, employer, title, start, end, kind, sections: sections || [] }));
   const exclusions = [...citable(bank, now).values()].filter((f) => f.kind === 'exclusion').map((f) => f.claim);
   // With where each line sits and what it cites, and any check it failed that the person accepted anyway.
-  const decided = (bank.lines || []).filter((l) => l.status !== 'proposed').map((l) => ({ id: l.id, kind: l.kind, status: l.status, text: l.text, factIds: l.factIds || [], roleId: l.roleId || null, sectionId: l.sectionId || null, ...(l.checks?.errors?.length ? { checksFailed: l.checks.errors } : {}) }));
+  const decided = (bank.lines || []).filter((l) => l.status !== 'proposed').map((l) => ({ id: l.id, kind: l.kind, status: l.status, text: l.text, factIds: l.factIds || [], roleId: l.roleId || null, sectionId: l.sectionId || null, ...(l.status === 'approved' ? (() => { const e = checkLine(bank, l, now).errors; return e.length ? { checksFailed: e } : {}; })() : {}) }));
   return `THE PERSON'S BANK (the only things that may be claimed)\n${JSON.stringify({
     goals: bank.goals || { targetRoles: [], notes: '' }, roles, projectsRoleId: PROJECTS, facts, exclusions, swaps: bank.swaps || [],
     linesAlreadyDecided: decided, tracksAlready: (bank.tracks || []).map((t) => ({ id: t.id, name: t.name, targets: t.targets })),
@@ -132,7 +133,7 @@ export async function draftTracks({ bank: previous, llm, now = new Date(), onSte
       if (line.status === 'rejected') { notes.push(`dropped a wording you rejected before (${line.id})`); return null; }
       if (isNew) added++;
       // A reused line is checked again: the checks may have improved since it was written.
-      else if (line.status !== 'rejected') line.checks = checkLine(bank, line, now);
+      else line.checks = checkLine(bank, line, now);
       return line.id;
     };
     const headlineId = d.headline ? use({ kind: 'headline', text: d.headline }) : null;

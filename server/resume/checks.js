@@ -5,6 +5,19 @@
 import { VERBS, verbLevel, lemma, BANNED, INTENSIFIERS, HEDGES, NUMBER_WORDS, MAGNITUDE_WORDS, COMMON_CAPS, DEFAULT_VOCAB, CASE_SENSITIVE_SURFACES } from './vocab.js';
 
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** Tools a fact's own words name (its claim and quote), skipping a mention in a negated clause ("had not adopted Jenkins"). */
+export function namedTools(f, vocab) {
+  const out = [];
+  for (const part of [f.claim || '', f.source?.quote || f.quote || '']) {
+    for (const t of findTools(part, vocab)) {
+      const clause = part.slice(0, t.at).split(/[.;:!?]|,\s*(?:but|yet)\b/).pop();
+      if (/\b(?:not|never|no|without|hadn't|didn't|wasn't|isn't|don't|doesn't|won't)\b/i.test(clause)) continue;
+      out.push(t.canon);
+    }
+  }
+  return out;
+}
 const words = (s) => String(s).trim().split(/\s+/).filter(Boolean);
 const bare = (w) => String(w).toLowerCase().replace(/[^a-z0-9#+-]/g, '');
 const flat = (s) => String(s).toLowerCase().replace(/[^a-z0-9#+]/g, '');
@@ -123,6 +136,11 @@ const prodClaimIn = (text) => { const t = String(text).replace(PROD_OK, ' '); re
 const PIPELINE = /\b(built|build|builds|building|created|creat\w+|designed|design\w*|architected|developed|develop\w*|engineered|set up|stood up|wrote|writ\w+|authored|implemented|implement\w*|configured|configur\w+|automated|own\w*)\b[^.;]{0,40}?\bpipelines?\b/i;
 
 // Where a verb of the line stands: the first word, after . ; : or a comma, after a joining word, or after an -ly adverb.
+/** True when the role named at `at` belongs to someone else ("with a team lead"), not the person ("promoted to team lead"). */
+function someoneElse(text, at) {
+  const before = text.slice(0, at);
+  return /\b(?:with|to|for|by|from)\s+$/i.test(before) && !/\b(?:promoted|stepped up|moved up|rose|advanced|appointed|named|elected|became)\s+(?:\w+\s+){0,2}(?:to|as)\s+$/i.test(before);
+}
 const JOINERS = new Set(['and', 'then', 'or', 'who', 'that', '&', 'also', 'while', 'to', 'by', 'when', 'later', 'before', 'after', 'plus', 'which', 'as']);
 // Ownership words that verbLevel reads as nouns ("their own scripts"); in a verb slot they are verbs.
 const SLOT_ONLY = { own: 3, owns: 3, design: 3, designs: 3, direct: 3, directs: 3, head: 3, heads: 3 };
@@ -179,7 +197,7 @@ export function checkBullet(bullet, facts, { excluded = new Set(), excludedPhras
   // Tools: named in a cited fact, or a broader term for one; never an excluded tool, in any form.
   const allowed = new Set();
   // A tool the person's own words name counts too ("documented in Excel"), not only the fact's tool tags.
-  const named = (f) => [...(f.tools || []), ...findTools(`${f.claim || ''} ${f.quote || ''}`, vocab).map((t) => t.canon)];
+  const named = (f) => [...(f.tools || []), ...namedTools(f, vocab)];
   for (const f of cited) for (const t of named(f)) { allowed.add(t); for (const b of vocab.broader[t] || []) allowed.add(b); }
   const toolAt = new Set();
   for (const t of findTools(text, vocab)) {
@@ -217,13 +235,16 @@ export function checkBullet(bullet, facts, { excluded = new Set(), excludedPhras
   const minCeiling = Math.min(...cited.map((f) => f.verbCeiling || 1));
   const ceiling = summary ? minCeiling : primary.verbCeiling;
   const ws = words(text);
+  const ROLE = /\b(?:as|the|a|an|sole|primary|team|tech|technical|test|qa|project|shift)\s+(?:[\w-]+\s+){0,3}?(lead|manager|owner|architect|head|point of contact|go-to|champion|approver|gatekeeper)\b/gi;
+  const roles = [...text.matchAll(ROLE)].map((m) => ({ w: m[0], end: m.index + m[0].length, other: someoneElse(text, m.index) && !/^\s*(?:role|position|seat|title)\b/i.test(text.slice(m.index + m[0].length)) }));
+  const othersEnd = new Set(roles.filter((r) => r.other).map((r) => r.end));
   const levels = ws.map((w, i) => {
     const prevRaw = ws[i - 1] || '';
     const prev = bare(prevRaw);
     const slot = i === 0 || /[,.;:]$/.test(prevRaw) || JOINERS.has(prev) || (/ly$/.test(prev) && (i === 1 || /[,.;:]$/.test(ws[i - 2] || '') || JOINERS.has(bare(ws[i - 2] || ''))));
     const word = w.replace(/[^A-Za-z-]/g, '');
     // "a team lead", "the tech lead": a person, not the verb (claiming the role itself is caught below).
-    const noun = /^lead$/i.test(word) && /^(?:a|an|the|team|tech|technical|test|qa|project|shift)$/.test(prev);
+    const noun = /^lead$/i.test(word) && othersEnd.has(text.indexOf(w, ws.slice(0, i).join(' ').length) + word.length);
     const level = noun ? undefined : verbLevel(word) ?? (slot ? SLOT_ONLY[word.toLowerCase()] : undefined);
     return { w: word, slot, level, next: bare(ws[i + 1] || '') };
   });
@@ -231,9 +252,8 @@ export function checkBullet(bullet, facts, { excluded = new Set(), excludedPhras
   if (!summary && first && first.level == null) flags.push(`starts with "${first.w}", which the verb list doesn't rate: check it claims no more than the fact`);
   const roleClaims = [];
   if (/\bsign(?:ed|s|ing)?[\s-]+off\b/i.test(text)) roleClaims.push({ w: 'signed off', level: 3, slot: true });
-  const asRole = text.match(/\b(?:as|the|a|an|sole|primary)\s+(?:[\w-]+\s+){0,3}?(lead|manager|owner|architect|head|point of contact|go-to|champion|approver|gatekeeper)\b/i);
-  // "reviewed coverage with an SME or team lead": the lead is someone else, not a role the person claims.
-  if (asRole && !/\b(?:with|to|for|by|from)\s+$/i.test(text.slice(0, asRole.index))) roleClaims.push({ w: asRole[0], level: 3, slot: true });
+  // "reviewed coverage with an SME or team lead": that lead is someone else. "Shift lead", "promoted to team lead": the person's own role.
+  for (const r of roles) if (!r.other) roleClaims.push({ w: r.w, level: 3, slot: true });
   for (const v of [...levels, ...roleClaims]) {
     if (v.level == null || v.level <= ceiling) continue;
     const used = citedWords.has(bare(v.w));
@@ -241,7 +261,8 @@ export function checkBullet(bullet, facts, { excluded = new Set(), excludedPhras
     // A result clause the fact itself states (", cutting repeat defects by roughly 25%").
     if (v.slot && v !== levels[0] && /ing$/i.test(v.w) && citedLemmas.has(lemma(v.w))) continue;
     // The word used the way the person's own words use it ("migrated Java systems", "deployed versions").
-    if (v.slot && v !== levels[0] && v.next && cited.some((f) => new RegExp(`\\b${v.w.replace(/[^A-Za-z-]/g, '')}\\s+${v.next.replace(/[^a-z0-9#+-]/gi, '')}\\b`, 'i').test(`${f.claim || ''} ${f.quote || ''}`))) continue;
+    if (v.slot && v !== levels[0] && v.level <= 2 && v.next && !STOP_UNIT.has(v.next) && !JOINERS.has(v.next) && !/^(?:a|an|the)$/.test(v.next)
+      && (summary ? cited : [primary]).some((f) => new RegExp(`(?<!\\b(?:who|that|which|team|they|we|i)\\s)\\b${esc(v.w)}\\s+${esc(v.next)}(?![\\w#+])`, 'i').test(f.claim || ''))) continue;
     if (summary && v.slot && cited.some((f) => (f.verbCeiling || 1) >= v.level && lemmasOf([f]).has(lemma(v.w)))) continue;
     errors.push(`"${v.w.toLowerCase()}" claims more ownership than ${summary ? 'the cited facts support' : `${primary.id} supports`} (at most "${VERBS[ceiling][0]}"-level verbs)`);
     break;

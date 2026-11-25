@@ -9,7 +9,7 @@
 // An approval is tied to a hash of the line's text and the facts it cites (claim and quote): change
 // either and the line needs approving again. A changed wording is a new line, never an edit.
 import crypto from 'node:crypto';
-import { checkBullet, findTools } from './checks.js';
+import { checkBullet, findTools, namedTools } from './checks.js';
 import { usable, excludedTools, excludedPhrases, confirmedRoles, squash } from './facts.js';
 import { citable, PROJECTS } from './compose.js';
 import { vocabFor } from './vocab.js';
@@ -52,7 +52,7 @@ export function checkLine(bank, line, now = new Date()) {
   if (!LINE_KINDS.includes(line.kind)) return { ok: false, errors: [`unknown kind ${line.kind}`], flags };
   const text = String(line.text ?? '').trim();
   if (!text) return { ok: false, errors: ['the line is empty'], flags };
-  const have = new Set([...usable(bank).values()].filter((f) => f.kind !== 'exclusion').flatMap((f) => [...(f.tools || []), ...findTools(`${f.claim || ''} ${f.quote || ''}`, vocab).map((t) => t.canon)]));
+  const have = new Set([...usable(bank).values()].filter((f) => f.kind !== 'exclusion').flatMap((f) => [...(f.tools || []), ...namedTools(f, vocab)]));
   for (const t of [...have]) for (const b of vocab.broader[t] || []) have.add(b);
   const ex = excludedTools(bank);
   if (line.kind === 'bullet') {
@@ -128,7 +128,10 @@ export function addLine(bank, { kind, text, factIds = [], roleId = null, section
   if (same) return { line: same, added: false };
   // One punctuation style per page: sentences (bullets, summary) end with a period; a header or skills line has none.
   text = text.trim();
-  if (kind === 'bullet' || kind === 'summary') { if (!/[.!?]$/.test(text)) text += '.'; } else text = text.replace(/\.+$/, '');
+  if (origin === 'model') {
+    if (kind === 'bullet' || kind === 'summary') { if (!/[.!?]["')\u201d\u2019]?$/.test(text)) text += '.'; }
+    else if (!/\b(?:[A-Z][a-z]{0,3}|etc|[A-Za-z]\.[A-Za-z])\.$/.test(text)) text = text.replace(/\.$/, '');
+  }
   const line = { id: nextId(bank), kind, text, factIds: [...new Set(factIds)], roleId, sectionId, requires, status: 'proposed', origin, from, approval: null };
   line.checks = checkLine(bank, line, now);
   bank.lines.push(line);
