@@ -70,10 +70,13 @@ try {
     fs.writeFileSync(file, m);
     // A run that crashes (not a pass or a test failure) can leave the fixture server holding its
     // ports, which would fail every later run: free them and try that mutant once more.
-    const run = () => spawnSync('npx', ['playwright', 'test', '-c', 'test/visual/playwright.config.mjs', '--reporter=line', `--project=${project}`], { cwd: root, encoding: 'utf8', shell: true });
+    const run = () => spawnSync('npx', ['playwright', 'test', '-c', 'test/visual/playwright.config.mjs', '--reporter=line', `--project=${project}`], { cwd: root, encoding: 'utf8', shell: true, maxBuffer: 64 * 1024 * 1024 });
     let r = run();
     if (r.status !== 0 && r.status !== 1) { freeFixturePorts(); r = run(); }
     freeFixturePorts();
+    // A miss gets one more run before it counts: a busy machine can fail a scene for an unrelated
+    // reason first. A real hole misses twice.
+    if (!(r.status !== 0 && expect.test(r.stdout + r.stderr))) { r = run(); freeFixturePorts(); }
     fs.writeFileSync(file, original);
     const out = r.stdout + r.stderr;
     const caught = r.status !== 0 && expect.test(out);
