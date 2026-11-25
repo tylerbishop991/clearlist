@@ -45,7 +45,18 @@ export function release({ install = false } = {}) {
   const problems = releaseProblems(state);
   if (problems.length) { process.stdout.write(`Not released:\n- ${problems.join('\n- ')}\n`); return false; }
   const r = spawnSync('gh', ['release', 'create', tag, '--target', sha, '--title', tag, '--generate-notes'], { cwd: root, stdio: 'inherit' });
-  if (r.status !== 0) { process.stdout.write(r.error ? `gh could not be run (${r.error.message}); is the GitHub CLI installed?\n` : `gh release create failed (exit ${r.status}).\n`); return false; }
+  if (r.status !== 0) {
+    // The PC's updater needs only the tag, so when GitHub's release API is down (it has returned 500s),
+    // tag the same commit with git and push the tag; the release notes can be added later.
+    process.stdout.write(r.error ? `gh could not be run (${r.error.message}).\n` : `gh release create failed (exit ${r.status}).\n`);
+    const exists = sh('git', ['ls-remote', '--exit-code', '--tags', 'origin', tag]).status === 0;
+    if (!exists) {
+      const t = sh('git', ['tag', '-a', tag, '-m', tag, sha]);
+      const p = t.status === 0 ? sh('git', ['push', 'origin', `refs/tags/${tag}`]) : t;
+      if (p.status !== 0) { process.stdout.write(`Tagging with git failed too: ${(p.stderr || '').trim()}\n`); return false; }
+    }
+    process.stdout.write(`Tagged ${tag} with git instead (no GitHub Release page; add one later with gh release create ${tag} --verify-tag --generate-notes).\n`);
+  }
   process.stdout.write(`Released ${tag} at ${sha.slice(0, 7)}.\n`);
   if (install) {
     const u = spawnSync('powershell', ['-NoProfile', '-File', path.join(root, 'scripts', 'update.ps1')], { cwd: root, stdio: 'inherit' });
