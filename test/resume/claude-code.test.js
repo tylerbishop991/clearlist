@@ -18,12 +18,11 @@ test('runs the dedicated agent headless with no tools, no settings and no API ke
   assert.equal(c.spent, 0.4);
   const a = seen.args;
   const val = (flag) => a[a.indexOf(flag) + 1];
-  assert.equal(val('--name'), 'clearlist-writer', 'each step runs as its own named agent');
-  assert.equal(a.includes('--agents') || a.includes('--agent'), false, 'no agent definitions: one system prompt only');
+  assert.equal(val('--agent'), 'clearlist-writer', 'each step runs as its own named agent');
   assert.equal(val('--model'), 'claude-opus-5-5', 'the writer runs on its own model');
   for (const [k, v] of Object.entries(LOCKDOWN_ENV)) assert.equal(seen.o.env[k], v, k);
-  assert.equal(val('--tools'), '');
-  assert.equal(val('--setting-sources'), '');
+  assert.equal(val('--tools'), 'Skill');
+  assert.equal(val('--setting-sources'), 'project');
   assert.equal(val('--max-budget-usd'), '2.50');
   assert.ok(a.includes('--no-session-persistence') && a.includes('--strict-mcp-config') && a.includes('-p'));
   assert.equal(JSON.parse(val('--json-schema')).type, 'object');
@@ -37,13 +36,22 @@ test('runs the dedicated agent headless with no tools, no settings and no API ke
   assert.match(seen.o.input, /BANK TEXT[\s\S]*USER TEXT/);
 });
 
-test('the only system prompt is the agent\'s one task, then its own skill; Claude Code\'s built-in prompt is replaced', async () => {
-  const fs = await import('node:fs');
-  let system, args0;
-  const run = async (exe, args) => { if (args[0] !== 'auth') { args0 = args; system = fs.readFileSync(args[args.indexOf('--system-prompt-file') + 1], 'utf8'); } return ok(); };
-  await createClaudeCode({ exe: 'x', run, env: {}, model: 'claude-opus-5-5' }).call('tailor', step);
-  assert.match(system, /^You are Clearlist's tailoring agent\. Your only task: Re-orders[\s\S]*Do nothing else\.[\s\S]*no tools[\s\S]*SKILL TEXT$/);
-  assert.equal(args0[args0.indexOf('--model') + 1], 'claude-haiku-5-5', 'the tailor runs on Haiku whatever the caller asked for');
+test('each task runs as its own Claude Code agent, in the agents\' folder, with that agent\'s model and tools', async () => {
+  const { AGENT_HOME } = await import('../../server/agents/index.js');
+  const seen = [];
+  const run = async (exe, args, o) => { if (args[0] !== 'auth') seen.push({ args, cwd: o.cwd }); return ok(); };
+  const c = createClaudeCode({ exe: 'x', run, env: {}, model: 'claude-opus-5-5' });
+  await c.call('tailor', step);
+  await c.call('draft', step);
+  const val = (a, flag) => a[a.indexOf(flag) + 1];
+  assert.equal(val(seen[0].args, '--agent'), 'clearlist-tailor');
+  assert.equal(val(seen[0].args, '--model'), 'claude-haiku-5-5', 'the tailor runs on Haiku whatever the caller asked for');
+  assert.equal(val(seen[0].args, '--tools'), '', 'the tailor has no tools');
+  assert.equal(val(seen[1].args, '--agent'), 'clearlist-writer');
+  assert.equal(val(seen[1].args, '--tools'), 'Skill', 'the writer may load its own skills, nothing else');
+  assert.equal(val(seen[1].args, '--setting-sources'), 'project', 'only the agents\' own folder settings');
+  assert.equal(seen[0].cwd, AGENT_HOME);
+  assert.ok(!seen[0].args.includes('--system-prompt-file'), 'the agent file holds its instructions');
   await assert.rejects(createClaudeCode({ exe: 'x', run, env: {} }).call('chat', step), /no agent runs the step "chat"/);
 });
 

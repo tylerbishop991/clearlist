@@ -1,3 +1,8 @@
+---
+name: writer-one-page-fit
+description: Fitting one printed page without padding.
+---
+
 # Skill: fitting one page
 
 A track is one US-letter page: at most about 430 words counting everything on it. More than that spills to a second page with the app's layout (measured on rendered pages). There is no minimum.

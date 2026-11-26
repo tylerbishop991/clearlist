@@ -22,8 +22,8 @@ export function pageWords(bank, trackId, now = new Date()) {
 }
 
 // The writer's prompt lives with the other agents (server/agents).
-export { WRITER_FILES } from '../agents/index.js';
-export const writerPrompt = (step) => AGENTS.writer.prompt(step);
+/** The writer's instructions and skills, for the API route; on your plan the task runs as the clearlist-writer agent. */
+export const writerPrompt = () => AGENTS.writer.prompt();
 
 const str = { type: 'string' };
 const ids = { type: 'array', items: str };
@@ -108,9 +108,9 @@ export async function draftTracks({ bank: previous, llm, now = new Date(), onSte
   onStep('draft');
   const ask = only
     ? `Draft exactly one track, named "${only.name}", aimed at these job titles: ${only.targets.join(', ')}. Make it a complete, full one-page résumé for those titles: pick the template that fits this person, follow the skills, and check every line and the whole page against the rubric before you answer. Leave out whole jobs, projects or bullets that don't serve them.${only.postingTerms?.terms?.length ? `\n\nTerms these postings use (${only.postingTerms.postings} saved postings for these titles; number of postings naming each): ${only.postingTerms.terms.map((t) => `${t.term} (${t.postings})`).join(', ')}. Use a posting's spelling of a term only where a confirmed fact backs it. List strong terms no fact backs as gaps in notes. Never add a term to fill space.` : ''}${redo ? `\n\n${rewriteBrief(bank, redo, now)}` : ''}`
-    : `Draft this person's tracks. They already have ${(bank.tracks || []).length} track(s); propose only tracks they don't have, at most ${room} more.`;
+    : `Draft several tracks at once for this person (use writer-choosing-tracks). They already have ${(bank.tracks || []).length} track(s); propose only tracks they don't have, at most ${room} more.`;
   const seen = only ? { ...bank, goals: { ...(bank.goals || {}), targetRoles: only.targets } } : bank;
-  const { value, usage } = await llm.call('draft', { skill: writerPrompt(only ? 'one' : 'all'), bank: draftContext(seen, now), user: ask, schema: DRAFT_SCHEMA, effort: 'high', maxTokens: 16000 });
+  const { value, usage } = await llm.call('draft', { skill: writerPrompt(), bank: draftContext(seen, now), user: ask, schema: DRAFT_SCHEMA, effort: 'high', maxTokens: 16000 });
   if (only) for (const d of value.tracks || []) { d.name = only.name; d.targets = only.targets; }
   const notes = [...(value.notes || [])];
   const made = [];

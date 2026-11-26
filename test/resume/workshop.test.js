@@ -306,8 +306,8 @@ test('notes files never overwrite each other, even saved in the same millisecond
 
 test('a full page: the writer is told the rules, a short version says so, and Rewrite replaces it in place', async () => {
   const { writerPrompt, draftTracks, pageWords, PAGE_WORDS } = await import('../../server/resume/agent.js');
-  const rules = writerPrompt('one');
-  assert.match(rules, /# The résumé writer/);
+  const rules = writerPrompt();
+  assert.match(rules, /^You are Clearlist's writer agent/);
   assert.match(rules, /at most about 430 words/);
   assert.match(rules, /# Skill: summary/);
   const bank = bankWithFinalTrack(new Date(NOW));
@@ -319,7 +319,7 @@ test('a full page: the writer is told the rules, a short version says so, and Re
   const out = await draftTracks({ bank, llm, now: new Date(NOW), only: { name: 'Backend QA', targets: ['QA Analyst'], replace: 'qa' } });
   assert.match(asked, /This replaces their current draft of this version\. It came to about \d+ words, with room left on the page/);
   assert.match(asked, /The current draft:\n- L\d+ \(/, 'the rewrite sees the lines it replaces');
-  assert.equal(prompt, writerPrompt('one'), 'one version gets the writer without the choosing-tracks step');
+  assert.equal(prompt, writerPrompt(), 'the writer agent with its skills');
   assert.deepEqual(out.tracks, ['qa']);
   assert.equal(out.bank.tracks.length, bank.tracks.length, 'no second version');
   const t = out.bank.tracks.find((x) => x.id === 'qa');

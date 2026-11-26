@@ -1,3 +1,8 @@
+---
+name: writer-headline
+description: Writing the header line.
+---
+
 # Skill: headline
 
 The headline is the one line under the person's name. It tells a recruiter which pile the résumé belongs in.

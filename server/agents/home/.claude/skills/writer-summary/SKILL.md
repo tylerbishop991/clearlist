@@ -1,3 +1,8 @@
+---
+name: writer-summary
+description: Writing the two or three summary sentences.
+---
+
 # Skill: summary
 
 The summary is two or three sentences under the headline. A recruiter reads it to decide whether the bullets are worth reading. It positions the person for this track's job family.

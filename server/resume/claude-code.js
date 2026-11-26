@@ -6,11 +6,10 @@
 // saved session, runs in an empty folder, and must answer in the step's JSON schema.
 
 import { spawn, execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, mkdirSync, writeFileSync, rmSync, mkdtempSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
 import { BudgetError, SetupError, MODEL } from './claude.js';
-import { agentFor, agentGuard } from '../agents/index.js';
+import { agentFor, AGENT_HOME } from '../agents/index.js';
 
 export const AGENT = 'clearlist-resume';
 const TIMEOUT_MS = 15 * 60 * 1000;
@@ -109,16 +108,14 @@ export function createClaudeCode({ exe = undefined, model = MODEL, capUsd = 2.5,
       const limit = timeoutMs || agent.timeoutMs;
       const left = capUsd - spent;
       if (left <= 0.01) throw new BudgetError(`stopped before "${step}": this run has used $${spent.toFixed(2)} of its $${capUsd.toFixed(2)} cap`);
-      // An empty folder of its own, so no project instructions or files are picked up.
-      if (workRoot) mkdirSync(workRoot, { recursive: true });
-      const cwd = mkdtempSync(workRoot ? join(workRoot, 'run-') : join(tmpdir(), 'clearlist-agent-'));
+      // The task runs as the agent itself, in the agents' own folder: its definition (instructions, model,
+      // effort, skills) is home/.claude/agents/<name>.md, and only that folder's settings are read.
+      const cwd = workRoot || AGENT_HOME;
       try {
-        const system = join(cwd, 'system.md');
-        writeFileSync(system, agentGuard(agent) + skill);
-        const args = ['-p', '--output-format', 'json', '--json-schema', JSON.stringify(schema), '--system-prompt-file', system, '--name', name,
-          '--model', useModel, '--effort', effort, '--tools', '', '--max-budget-usd', left.toFixed(2),
-          '--no-session-persistence', '--strict-mcp-config', '--setting-sources', '', '--disable-slash-commands', '--permission-prompts', 'none',
-          '--permission-mode', 'dontAsk', '--disallowed-tools', 'Bash,PowerShell,Edit,Write,NotebookEdit,WebFetch,WebSearch,Agent'];
+        const args = ['-p', '--output-format', 'json', '--json-schema', JSON.stringify(schema), '--agent', name,
+          '--model', useModel, '--effort', agent.effort || effort, '--tools', agent.tools, '--max-budget-usd', left.toFixed(2),
+          '--no-session-persistence', '--strict-mcp-config', '--setting-sources', 'project', '--permission-prompts', 'none',
+          '--permission-mode', 'dontAsk', '--disallowed-tools', 'Bash,PowerShell,Edit,Write,NotebookEdit,WebFetch,WebSearch,Agent,Skill(plugin-authoring)'];
         // Use the signed-in Claude plan: an API key in the environment would be billed instead.
         const childEnv = { ...env };
         const keep = new Set(['CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_GIT_BASH_PATH']);
@@ -159,9 +156,7 @@ export function createClaudeCode({ exe = undefined, model = MODEL, capUsd = 2.5,
           try { value = JSON.parse(said.replace(/^```(?:json)?\s*|\s*```$/g, '')); } catch { throw new Error(`the "${step}" answer was not valid JSON`); }
         }
         return { value, usage: { ...(res.usage || {}), costUsd: used, billing } };
-      } finally {
-        try { rmSync(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* a leftover temp folder is harmless */ }
-      }
+      } finally { /* nothing written: the agents' folder is read-only to them */ }
     },
   };
 }

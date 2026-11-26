@@ -1,3 +1,8 @@
+---
+name: writer-bullets
+description: Writing résumé bullets: shape, merging facts, hedges, one task per bullet.
+---
+
 # Skill: bullets
 
 A bullet is one piece of work the person could talk about for two minutes in an interview. It tells the reader what the person did, on what, with what, at what size, and what came of it, and stops where the facts stop.

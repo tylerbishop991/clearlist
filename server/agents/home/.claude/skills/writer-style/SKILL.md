@@ -1,3 +1,8 @@
+---
+name: writer-style
+description: Plain style: words to cut, tense, numbers, punctuation.
+---
+
 # Skill: style
 
 Plain, specific, consistent. The page should read as if a careful person wrote it about their own work.

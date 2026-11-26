@@ -1,3 +1,8 @@
+---
+name: writer-rubric
+description: The self-review checklist applied to every line and the whole page before answering.
+---
+
 # Self-review rubric
 
 Apply this before answering. First every line, then the whole page. Each item is pass or fail. Fix every fail; if a line cannot be fixed from the facts, drop it.

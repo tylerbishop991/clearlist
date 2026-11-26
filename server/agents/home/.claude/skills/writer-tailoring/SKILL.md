@@ -1,3 +1,8 @@
+---
+name: writer-tailoring
+description: Reading the target job titles and choosing and ordering facts for them.
+---
+
 # Skill: tailoring to a job family
 
 A track is aimed at a family of job titles, not one posting. Tailoring decides which facts appear, in what order, and in whose vocabulary. It never changes what a fact says.

@@ -1,3 +1,8 @@
+---
+name: writer-skills-section
+description: Writing the grouped skills lines.
+---
+
 # Skill: the skills section
 
 The skills section is a lookup table. Recruiters and applicant tracking systems scan it for names. It lists what the person has used, by name, grouped so the names this job family cares about are found first.

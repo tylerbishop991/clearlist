@@ -40,7 +40,7 @@ test('the Claude client: bank first and cached, the skill second, a JSON schema,
   const body = sent[0];
   assert.equal(body.model, 'claude-opus-5-5');
   assert.equal(body.system[0].text, 'BANK');
-  assert.match(body.system[1].text, /^You are Clearlist's writer agent\. Your only task:[\s\S]*Do nothing else\.[\s\S]*SKILL$/, "the step's own agent, its one task, then the skill");
+  assert.equal(body.system[1].text, 'SKILL', 'the API route sends the agent instructions it is given');
   await assert.rejects(c.call('anything', { skill: '', bank: '', user: '', schema: {} }), /no agent runs the step "anything"/);
   assert.deepEqual(body.system[0].cache_control, { type: 'ephemeral' });
   assert.deepEqual(body.output_config, { effort: 'high', format: { type: 'json_schema', schema: { type: 'object' } } });

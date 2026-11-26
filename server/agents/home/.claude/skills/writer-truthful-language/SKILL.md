@@ -1,3 +1,8 @@
+---
+name: writer-truthful-language
+description: The verb-strength ladder and words that inflate ownership.
+---
+
 # Skill: truthful language
 
 A résumé line is a claim the person signs. The reader assumes the strongest plain meaning of every word. Your job is to make the strongest plain meaning exactly as strong as the fact.
