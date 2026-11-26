@@ -544,6 +544,8 @@ root.addEventListener('click', (e) => { const b = e.target.closest('button[data-
 // Download tuned: the chosen base tuned for this job's saved posting. The copy's id is kept here, so
 // "I applied" on this job (on this page) records exactly that copy as the résumé sent.
 const tuned = {};
+// A different résumé picked: the tailored result below it no longer applies.
+root.addEventListener('change', (e) => { const s = e.target.closest('select[data-res-base]'); if (!s) return; const p = s.parentElement.parentElement.querySelector('.tailored'); if (p) p.remove(); });
 root.addEventListener('click', async (e) => {
   const b = e.target.closest('button[data-res-dl]'); if (!b || b.disabled) return;
   const sel = b.parentElement.querySelector('select[data-res-base]');
@@ -568,16 +570,16 @@ root.addEventListener('click', async (e) => {
   const old = box.parentElement.querySelector('.tailored'); if (old) old.remove();
   try {
     const out = await post('/api/tune/tailor', { base: sel.value, job: b.dataset.key });
-    tuned[b.dataset.key] = out.id;
     const panel = document.createElement('div');
     panel.className = 'tailored';
     panel.setAttribute('role', 'status');
     const h = document.createElement('p'); h.className = 'tlh';
-    h.textContent = out.tailored && out.changes.length ? 'Tailored for this job: ' + out.moved + ' moved' + (out.swapped.length ? ', ' + out.swapped.length + ' swapped in' : '') : 'Your page already fits this posting: kept as it is.';
+    h.textContent = out.tailored ? 'Tailored for this job: ' + out.moved + ' moved' + (out.swapped.length ? ', ' + out.swapped.length + ' swapped in' : '') : 'Your page already fits this posting: kept as it is.';
     panel.append(h);
-    if (out.changes.length) { const ul = document.createElement('ul'); for (const c of out.changes.slice(0, 6)) { const li = document.createElement('li'); li.textContent = c; ul.append(li); } panel.append(ul); }
+    if (out.tailored && out.changes.length) { const ul = document.createElement('ul'); for (const c of out.changes.slice(0, 6)) { const li = document.createElement('li'); li.textContent = c; ul.append(li); } panel.append(ul); }
     const a = document.createElement('a'); a.className = 'cb'; a.href = '/tune/file/' + out.id; a.textContent = 'Download it';
-    const n = document.createElement('small'); n.textContent = ' Only lines you approved, in a new order' + (out.swaps.length ? ', plus ' + out.swaps.length + ' approved wording swap(s)' : '') + '.';
+    a.addEventListener('click', () => { tuned[b.dataset.key] = out.id; });
+    const n = document.createElement('small'); n.textContent = ' Made only from lines you approved' + (out.swapped.length ? ' (including ' + out.swapped.length + ' from your other versions)' : '') + (out.swaps.length ? ', plus ' + out.swaps.length + ' approved wording swap(s)' : '') + '.';
     panel.append(a, n);
     box.after(panel);
     b.textContent = 'Tailored';

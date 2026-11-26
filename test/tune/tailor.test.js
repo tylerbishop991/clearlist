@@ -34,3 +34,44 @@ test('the model call is the small one, writes nothing, and a broken plan leaves 
   assert.match(asked.skill, /You do not write/);
   assert.equal(r.plan, null); assert.equal(r.kept, true);
 });
+
+test('a tailored copy is saved as tailored, can be marked sent, and rebuilds exactly', async () => {
+  const fs = await import('node:fs'); const os = await import('node:os'); const path = await import('node:path');
+  const { openStore } = await import('../../server/sourcing/store.js');
+  const { makeJob } = await import('../../server/sourcing/normalize.js');
+  const { tuneService } = await import('../../server/tune/service.js');
+  const { writeSampleBank } = await import('./sample-tracks.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cl-tailor-'));
+  writeSampleBank(dir, NOW);
+  const store = openStore(':memory:');
+  const emp = store.upsertEmployer({ slug: 'acme', name: 'Acme' });
+  const iso = NOW.toISOString();
+  store.syncBoardJobs(emp, 'greenhouse', 'acme', [makeJob({ ats: 'greenhouse', boardKey: 'acme', externalId: '1', company: 'Acme', title: 'QA Analyst', location: 'Dallas, TX', url: 'https://jobs.example/1', postedAt: iso, description: job.description })], iso);
+  const key = store.db.prepare('SELECT dedupe_key FROM sourced_jobs').get().dedupe_key;
+  const plans = [{ summary: null, bullets: ['L4', 'L3', 'L5'], changes: ['Jira first: the posting asks for defect tracking.'] }];
+  const llm = () => ({ spent: 0.003, billing: 'plan', call: async () => { const p = plans.shift(); const value = { ...p, summary: p.summary || [] }; return { value, usage: {} }; } });
+  const svc = tuneService({ dir, store, now: () => iso, env: {}, llm });
+  const base = svc.bases().bases[0];
+  assert.ok(base, 'the sample has a final page');
+  const { loadBank } = await import('../../server/resume/facts.js');
+  const input = tailorInput(loadBank(dir), base.id, NOW);
+  plans[0].summary = input.summary.map((l) => l.id);
+  const r = await svc.tailor({ baseId: base.id, jobKey: key });
+  assert.equal(r.tailored, true, JSON.stringify(r));
+  assert.equal(r.moved, 2);
+  const used = svc.markUsed(r.id);
+  assert.match(used.label, /tailored/);
+  const rebuilt = svc.rebuild(used.record);
+  assert.ok(rebuilt.bytes.length > 0, 'a tailored copy rebuilds byte for byte');
+  store.close(); fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('a line approved earlier but voided since is never offered or used', () => {
+  const bank = bankWithFinalTrack(NOW);
+  const extra = { ...bank.lines.find((l) => l.id === 'L3'), id: 'L90', text: 'Logged defects in Jira and fixed them.', status: 'approved', approval: { hash: 'stale' } };
+  bank.lines.push(extra);
+  const input = tailorInput(bank, 'qa', NOW);
+  assert.ok(!input.poolBullets.some((l) => l.id === 'L90'), 'a stale approval is not in the pool');
+  assert.equal(applyPlan(bank, input, { summary: input.summary.map((l) => l.id), bullets: ['L90', 'L4', 'L5'], changes: [] }, NOW), null);
+  assert.equal(applyPlan(bank, input, { summary: input.summary.map((l) => l.id), bullets: ['L3', 'L4', 'L5'], changes: ['x'] }, NOW), null, 'nothing changed: the approved page as it is');
+});

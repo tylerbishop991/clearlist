@@ -176,24 +176,36 @@ export function tuneService({ dir, store, now = () => new Date().toISOString(), 
    * among lines you approved (tailor.js); then the usual approved swaps apply and the copy is checked and
    * kept for download like any tuned copy. If its plan breaks a rule, the page stays in its own order.
    */
+  const tailoring = new Set();
   async function tailor({ baseId, jobKey }) {
     if (!llm) throw bad('tailoring is not set up here');
+    const key = `${baseId}|${jobKey}`;
+    if (tailoring.size >= 2 || tailoring.has(key)) throw bad('already tailoring; wait for it to finish', 429);
+    tailoring.add(key);
+    try { return await tailorOnce({ baseId, jobKey }); } finally { tailoring.delete(key); }
+  }
+  async function tailorOnce({ baseId, jobKey }) {
     const l = loaded();
     if (!l.bank) throw bad(l.problem || 'no résumé bank');
     const base = baseById(baseId);
     const j = job(jobKey);
     if (!j) throw bad('that job is not in your list', 404);
     if (!String(j.description || '').trim()) throw bad('this posting has no description saved; open the job and paste it there');
-    const client = llm({ model: TAILOR_MODEL, capUsd: 0.5 });
-    const { plan } = await tailorForJob({ bank: l.bank, trackId: base.id, job: j, llm: client, now: new Date(now()) });
+    let client, plan;
+    try {
+      client = llm({ model: TAILOR_MODEL, capUsd: 0.5 });
+      ({ plan } = await tailorForJob({ bank: l.bank, trackId: base.id, job: j, llm: client, now: new Date(now()) }));
+    } catch (err) { throw bad(`the tailoring model didn't answer: ${String(err.message || err).slice(0, 300)}`, err.status || 502); }
     const bytes = plan ? buildDocx(plan.model) : base.bytes;
     const jdText = textOf(j.description);
     const out = tune({ base: bytes, jdText, approvals: files.approvals() });
     if (!out.report.checks.ok) throw bad(`the copy failed its safety check: ${[...out.report.checks.problems, ...out.report.checks.unexpectedWords.map((w) => `unexpected word "${w}"`)].join('; ')}`, 409);
     const swaps = out.report.applied.map((a) => ({ job: a.jobSays, resume: a.youSay }));
-    const name = fileName(`${base.name} tailored`, j.company);
-    const id = files.saveTemp(out.bytes, base.bytes, { baseId: base.id, baseName: base.name, sha: base.sha, copySha: sha256(out.bytes), jobKey: j.key, company: j.company || null, swaps, jdText, fileName: name, tailored: Boolean(plan) });
-    return { id, fileName: name, swaps, tailored: Boolean(plan), changes: plan?.changes || [], moved: plan?.moved || 0, swapped: plan?.swapped || [], usage: client.spent || 0, billing: client.billing || 'api' };
+    // The tailored page is this copy's base: the Résumé sent record names it as tailored, and a rebuild reproduces it.
+    const baseName = plan ? `${base.name} tailored` : base.name;
+    const name = fileName(baseName, j.company);
+    const id = files.saveTemp(out.bytes, bytes, { baseId: plan ? `${base.id}-tailored` : base.id, baseName, sha: sha256(bytes), copySha: sha256(out.bytes), jobKey: j.key, company: j.company || null, swaps, jdText, fileName: name, tailored: Boolean(plan), tailoredFrom: plan ? base.sha : null });
+    return { id, fileName: name, swaps, tailored: Boolean(plan), changes: plan ? plan.changes : [], moved: plan?.moved || 0, swapped: plan?.swapped || [], usage: client.spent || 0, billing: client.billing || 'api' };
   }
   const fileName = (baseName, company) => `${baseName} - ${company || 'tuned'}`.replace(/[^\w .()-]+/g, '').trim().slice(0, 80) + '.docx';
 

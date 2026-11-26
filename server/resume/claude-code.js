@@ -92,7 +92,7 @@ export function createClaudeCode({ exe = undefined, model = MODEL, capUsd = 2.5,
   return {
     get billing() { return billing; },
     get spent() { return spent; },
-    async call(step, { skill, bank, user, schema, effort = 'high' }) {
+    async call(step, { skill, bank, user, schema, effort = 'high', timeoutMs = undefined }) {
       if (!bin) throw new SetupError('Claude Code was not found on this PC. Install the Claude desktop app (or Claude Code), sign in, then try again. Nothing was used.');
       const left = capUsd - spent;
       if (left <= 0.01) throw new BudgetError(`stopped before "${step}": this run has used $${spent.toFixed(2)} of its $${capUsd.toFixed(2)} cap`);
@@ -123,7 +123,7 @@ export function createClaudeCode({ exe = undefined, model = MODEL, capUsd = 2.5,
         }
         const input = `Here is the person's bank:\n\n${bank}\n\n---\n\n${user}`;
         let out;
-        try { out = await run(bin, args, { input, cwd, env: childEnv }); } catch (e) {
+        try { out = await run(bin, args, { input, cwd, env: childEnv, ...(timeoutMs ? { timeoutMs } : {}) }); } catch (e) {
           if (e?.code === 'ENOENT') throw new SetupError(`Claude Code was not found at ${bin}. Install or update the Claude desktop app, then try again. Nothing was used.`);
           throw e;
         }

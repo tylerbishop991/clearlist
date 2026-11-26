@@ -4,6 +4,8 @@
 // keeps the page the same length or shorter, and builds the page from your approved text.
 
 import { trackPage } from '../resume/tracks.js';
+import { approvalProblem } from '../resume/lines.js';
+import { pageText } from '../resume/compose.js';
 import { estimateLines, PAGE_LINES } from './build.js';
 
 export const TAILOR_MODEL = 'claude-haiku-5-5';
@@ -42,7 +44,7 @@ const byId = (bank) => new Map((bank.lines || []).map((l) => [l.id, l]));
 const slot = (l) => `${l.roleId || ''}/${l.sectionId || ''}`;
 
 /** What the model sees: the page's lines and the other approved lines it may swap in, by id. */
-export function tailorInput(bank, trackId) {
+export function tailorInput(bank, trackId, now = new Date()) {
   const t = (bank.tracks || []).find((x) => x.id === trackId);
   if (!t) throw Object.assign(new Error('no such résumé'), { status: 404 });
   const lines = byId(bank);
@@ -50,9 +52,14 @@ export function tailorInput(bank, trackId) {
   const summary = pick(t.summaryIds), bullets = pick(t.bulletIds);
   const slots = new Set(bullets.map(slot));
   const onPage = new Set([...t.summaryIds || [], ...t.bulletIds || []]);
-  const approved = (l) => l.status === 'approved' && !onPage.has(l.id);
+  // Only lines that are approved and still pass today (no fact since rejected, no edit since approval).
+  const approved = (l) => l.status === 'approved' && !onPage.has(l.id) && !approvalProblem(bank, l, now);
   const poolBullets = (bank.lines || []).filter((l) => l.kind === 'bullet' && approved(l) && slots.has(slot(l)));
-  const poolSummary = (bank.lines || []).filter((l) => l.kind === 'summary' && approved(l));
+  // A summary line may only draw on jobs this page shows (or on no job, like years or skills).
+  const roles = new Set(bullets.map((l) => l.roleId).filter(Boolean));
+  const factRole = new Map((bank.facts || []).map((f) => [f.id, f.roleId || null]));
+  const scoped = (l) => (l.factIds || []).every((id) => id === 'YEARS' || !factRole.get(id) || roles.has(factRole.get(id)));
+  const poolSummary = (bank.lines || []).filter((l) => l.kind === 'summary' && approved(l) && scoped(l));
   const roleName = (l) => { const r = (bank.roles || []).find((x) => x.id === l.roleId); const s = r?.sections?.find((x) => x.id === l.sectionId); return `${r ? `${r.title}, ${r.employer}` : l.roleId}${s ? ` / ${s.label}` : ''}`; };
   return { t, summary, bullets, poolBullets, poolSummary, roleName };
 }
@@ -87,20 +94,23 @@ export function applyPlan(bank, input, plan, now = new Date()) {
   const count = (ids) => { const m = new Map(); for (const id of ids) { const k = slot(lines.get(id)); m.set(k, (m.get(k) || 0) + 1); } return [...m].sort().join(';'); };
   if (count(b) !== count(bullets.map((l) => l.id))) return null;
   const copy = { ...bank, tracks: (bank.tracks || []).map((x) => (x.id === t.id ? { ...x, summaryIds: s, bulletIds: b } : x)) };
-  let before, after;
-  try { before = trackPage(bank, t.id, { preview: true, now }).model; after = trackPage(copy, t.id, { preview: true, now }).model; } catch { return null; }
+  let before, after, check;
+  try { before = trackPage(bank, t.id, { preview: true, now }).model; check = trackPage(copy, t.id, { preview: true, now }); after = check.model; } catch { return null; }
+  // The new layout must pass every page rule (no voided line, no broken "only true next to" pair, no draft text).
+  if ((check.problems || []).length || /\[DRAFT /.test(pageText(after))) return null;
   if (estimateLines(after) > Math.max(PAGE_LINES, estimateLines(before))) return null; // never runs over a page it fit on
   const was = new Set([...t.summaryIds || [], ...t.bulletIds || []]);
   const swapped = [...s, ...b].filter((id) => !was.has(id)).map((id) => lines.get(id).text);
   const moved = b.filter((id, i) => was.has(id) && (t.bulletIds || [])[i] !== id).length;
-  return { summaryIds: s, bulletIds: b, model: after, changes: (plan.changes || []).map((c) => String(c).slice(0, 240)).slice(0, 12), moved, swapped };
+  if (!moved && !swapped.length) return null; // nothing changed: the approved page as it is
+  return { summaryIds: s, bulletIds: b, model: after, changes: (Array.isArray(plan.changes) ? plan.changes : []).map((c) => String(c).slice(0, 240)).slice(0, 12), moved, swapped };
 }
 
 /** Run it: one Haiku call, then the checks above. Throws only on setup or call errors. */
 export async function tailorForJob({ bank, trackId, job, llm, now = new Date() }) {
-  const input = tailorInput(bank, trackId);
+  const input = tailorInput(bank, trackId, now);
   const user = tailorAsk(input, job);
-  const { value, usage } = await llm.call('tailor', { skill: TAILOR_SKILL, bank: 'You are re-ranking an approved résumé for one job. The page and the posting are in the message below.', user, schema: TAILOR_SCHEMA, effort: 'low', maxTokens: 2000 });
+  const { value, usage } = await llm.call('tailor', { skill: TAILOR_SKILL, bank: 'You are re-ranking an approved résumé for one job. The page and the posting are in the message below.', user, schema: TAILOR_SCHEMA, effort: 'low', maxTokens: 2000, timeoutMs: 90 * 1000 });
   const plan = applyPlan(bank, input, value, now);
   return { plan, usage, kept: !plan };
 }
