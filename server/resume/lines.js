@@ -74,10 +74,11 @@ export function checkLine(bank, line, now = new Date()) {
     errors.push(...r.errors); flags.push(...r.flags);
   } else if (line.kind === 'skills') {
     // Words of a method, against what the confirmed facts say (claim and quote), ignoring "and", "or" and "testing" alone.
-    const said = [...usable(bank).values()].filter((f) => f.kind !== 'exclusion').map((f) => `${f.claim || ''} ${f.source?.quote || ''}`.toLowerCase()).join(' \n ');
+    const said = [...usable(bank).values()].filter((f) => f.kind !== 'exclusion').map((f) => `${f.claim || ''} ${f.source?.quote || ''}`.toLowerCase());
     const statedMethod = (item) => {
-      const ws = item.toLowerCase().replace(/^(?:and|or)\s+/, '').split(/[^a-z0-9#+-]+/).filter((w) => w && !['and', 'or', 'the', 'a', 'of'].includes(w));
-      return ws.length > 0 && ws.every((w) => new RegExp(`\\b${w.replace(/[^a-z0-9]/g, '')}`).test(said));
+      const ws = item.toLowerCase().replace(/^(?:and|or)\s+/, '').split(/[^a-z0-9]+/).filter((w) => w && !['and', 'or', 'the', 'a', 'of'].includes(w));
+      if (!ws.length) return false;
+      return said.some((t) => !/\b(?:no|not|never|without)\b/.test(t) && ws.every((w) => new RegExp(`\\b${w}\\b`).test(t)));
     };
     // An allowlist: every item must name a tool a confirmed fact names (or a broader name for one).
     for (const item of skillItems(text)) {

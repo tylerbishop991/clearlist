@@ -418,13 +418,14 @@ test('a new version is told what saved postings for its titles ask for, and only
   assert.equal(titleMatches('Senior QA Analyst II', ['QA Analyst']), true);
   assert.equal(titleMatches('Data Analyst', ['QA Analyst']), false);
   const desc = 'Requirements: experience with Jenkins and Postman. Strong SQL skills required for this role, with test automation experience in a regulated environment.';
-  const rows = ['QA Analyst', 'QA Analyst II', 'Data Analyst'].map((title) => ({ title, company: 'Acme', description: desc }));
-  let sql = '';
-  const db = { prepare: (q) => { sql = q; return { all: () => rows }; } };
+  const rows = ['QA Analyst', 'QA Analyst II', 'Data Analyst', 'QA Analyst'].map((title, i) => ({ id: i + 1, title, company: 'Acme', dedupe_key: i === 3 ? 'k1' : `k${i + 1}` }));
+  const sqls = [];
+  const db = { prepare: (q) => { sqls.push(q); return { all: () => rows, get: () => ({ description: desc }) }; } };
   const r = postingTerms(db, ['QA Analyst'], vocabFor(bankWithFinalTrack(new Date(NOW))), { min: 2 });
-  assert.equal(r.postings, 2, 'only matching titles count');
-  assert.match(sql, /closed_at IS NULL/, 'open postings only');
-  assert.doesNotMatch(sql, /\?|\$\{/, 'no values in the query: titles are matched in code');
+  assert.equal(r.postings, 2, 'only matching titles count, and the same posting on two boards counts once');
+  assert.match(sqls[0], /closed_at IS NULL/, 'open postings only');
+  assert.doesNotMatch(sqls[0], /\?|\$\{/, 'no values in the listing query: titles are matched in code');
+  assert.doesNotMatch(sqls[0], /description\s*(,|FROM)/i, 'descriptions are read only for matching titles');
   assert.ok(r.terms.some((t) => t.term === 'Jenkins' && t.postings === 2), JSON.stringify(r.terms));
   const { draftTracks } = await import('../../server/resume/agent.js');
   let asked = '';
@@ -432,4 +433,22 @@ test('a new version is told what saved postings for its titles ask for, and only
   await draftTracks({ bank: bankWithFinalTrack(new Date(NOW)), llm, now: new Date(NOW), only: { name: 'QA two', targets: ['QA Analyst'], postingTerms: r } });
   assert.match(asked, /Terms these postings use \(2 saved postings[^)]*\): .*Jenkins \(2\)/);
   assert.match(asked, /only where a confirmed fact backs it/);
+});
+
+test('dates you set stay honest: a past end is never wiped to Present, sections sit inside the job, no duplicates', async () => {
+  const C = await boot();
+  const set = (body) => C.req('POST', '/api/resume/role', body);
+  assert.equal((await set({ id: 'qa', sections: [{ id: 'sre', label: 'Pre-production support alongside QA' }] })).status, 200, 'sections alone keep the job dates');
+  assert.deepEqual([C.bank().roles.find((r) => r.id === 'qa').start, C.bank().roles.find((r) => r.id === 'qa').end], ['2022-03', '2026-04']);
+  assert.equal((await set({ id: 'qa', start: '2022-03', end: '2026-04', sections: [{ id: 'sre', label: 'Pre-production support', start: '2021-01', end: '2022-06' }] })).status, 400, 'a section before the job started');
+  assert.equal((await set({ id: 'qa', start: '2022-03', end: '2026-04', sections: [{ id: 'sre', label: 'A' }, { id: 'sre', label: 'B' }] })).status, 400, 'one section twice');
+  const { saveBank } = await import('../../server/resume/facts.js');
+  const b = C.bank(); b.roles.find((r) => r.id === 'qa').end = '2026'; saveBank(C.dir, b);
+  assert.match((await set({ id: 'qa', start: '2022-03', end: null })).text, /add the month to the end date \(2026\)/);
+  // A section with no end of its own ends with the job, not "Present".
+  const { compose } = await import('../../server/resume/compose.js');
+  const b2 = C.bank(); const qa = b2.roles.find((r) => r.id === 'qa'); qa.end = '2026-04'; qa.sections = [{ id: 'sre', label: 'Release checks', start: '2025-01', end: null }];
+  const line = b2.lines.find((l) => l.sectionId === 'sre');
+  const m = compose(b2, { headline: 'x', summary: [], bullets: [{ roleId: 'qa', sectionId: 'sre', text: line.text }], skills: [] }, new Date(NOW));
+  assert.equal(m.roles[0].sections[0].label, 'Release checks, Jan 2025 – Apr 2026');
 });

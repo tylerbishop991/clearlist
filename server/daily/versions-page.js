@@ -28,7 +28,8 @@ export function plainChecks(errors = [], flags = []) {
     if ((x = m.match(/^"(.+?)" is not a tool any confirmed fact names/))) return [`"${x[1]}" isn't a tool any of your confirmed notes name.`];
     if ((x = m.match(/^starts with "(.+?)"/))) return [`Starts with "${x[1]}": make sure it doesn't claim more than you did.`];
     if ((x = m.match(/^"(.+?)" adds no information/))) return [`"${x[1]}" adds nothing; you could cut it.`];
-    if (/^rests on (?:three|four) or more facts$/.test(m)) return ['Combines four or more notes: it may be two tasks in one line.'];
+    if (/^rests on three or more facts$/.test(m)) return null;
+    if (/^rests on four or more facts$/.test(m)) return ['Combines four or more notes: it may be two tasks in one line.'];
     return [m.charAt(0).toUpperCase() + m.slice(1) + '.'];
   };
   for (const e of errors) { const s = say(e); if (s) fix.push(...s); }
@@ -282,7 +283,7 @@ document.addEventListener('submit', (e) => {
   if (f.matches('form[data-roleform]')) {
     e.preventDefault();
     const sections = [...f.querySelectorAll('.vsecrow')].map((row) => ({ id: row.querySelector('[name=id]').value || undefined, label: row.querySelector('[name=label]').value, start: row.querySelector('[name=start]').value || null, end: row.querySelector('[name=end]').value || null })).filter((s) => s.id || s.label.trim());
-    return send('/api/resume/role', { id: f.dataset.roleform, start: f.elements.start.value || null, end: f.elements.end.value || null, ...(f.querySelector('.vsecs') ? { sections } : {}) }, 'Dates saved', f.querySelector('button[type=submit]'));
+    return send('/api/resume/role', { id: f.dataset.roleform, start: f.querySelector('.vjdates [name=start]').value || null, end: f.querySelector('.vjdates [name=end]').value || null, ...(f.querySelector('.vsecs') ? { sections } : {}) }, 'Dates saved', f.querySelector('button[type=submit]'));
   }
   if (f.matches('form[data-rewordform]')) { e.preventDefault(); store.set('clearlist.vrow', f.dataset.rewordform); return send('/api/resume/reword', { id: f.dataset.rewordform, text: f.text.value }, 'Saved your wording: accept it when you are happy', f.querySelector('button[type=submit]')); }
 });

@@ -51,11 +51,12 @@ export function pageParagraphs(model) {
 /**
  * About how many lines the page takes when printed (US letter, 0.6 in top and bottom margins, 0.7 in sides,
  * Calibri 10.5): roughly 100 characters to a body line, 94 to a bullet, a heading or a paragraph gap as a
- * fraction of a line. An estimate for "will this fit on one page", not a render. A page holds about 55 (calibrated against rendered pages).
+ * fraction of a line. An estimate for "will this fit on one page", not a render. Measured 2026-11-25 against rendered pages: 47 → 7.2-7.6 in, 57 → 9.3 in, 69 → 10.7 in of 9.8 in usable; 60 (about 9.4 in) leaves a margin, since a false "fits" is the costly mistake.
  */
-export const PAGE_LINES = 55;
+export const PAGE_LINES = 60;
 export function estimateLines(model) {
-  const wrap = (s, w) => Math.max(1, Math.ceil(String(s).length / w));
+  // Word-wrap loses a few characters a line; every paragraph adds 2 pt after (about 0.15 line).
+  const wrap = (s, w) => Math.max(1, Math.ceil(String(s).length / (w * 0.95))) + 0.15;
   let n = 2.2 + wrap(model.header.headline || '', 100) + wrap(model.header.contact.join(' · '), 100) + (model.header.availability ? 1 : 0);
   const head = () => { n += 1.6; };
   if (model.summary.length) { head(); n += wrap(model.summary.join(' '), 100) + 0.3; }
@@ -71,7 +72,7 @@ export function estimateLines(model) {
   if (model.education.length) { head(); for (const e of model.education) n += wrap(`${e.credential}, ${e.school} (${e.dates})`, 100) + 0.3; }
   if (model.certifications.length) { head(); for (const c of model.certifications) n += wrap(c, 94); }
   if (model.skills.length) { head(); for (const s of model.skills) n += wrap(s, 100) + 0.3; }
-  return Math.round(n);
+  return Math.ceil(n);
 }
 
 /** The .docx bytes for a composed page. */

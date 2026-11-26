@@ -38,7 +38,7 @@ export function compose(bank, page, now = new Date()) {
       roleId: r.id, employer: r.employer, title: r.title, location: r.location || '', dates: dateRange(r),
       bullets: bullets.filter((b) => b.roleId === r.id && !b.sectionId).map((b) => b.text),
       // A section with its own dates shows them after its label ("SRE coverage, Apr 2025 – Apr 2026"), unless the label already says them.
-      sections: (r.sections || []).map((s) => ({ id: s.id, label: s.start && !/\b(19|20)\d\d\b/.test(s.label) ? `${s.label}, ${dateRange(s)}` : s.label, bullets: bullets.filter((b) => b.roleId === r.id && b.sectionId === s.id).map((b) => b.text) })).filter((s) => s.bullets.length),
+      sections: (r.sections || []).map((s) => ({ id: s.id, label: s.start && !/\b(19|20)\d\d\b/.test(s.label) ? `${s.label}, ${dateRange({ start: s.start, end: s.end || r.end })}` : s.label, bullets: bullets.filter((b) => b.roleId === r.id && b.sectionId === s.id).map((b) => b.text) })).filter((s) => s.bullets.length),
     })).filter((r) => r.bullets.length || r.sections.length),
     projects: bullets.filter((b) => b.roleId === PROJECTS).map((b) => b.text),
     education: roles.filter((r) => r.kind === 'education').map((r) => ({ roleId: r.id, school: r.employer, credential: r.title,

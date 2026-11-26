@@ -77,7 +77,7 @@ export function rewriteBrief(bank, track, now = new Date()) {
   let printed = null;
   try { printed = estimateLines(trackPage(bank, track.id, { preview: true, now }).model); } catch { printed = null; }
   const over = printed != null && printed > PAGE_LINES;
-  const fit = over ? `It came to about ${words} words and about ${printed} printed lines: OVER one page (a page holds about ${PAGE_LINES}). Cut it to fit before anything else.` : words < PAGE_WORDS.min ? `It came to about ${words} words, with room left on the page.` : `It came to about ${words} words${printed != null ? ` and about ${printed} of ${PAGE_LINES} printed lines` : ''}.`;
+  const fit = over ? `It came to about ${words} words and about ${printed} printed lines: OVER one page (a page holds about ${PAGE_LINES}). Cut it to fit before anything else.` : (printed != null ? printed < PAGE_LINES * 0.75 : words < PAGE_WORDS.min) ? `It came to about ${words} words, with room left on the page.` : `It came to about ${words} words${printed != null ? ` and about ${printed} of ${PAGE_LINES} printed lines` : ''}.`;
   const bullets = lines.filter((l) => l.kind === 'bullet');
   const avg = bullets.length ? Math.round(bullets.reduce((n, l) => n + l.text.split(/\s+/).length, 0) / bullets.length) : 0;
   return [`This replaces their current draft of this version. ${fit} It has ${bullets.length} bullets averaging ${avg} words. Make it better, not longer: reuse its approved lines word for word where they still fit; fix lines whose checks failed with the smallest change; work left-out facts into existing bullets where they add real detail, or into new bullets only within the template's cap.`,
@@ -162,7 +162,7 @@ export async function draftTracks({ bank: previous, llm, now = new Date(), onSte
     let lines = null;
     try { lines = estimateLines(trackPage(bank, made[made.length - 1], { preview: true, now }).model); } catch { lines = null; }
     if (lines != null && lines > PAGE_LINES) notes.push(`"${d.name}" runs to about ${lines} printed lines, over one page (about ${PAGE_LINES}): rewrite it to cut`);
-    else if (words < PAGE_WORDS.min) notes.push(`"${d.name}" came to about ${words} words, with room left on the page: confirming more facts would fill it`);
+    else if (lines != null ? lines < PAGE_LINES * 0.75 : words < PAGE_WORDS.min) notes.push(`"${d.name}" came to about ${words} words, with room left on the page: confirming more facts would fill it`);
   }
   if ((value.tracks || []).length > room) notes.push(`${(value.tracks || []).length - room} more track(s) proposed than you have room for (at most ${maxTracks(bank)})`);
   return { bank, tracks: made, added, notes, usage };

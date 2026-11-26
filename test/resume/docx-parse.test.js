@@ -57,3 +57,13 @@ test('the one-page check: a short page fits; the same page with two dozen long b
   const big = { ...model, roles: model.roles.map((r, i) => (i ? r : { ...r, bullets: [...r.bullets, ...Array(12).fill(long), ...Array(12).fill(long)] })) };
   assert.ok(estimateLines(big) > PAGE_LINES, `padded page is ${estimateLines(big)} lines`);
 });
+
+test('the line estimate is pinned to measured pages: 7.6 in fits, 9.3 in fits, 10.7 in does not', () => {
+  // Shapes of three pages rendered on 2026-11-25 (made-up words, same lengths): bullets per page and their lengths.
+  const page = (n, len) => ({ header: { name: 'Sam Sample', headline: 'QA Analyst | Backend testing', contact: ['Dallas, TX', 'sam@example.com'] },
+    summary: ['x'.repeat(330)], roles: [{ title: 'QA Analyst', employer: 'Acme', location: 'Frisco, TX', dates: 'Mar 2022 – Apr 2026', bullets: Array(n).fill('y'.repeat(len)), sections: [] }],
+    projects: [], education: [{ credential: 'B.S.', school: 'Example University', dates: 'Dec 2026' }], certifications: [], skills: ['Tools: ' + 'z'.repeat(80), 'Data: ' + 'z'.repeat(60)] });
+  assert.ok(estimateLines(page(6, 150)) <= PAGE_LINES, 'a short page');
+  assert.ok(estimateLines(page(10, 170)) <= PAGE_LINES, 'the 9.3 in page');
+  assert.ok(estimateLines(page(13, 185)) > PAGE_LINES, 'the 10.7 in page');
+});

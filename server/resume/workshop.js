@@ -217,7 +217,10 @@ export function workshop({ dir, llm, propose, draft, terms = null, now = () => n
       if (typeof v !== 'string' || !/^(19|20)\d\d-(0[1-9]|1[0-2])$/.test(v)) throw bad(`${what} must be a month and year (YYYY-MM)`);
       return v;
     };
-    const s0 = ym(start, 'the start', { required: role.kind !== 'education' }), e0 = ym(end, 'the end');
+    // Not sent = keep. A blank end means "present" only for a job that had no end; a year-only end needs its month.
+    const s0 = start === undefined ? role.start : ym(start, 'the start', { required: role.kind !== 'education' });
+    if (end === null && /^\d{4}$/.test(role.end || '')) throw bad(`add the month to the end date (${role.end})`);
+    const e0 = end === undefined ? role.end : ym(end, 'the end');
     if (s0 && e0 && e0 < s0) throw bad('the end is before the start');
     role.start = s0; role.end = e0;
     if (sections !== undefined) {
@@ -228,15 +231,18 @@ export function workshop({ dir, llm, propose, draft, terms = null, now = () => n
         const label = typeof s?.label === 'string' ? s.label.replace(/\s+/g, ' ').trim() : '';
         if (!label) { if (s?.id && used.has(s.id)) throw bad(`the section "${(role.sections || []).find((x) => x.id === s.id)?.label || s.id}" has lines: give it a label`); continue; }
         if (label.length > 80) throw bad('a section label is at most 80 characters');
+        if (s.id && out.some((x) => x.id === s.id)) throw bad('a section is listed twice');
         const old = s.id ? (role.sections || []).find((x) => x.id === s.id) : null;
         let id = old ? old.id : label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24) || 'section';
         for (let i = 2; !old && [...(role.sections || []), ...out].some((x) => x.id === id); i++) id = `${id.replace(/-\d+$/, '')}-${i}`;
         const ss = ym(s.start, `${label}: the start`), se = ym(s.end, `${label}: the end`);
         if (ss && se && se < ss) throw bad(`${label}: the end is before the start`);
         if (se && !ss) throw bad(`${label}: give a start with the end`);
+        if (ss && ((s0 && /^\d{4}-\d{2}$/.test(s0) && ss < s0) || (e0 && /^\d{4}-\d{2}$/.test(e0) && (ss > e0 || (se && se > e0))))) throw bad(`${label}: its dates must sit inside the job's`);
         out.push({ id, label, ...(ss ? { start: ss, end: se } : {}) });
       }
-      for (const id of used) if (!out.some((x) => x.id === id)) throw bad('a section with lines under it can\'t be removed here');
+      const had = new Set((role.sections || []).map((x) => x.id));
+      for (const id of used) if (had.has(id) && !out.some((x) => x.id === id)) throw bad('a section with lines under it can\'t be removed here');
       role.sections = out;
     }
   });
@@ -463,11 +469,11 @@ export function workshop({ dir, llm, propose, draft, terms = null, now = () => n
       if (!n || n.length > 60) throw bad('name the version (up to 60 characters), for example App Support');
       if (!ts.length || ts.some((x) => x.length > 80)) throw bad('name at least one job title it is aimed at');
       only = { name: n, targets: ts, ...(replace ? { replace: String(replace) } : {}) };
-      // What real postings for these titles ask for (read-only from the job store); never blocks a draft.
-      if (terms) { try { const pt = terms(ts, loadBank(dir)); if (pt?.postings) only.postingTerms = pt; } catch { /* the writer works without them */ } }
     }
     if (run?.state === 'running') throw bad('an AI step is already running', 409);
     assertUnlocked(dir);
+    // What real postings for these titles ask for (read-only from the job store), from five or more postings; never blocks a draft.
+    if (only && terms) { try { const pt = terms(only.targets, loadBank(dir)); if (pt?.postings >= 5) only.postingTerms = pt; } catch { /* the writer works without them */ } }
     const bank0 = loadBank(dir);
     const p = shapeProblems(bank0);
     if (p.length) throw bad(`fix the bank first (nothing was sent): ${p[0]}`);
