@@ -177,7 +177,7 @@ function writingGrade(t, rv) {
 
 /** How this version does against the real open postings the matcher gives it (server/resume/grade.js). */
 function postingsGrade(g, all) {
-  if (!all) return '';
+  if (!all) return `<section class="vgroup vpost" id="postings" aria-labelledby="v-post"><h2 id="v-post" class="vgh">Against real job postings</h2><p class="vnote">Checking this version against the open postings in your job list. Refresh in a few seconds to see it.</p></section>`;
   if (!g || !g.postings) return `<section class="vgroup vpost" id="postings" aria-labelledby="v-post"><h2 id="v-post" class="vgh">Against real job postings</h2><p class="vnote">None of the ${all.graded} open entry and mid-level postings in your job list matched this version best, so there is nothing to grade it on yet.</p></section>`;
   const chips = (xs) => xs.map((x) => `<li><span>${esc(x.term)}</span><b class="num">${x.postings}</b></li>`).join('');
   if (g.coverage == null) return `<section class="vgroup vpost" id="postings" aria-labelledby="v-post"><h2 id="v-post" class="vgh">Against real job postings</h2><p class="vnote">The ${plural(g.postings, 'posting')} this version matches best state no required skills Clearlist can read, so there is no coverage to show.</p></section>`;
