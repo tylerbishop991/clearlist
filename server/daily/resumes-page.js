@@ -4,6 +4,7 @@
 // attributes (CSP): widths are SVG attributes.
 import { esc, safeUrl, pageLayout as layout, plural } from './render.js';
 import { aiCallText, aiMode } from '../resume/llm.js';
+import { runCard, RUN_JS, RUN_CSS } from './run-status.js';
 
 /** What a finished run used: a bill for the API, a share of the plan for Claude Code. */
 export const costNote = (run) => (run.billing === 'plan' ? ` Ran on your Claude plan (about $${Number(run.spent || 0).toFixed(2)} of usage, no API charge).` : run.billing === 'console' ? ` Ran through Claude Code on a Console account: billed about $${Number(run.spent || 0).toFixed(2)}.` : ` Cost $${Number(run.spent || 0).toFixed(2)}.`);
@@ -52,12 +53,11 @@ ${t.targets.length ? `<p class="rchips">${t.targets.slice(0, 4).map((x) => `<spa
 }
 
 function newVersionCard(run) {
-  const runNote = run ? `<p class="rrun ${esc(run.state)}" data-run="${esc(run.state)}" role="status">${esc(run.message)}${run.state !== 'running' ? costNote(run) : ''}${run.track && run.state === 'done' ? ` <a href="/resumes/version/${esc(encodeURIComponent(run.track))}">Open it side by side</a>` : ''}</p>` : '';
   return `<article class="rv rnew" id="new" aria-labelledby="r-new"><div class="rvbody"><header><h2 id="r-new"><span class="rplus">${ICON.plus}</span>New version</h2></header>
 <p class="rmeta">Name it and say which job titles it's for. ${aiMode() === 'api' ? 'One AI call (up to $2.50)' : 'One run of the résumé agent on your Claude plan'} writes the whole résumé from what you confirmed; then you go through it beside your original.</p>
 <form class="rform" data-version><label for="r-vname">Name</label><input id="r-vname" name="name" maxlength="60" placeholder="App Support" autocomplete="off">
 <label for="r-vt">Job titles, one per line</label><textarea id="r-vt" name="targets" rows="2" maxlength="500" placeholder="Application Support Analyst&#10;Production Support Analyst"></textarea>
-<div class="rbtns"><button class="cb" type="submit">Write this version</button></div></form>${runNote}</div></article>`;
+<div class="rbtns"><button class="cb" type="submit">Write this version</button></div></form></div></article>`;
 }
 
 function uploadForm(replace) {
@@ -109,6 +109,7 @@ ${sent.length > 50 ? '<p class="rnote">Showing the newest 50.</p>' : ''}${sent.l
   const body = `<style nonce="${nonce}">${CSS}</style><div class="board resumes">
 <div class="rhero"><div><h1>Résumés</h1><p class="sub">Your versions, each one beside your original. Open one to go through it line by line.</p></div><a class="cb" href="#new" data-focus-new>${ICON.plus}New version</a></div>
 <dl class="rstats">${stats.map(([n, l, c]) => `<div class="${c}"><dt>${esc(l)}</dt><dd class="num">${esc(n)}</dd></div>`).join('')}</dl>
+${runCard(model.run, model.run && model.run.state !== 'running' ? costNote(model.run) : '')}
 <div class="rlayout"><div class="rmain"><h2 class="rsech">Your versions</h2>${grid}${claimed}${sentList}${old}${copilot.problem ? `<p class="rnote">Older Resume Copilot copies: ${esc(copilot.problem)}</p>` : ''}</div>
 <aside class="raside" aria-label="Your original and your details">${originalCard(model.original, model.toConfirm || 0)}${detailsCard(model.identity)}</aside></div></div>`;
   return layout({ title: 'Résumés', active: '/resumes', status, nav, now, body, nonce, theme: 'clean', script: JS });
@@ -171,12 +172,9 @@ document.addEventListener('click', async (e) => {
   store.set('clearlist.toast', { msg: 'Taken back: it is no longer added to tuned résumés.' });
   location.reload();
 });
-if (document.querySelector('[data-run="running"]')) {
-  const tick = async () => { try { const r = await (await fetch('/api/resume/run')).json(); if (r.run && r.run.state !== 'running') return location.reload(); } catch {} setTimeout(tick, 3000); };
-  setTimeout(tick, 3000);
-}`;
+${RUN_JS}`;
 
-const CSS = `
+const CSS = `${RUN_CSS}
 .resumes { --ink:#101114; --muted:#5A5F6B; --line:#E6E8ED; --soft:#F6F7F9; --ok:#0B5A3C; --okbg:#E6F6EE; --warn:#6B4500; --warnbg:#F5EAD3; --shadow:0 1px 2px rgba(16,17,20,.04), 0 10px 28px -16px rgba(16,17,20,.18); }
 .resumes .rhero { display:flex; justify-content:space-between; align-items:flex-end; gap:12px 20px; flex-wrap:wrap; }
 .resumes .rhero h1 { margin:0; text-wrap:balance; } .resumes .rhero .sub { margin:8px 0 0; text-wrap:pretty; }

@@ -179,7 +179,10 @@ test('New version: one capped AI call writes exactly one version for the titles 
   assert.equal(run.track, 'app-support');
   assert.deepEqual(seen, { name: 'App Support', targets: ['Application Support Analyst'] });
   assert.equal(C.calls[0].capUsd, 2.5);
-  assert.match((await C.req('GET', '/resumes')).text, /href="\/resumes\/version\/app-support">Open it side by side<\/a>/);
+  const tab = (await C.req("GET", "/resumes")).text;
+  assert.match(tab, /<section class="runcard done" data-run="done"/, "the finished run is the first thing on the tab");
+  assert.match(tab, /href="\/resumes\/version\/app-support#todo">Review the new lines<\/a>/);
+  assert.match(tab, /<time data-run-time datetime="[^"]+">/, "says when it finished");
 });
 
 test('Build steps: confirm a fact, save roles, reword a line (it replaces the old one on the page), approve it, approve the page', async () => {

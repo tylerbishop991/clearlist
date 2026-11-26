@@ -7,6 +7,7 @@
 // Every value goes through esc(); no style attributes (CSP): sizes are SVG attributes.
 import { esc, pageLayout as layout, plural } from './render.js';
 import { paper, costNote } from './resumes-page.js';
+import { runCard, RUN_JS, RUN_CSS } from './run-status.js';
 import { aiCallText, aiMode } from '../resume/llm.js';
 
 const KIND = { headline: 'Header line', summary: 'Summary', bullet: 'Bullet', skills: 'Skills line' };
@@ -78,7 +79,7 @@ const ICON = {
   arrow: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-5-5l5 5-5 5"/></svg>',
 };
 const words = (ws) => ws.map((x) => (x.added ? `<mark title="Not in your original">${esc(x.w)}</mark>` : esc(x.w))).join('');
-const runLine = (run) => (run ? `<p class="vrun ${esc(run.state)}" data-run="${esc(run.state)}" role="status">${esc(run.message)}${run.state !== 'running' ? costNote(run) : ''}</p>` : '');
+const runLine = (run) => runCard(run, run && run.state !== 'running' ? costNote(run) : '');
 
 /** A ring showing how much is decided (SVG attributes only). */
 function ring(done, total) {
@@ -287,12 +288,9 @@ document.addEventListener('submit', (e) => {
   }
   if (f.matches('form[data-rewordform]')) { e.preventDefault(); store.set('clearlist.vrow', f.dataset.rewordform); return send('/api/resume/reword', { id: f.dataset.rewordform, text: f.text.value }, 'Saved your wording: accept it when you are happy', f.querySelector('button[type=submit]')); }
 });
-if (document.querySelector('[data-run="running"]')) {
-  const tick = async () => { try { const r = await (await fetch('/api/resume/run')).json(); if (r.run && r.run.state !== 'running') return location.reload(); } catch {} setTimeout(tick, 3000); };
-  setTimeout(tick, 3000);
-}`;
+${RUN_JS}`;
 
-const CSS = `
+const CSS = `${RUN_CSS}
 .vers { --ink:#101114; --muted:#5A5F6B; --line:#E6E8ED; --soft:#F6F7F9; --ok:#0B5A3C; --okbg:#E6F6EE; --warn:#6B4500; --warnbg:#F5EAD3; --bad:#8A2B1D; --badbg:#FDE4E1; --blue:#1F3F8C; --bluebg:#E3ECFB; --shadow:0 1px 2px rgba(16,17,20,.04), 0 10px 28px -16px rgba(16,17,20,.18); }
 .vers [hidden] { display:none !important; }
 .vers .crumbs { font-size:13px; color:var(--muted); margin:0 0 8px; padding:0; } .vers .crumbs a { color:var(--ink); }

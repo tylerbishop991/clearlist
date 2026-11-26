@@ -10,6 +10,7 @@ import { addLine, setLineStatus, approvalProblem } from './lines.js';
 import { trackPage, approvePage } from './tracks.js';
 import { pageWords, PAGE_WORDS } from './agent.js';
 import { estimateLines, PAGE_LINES } from '../tune/build.js';
+import { STEPS } from '../daily/run-status.js';
 import { unzip, partsOf } from '../tune/docx.js';
 import { lemma } from './vocab.js';
 import { aiMode } from './llm.js';
@@ -480,7 +481,8 @@ export function workshop({ dir, llm, propose, draft, terms = null, now = () => n
     if (kind === 'propose' && !knownSources(dir).length) throw bad('add your notes first');
     if (kind === 'draft' && !(bank0.goals?.targetRoles || []).length) throw bad('say which roles you are aiming for first');
     if (only && !only.replace && (bank0.tracks || []).some((x) => x.name.toLowerCase() === only.name.toLowerCase())) throw bad(`you already have a version named ${only.name}`);
-    run = { kind, state: 'running', message: kind === 'propose' ? 'Reading your résumé and notes…' : only ? `${only.replace ? 'Rewriting' : 'Writing'} the ${only.name} version…` : 'Drafting résumés…', spent: 0, at: now().toISOString(), track: null };
+    const steps = STEPS[kind] || STEPS.version;
+    run = { kind, name: only?.name || null, replace: only?.replace || null, step: steps[0], state: 'running', message: kind === 'propose' ? 'Reading your résumé and notes…' : only ? `${only.replace ? 'Rewriting' : 'Writing'} the ${only.name} version…` : 'Drafting résumés…', spent: 0, at: now().toISOString(), track: null };
     const mine = run;
     (async () => {
       let client = null;
@@ -488,22 +490,28 @@ export function workshop({ dir, llm, propose, draft, terms = null, now = () => n
         await withLock(dir, async () => {
           const bank = loadBank(dir);
           client = llm({ capUsd: cap });
+          mine.step = steps[1];
           if (kind === 'propose') {
             const out = await propose({ sources: readSources(knownSources(dir)), llm: client, previous: bank });
             saveBank(dir, out.bank);
             mine.message = `${out.added} new fact(s) to review${out.conflicts?.length ? `; ${out.conflicts.length} for you to decide` : ''}.`;
           } else {
             const out = await draft({ bank, llm: client, only, onStep: (s) => { mine.message = only ? `Writing the ${only.name} version…` : `Drafting: ${s}`; } });
+            mine.step = steps[2];
             saveBank(dir, out.bank);
+            // How the result prints: the line estimate the version page shows.
+            if (out.tracks[0]) { try { const pg = trackPage(out.bank, out.tracks[0], { preview: true, now: now() }); mine.fit = { lines: estimateLines(pg.model), pageLines: PAGE_LINES }; } catch { /* no fit line */ } }
             mine.track = out.tracks[0] || null;
-            mine.message = only ? (out.tracks.length ? `The ${only.name} version is ready: ${out.added} new line(s) to review.` : `No ${only.name} version came back: ${out.notes.join('; ') || 'nothing usable'}.`) : `${out.tracks.length} résumé(s) drafted, ${out.added} new line(s) to review.`;
+            const n = out.added === 1 ? '1 new line' : `${out.added} new lines`;
+            mine.message = only ? (out.tracks.length ? `${only.name} is ready: ${n} to review.` : `No ${only.name} version came back: ${out.notes.join('; ') || 'nothing usable'}.`) : `${out.tracks.length} résumé(s) drafted, ${out.added} new line(s) to review.`;
           }
         });
         mine.state = 'done';
       } catch (err) {
         mine.state = 'failed';
         mine.message = String(err.message || err).slice(0, 400);
-      } finally { mine.spent = client?.spent || 0; mine.billing = client ? (client.billing || 'api') : aiMode(); }
+      } finally {
+        mine.finishedAt = now().toISOString(); mine.spent = client?.spent || 0; mine.billing = client ? (client.billing || 'api') : aiMode(); }
     })();
     return { ...run };
   }
