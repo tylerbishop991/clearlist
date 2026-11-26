@@ -21,14 +21,14 @@ export function runCard(run, costText = '') {
     const steps = STEPS[run.kind] || STEPS.version;
     const at = Math.max(0, steps.indexOf(run.step));
     return `<section class="runcard running" data-run="running" data-run-at="${esc(run.at)}" role="status" aria-live="polite">
-<div class="runtop"><span class="runspin" aria-hidden="true"></span><div><b>${esc(what)}…</b><small><span data-run-elapsed>just started</span> · usually 2 to 5 minutes. You can leave this page: the result waits here.</small></div></div>
+<div class="runtop"><span class="runspin" aria-hidden="true"></span><div><b>${esc(what)}…</b><small><span data-run-elapsed>just started</span> · usually ${run.kind === 'review' ? 'about a minute' : '2 to 5 minutes'}. You can leave this page: the result waits here.</small></div></div>
 <div class="runbar" aria-hidden="true"><span></span></div>
 <ol class="runsteps">${steps.map((s, i) => `<li class="${i < at ? 'did' : i === at ? 'now' : ''}">${esc(s)}</li>`).join('')}</ol></section>`;
   }
   const dur = run.finishedAt ? took(secs(run.at, run.finishedAt)) : '';
   if (run.state === 'failed') {
     return `<section class="runcard failed" data-run="failed" data-run-at="${esc(run.at)}" role="alert"><div class="runtop">${ICON.warn}<div><b>${esc(what)} stopped</b><small>${esc(run.message)}${costText}</small></div></div>
-<div class="runacts">${run.replace ? `<button type="button" class="cb sm" data-rewrite="${esc(run.replace)}">Try again</button>` : ''}<button type="button" class="ob sm" data-run-dismiss>Dismiss</button></div></section>`;
+<div class="runacts">${run.kind === 'review' && run.track ? `<button type="button" class="cb sm" data-review="${esc(run.track)}">Try again</button>` : run.replace ? `<button type="button" class="cb sm" data-rewrite="${esc(run.replace)}">Try again</button>` : ''}<button type="button" class="ob sm" data-run-dismiss>Dismiss</button></div></section>`;
   }
   const fit = run.fit ? (run.fit.lines > run.fit.pageLines ? `<span class="runwarn">runs over one page (about ${run.fit.lines} of ${run.fit.pageLines} printed lines)</span>` : `fits one page (about ${run.fit.lines} of ${run.fit.pageLines} printed lines)`) : '';
   const facts = [run.finishedAt ? `Finished <time data-run-time datetime="${esc(run.finishedAt)}">${esc(run.finishedAt.slice(11, 16))} UTC</time>` : '', dur ? `took ${esc(dur)}` : '', fit].filter(Boolean).join(' · ');
@@ -75,7 +75,7 @@ export const RUN_JS = `
         try { sessionStorage.setItem('clearlist.run.finished', '1'); } catch {}
         const ok = r.run.state === 'done';
         document.title = (ok ? 'Ready: ' : 'Stopped: ') + base;
-        try { if (document.hidden && window.Notification && Notification.permission === 'granted') new Notification(ok ? 'Your résumé is ready' : 'The résumé run stopped', { body: r.run.message }); } catch {}
+        try { if (document.hidden && window.Notification && Notification.permission === 'granted') new Notification(ok ? (r.run.kind === 'review' ? 'Your grade is ready' : 'Your résumé is ready') : 'The run stopped', { body: r.run.message }); } catch {}
         return location.reload();
       }
     } catch {}
@@ -85,7 +85,7 @@ export const RUN_JS = `
 })();
 // Ask once, when a run starts, whether the browser may say when it is done.
 document.addEventListener('click', (e) => {
-  if (!e.target.closest('[data-rewrite], [data-run-start], form[data-version] button[type=submit]')) return;
+  if (!e.target.closest('[data-rewrite], [data-review], [data-run-start], form[data-version] button[type=submit]')) return;
   try { if (window.Notification && Notification.permission === 'default') Notification.requestPermission(); } catch {}
 }, true);
 `;

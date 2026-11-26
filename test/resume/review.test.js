@@ -15,7 +15,8 @@ test('the reviewer keeps only quotes that are really on the page, and one score 
   assert.equal(r.dropped, 1);
   assert.equal(r.criteria.find((c) => c.id === 'results').score, null, 'a score outside 1 to 4 is not counted');
   assert.equal(r.total, 4);
-  assert.equal(r.max, 4, 'the maximum counts only graded criteria');
+  assert.equal(r.max, 36, 'always out of 36');
+  assert.equal(r.ungraded, 8, 'and says how many were not graded');
   assert.equal(r.criteria.find((c) => c.id === 'skills').reason, 'Not graded.');
 });
 
@@ -52,5 +53,25 @@ test('a review runs in the background, is saved beside the bank, and goes stale 
   assert.ok(fs.existsSync(path.join(dir, 'resume', 'reviews.json')));
   w.setIdentity({ name: 'Sam Q. Sample', contact: ['Dallas, TX'] });
   assert.equal(w.reviews().qa.stale, true, 'an edited page shows its grade as out of date');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('quotes: hyphens kept, fragments and cross-line or non-verbatim quotes dropped', () => {
+  const page = '# Sam\n## Experience\n- Built end-to-end tests in T-SQL for 2021-2023 releases.\n- Logged defects in Jira.';
+  const r = cleanReview({ overall: '', criteria: [{ id: 'verbs', score: 3, evidence: ['end-to-end tests in T-SQL', 'the', 'tes', 'regression tests in T SQL', 'Logged defects in Jira.', 'releases. Logged defects'], reason: '', fix: '' }] }, page);
+  assert.deepEqual(r.criteria[0].evidence, ['end-to-end tests in T-SQL', 'Logged defects in Jira.']);
+  assert.equal(r.dropped, 4);
+});
+
+test('a damaged reviews.json is ignored, never a broken page', async () => {
+  const fs = await import('node:fs'); const os = await import('node:os'); const path = await import('node:path');
+  const { loadReviews, saveReview } = await import('../../server/resume/review.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cl-rvj-')); fs.mkdirSync(path.join(dir, 'resume'));
+  const f = path.join(dir, 'resume', 'reviews.json');
+  for (const bad of ['null', '[]', '{"qa":{}}', '{"qa":{"criteria":"x","at":1}}', 'not json']) { fs.writeFileSync(f, bad); assert.deepEqual(loadReviews(dir), {}, bad); }
+  fs.writeFileSync(f, 'null');
+  saveReview(dir, 'qa', { criteria: [], at: '2026-11-26T00:00:00Z', total: 0, max: 36, usage: { costUsd: 1 } });
+  assert.deepEqual(Object.keys(loadReviews(dir)), ['qa'], 'a save over a damaged file works');
+  assert.equal(loadReviews(dir).qa.usage, undefined);
   fs.rmSync(dir, { recursive: true, force: true });
 });

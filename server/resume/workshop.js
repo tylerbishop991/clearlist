@@ -11,9 +11,8 @@ import { trackPage, approvePage } from './tracks.js';
 import { pageWords, PAGE_WORDS } from './agent.js';
 import { estimateLines, PAGE_LINES } from '../tune/build.js';
 import { STEPS } from '../daily/run-status.js';
-import { gradeVersions } from './grade.js';
-import { reviewTrack, saveReview, loadReviews } from './review.js';
-import { pageHash } from './tracks.js';
+import { gradeVersionsAsync } from './grade.js';
+import { reviewTrack, saveReview, loadReviews, reviewKey } from './review.js';
 import { unzip, partsOf } from '../tune/docx.js';
 import { lemma } from './vocab.js';
 import { aiMode } from './llm.js';
@@ -537,6 +536,8 @@ export function workshop({ dir, llm, propose, draft, terms = null, postings = nu
         mine.step = steps[1];
         const r = await reviewTrack({ bank: loadBank(dir), trackId: t.id, llm: client, now: now() });
         mine.step = steps[2];
+        const missing = r.criteria.filter((c) => c.score == null).length;
+        if (missing) throw new Error(`the reviewer left ${missing} of ${r.criteria.length} criteria ungraded; nothing was saved. Try again.`);
         saveReview(dir, t.id, r);
         mine.message = `${t.name} graded: ${r.total} of ${r.max} on the career-center rubric.`;
         mine.state = 'done';
@@ -559,23 +560,35 @@ export function workshop({ dir, llm, propose, draft, terms = null, postings = nu
       const t = (bank.tracks || []).find((x) => x.id === id);
       if (!t) continue;
       let stale = true;
-      try { stale = pageHash(bank, t, now()) !== r.pageHash; } catch { stale = true; }
+      try { stale = reviewKey(bank, t, now()) !== r.pageHash; } catch { stale = true; }
       out[id] = { ...r, stale };
     }
     return out;
   }
 
-  /** How each version does against real open postings (see grade.js); cached until the bank changes or for 10 minutes. */
+  /**
+   * How each version does against real open postings (see grade.js). Never blocks a request: it returns the
+   * last grade (or null the first time) and, when the bank changed or 10 minutes passed, regrades in the
+   * background a few postings at a time.
+   */
+  let grading = null;
   function grade() {
     if (!postings) return null;
     let stamp = '';
-    try { stamp = String(fs.statSync(R(dir, 'bank.json')).mtimeMs); } catch { return null; }
-    if (graded && graded.key === stamp && Date.now() - graded.at < 10 * 60 * 1000) return graded.value;
-    let value = null;
-    try { value = gradeVersions(loadBank(dir), postings(), { now: now() }); } catch { value = null; }
-    graded = { key: stamp, at: Date.now(), value };
-    return value;
+    try { stamp = String(fs.statSync(R(dir, 'bank.json')).mtimeMs); } catch { return graded?.value || null; }
+    const fresh = graded && graded.key === stamp && Date.now() - graded.at < 10 * 60 * 1000;
+    if (!fresh && !grading) {
+      let bank, rows;
+      try { bank = loadBank(dir); rows = postings(); } catch { return graded?.value || null; }
+      grading = gradeVersionsAsync(bank, rows, { now: now() })
+        .then((value) => { graded = { key: stamp, at: Date.now(), value }; })
+        .catch(() => { graded = { key: stamp, at: Date.now(), value: graded?.value || null }; })
+        .finally(() => { grading = null; });
+    }
+    return graded?.value || null;
   }
+  /** For tests and the first page load: wait for a grade in progress. */
+  const gradeSettled = () => grading || Promise.resolve();
 
-  return { grade, reviews, state, setIdentity, setRole, setGoals, setFact, setLine, confirmAll, reword, approve, addNotes, upload, original, compare, start, get run() { return run; } };
+  return { grade, gradeSettled, reviews, state, setIdentity, setRole, setGoals, setFact, setLine, confirmAll, reword, approve, addNotes, upload, original, compare, start, get run() { return run; } };
 }

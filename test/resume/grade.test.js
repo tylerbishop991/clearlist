@@ -29,3 +29,24 @@ test('no postings or no versions: an empty grade, never a throw', () => {
   assert.deepEqual(gradeVersions(bankWithFinalTrack(NOW), [], { now: NOW }), { graded: 0, skippedSenior: 0, tracks: {} });
   assert.deepEqual(gradeVersions({ ...bankWithFinalTrack(NOW), tracks: [] }, [post('QA Analyst', 'Jenkins', 'x')], { now: NOW }).tracks, {});
 });
+
+test('the grade never holds up a request: first call returns at once, the result arrives in the background', async () => {
+  const fs = await import('node:fs'); const os = await import('node:os'); const path = await import('node:path');
+  const { workshop } = await import('../../server/resume/workshop.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cl-grade-')); fs.mkdirSync(path.join(dir, 'resume'));
+  fs.writeFileSync(path.join(dir, 'resume', 'bank.json'), JSON.stringify(bankWithFinalTrack(NOW)));
+  let reads = 0;
+  const w = workshop({ dir, postings: () => { reads++; return [post('QA Analyst', 'Experience with Jenkins and Terraform', 'a')]; }, now: () => NOW });
+  assert.equal(w.grade(), null, 'nothing yet, and no wait');
+  await w.gradeSettled();
+  assert.equal(w.grade().tracks.qa.postings, 1);
+  assert.equal(reads, 1, 'cached until the bank changes');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('coverage counts what the version shows; "have" counts what your notes back', () => {
+  const g = gradeVersions(bankWithFinalTrack(NOW), [post('QA Analyst', 'Experience with Jenkins and Terraform', 'a')], { now: NOW });
+  const t = g.tracks.qa;
+  assert.ok(t.coverage <= t.have, `${t.coverage} <= ${t.have}`);
+  assert.equal(t.have, 50, 'Jenkins yes, Terraform no');
+});
