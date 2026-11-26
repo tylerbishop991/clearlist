@@ -503,7 +503,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
 
   // ---------- Tune résumé (hidden page; server/tune) ----------
   // Its files live in <data>/tune, apart from the job store: the daily run never reads or writes them.
-  const tuner = tuneService({ dir, store, now, settings: () => { try { return loadSettings({ dir }); } catch { return {}; } } });
+  const tuner = tuneService({ dir, store, now, settings: () => { try { return loadSettings({ dir }); } catch { return {}; } }, llm: (o) => llmFactory(o) });
   // Building and editing résumés (the Résumés tab): one workshop per bank folder, so an AI step's
   // progress survives between requests. A new bank starts in the data folder (or settings.resumeDir).
   const workshops = new Map();
@@ -591,7 +591,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     }
   }
   async function postTune(req, res, op) {
-    const body = await readBody(req, op === 'run' || op === 'save' || op === 'brief' ? TUNE_BODY : MAX_BODY);
+    const body = await readBody(req, op === 'run' || op === 'save' || op === 'brief' || op === 'tailor' ? TUNE_BODY : MAX_BODY);
     if (op === 'pairing') {
       tuner.setPairing(body.job, body.resume, body.decision);
       return json(res, 200, { ok: true });
@@ -600,6 +600,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     if (op === 'claim') { const s = tuner.setClaim(body.text, body.have); return json(res, 200, { ok: true, claimed: s.claimed.length }); }
     const a = tuneArgs(body);
     if (op === 'save') return json(res, 200, { ok: true, ...tuner.save(a) });
+    if (op === 'tailor') return json(res, 200, { ok: true, ...(await tuner.tailor({ baseId: a.baseId, jobKey: a.jobKey })) });
     if (op === 'brief') { const b = tuner.run(a); return json(res, 200, { ok: true, html: renderTuneBrief({ base: b.base, report: b.report }) }); }
     const r = tuner.run(a);
     return json(res, 200, { ok: true, html: renderTuneResult({ base: r.base, report: r.report, job: a.jobKey ? tuner.job(a.jobKey) : null }) });
@@ -657,7 +658,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         const pm = url.pathname.match(/^[/]api[/]profile[/](adopt|preview|save|restore)$/);
         if (pm) return await postProfile(req, res, pm[1]);
         if (url.pathname === '/api/learned') return await postLearned(req, res);
-        const tm = url.pathname.match(/^[/]api[/]tune(?:[/](save|pairing|used|brief|claim))?$/);
+        const tm = url.pathname.match(/^[/]api[/]tune(?:[/](save|tailor|pairing|used|brief|claim))?$/);
         if (tm) return await postTune(req, res, tm[1] || 'run');
         const rm = url.pathname.match(/^[/]api[/]resume[/](goals|identity|role|skill|fact|line|reword|page|notes|run|upload|confirm-all)$/);
         if (rm) return await postResume(req, res, rm[1]);

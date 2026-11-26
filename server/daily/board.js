@@ -183,7 +183,7 @@ function resumePick(r, i, ctx, part) {
   if (!String(r.description || '').trim()) return `<p class="vres">Résumé to send: <a href="${href}">${esc(p.name)}</a>${p.fits ? '' : ' (nearest; none fits closely)'}</p>`;
   const id = `res-${part}-${i}`;
   const opts = ctx.bases.map((b) => `<option value="${esc(b.id)}" data-name="${esc(b.name)}"${b.id === p.id ? ' selected' : ''}>${esc(b.name)}${b.id === p.id ? (p.fits ? ' (best fit)' : ' (nearest)') : ''}</option>`).join('');
-  return `<div class="vres rpick"><label for="${id}">Résumé to send</label><select id="${id}" data-res-base>${opts}</select><button type="button" class="ob" data-res-dl data-key="${esc(r.dedupe_key)}">Download tuned</button><a href="${href}">See what changes</a></div>`;
+  return `<div class="vres rpick"><label for="${id}">Résumé to send</label><select id="${id}" data-res-base>${opts}</select><button type="button" class="ob" data-res-dl data-key="${esc(r.dedupe_key)}">Download tuned</button><button type="button" class="ob" data-res-tailor data-key="${esc(r.dedupe_key)}" title="Haiku re-orders your approved lines for this posting (a few seconds)">Tailor for this job</button><a href="${href}">See what changes</a></div>`;
 }
 
 // Today's résumé hub, beside the card on wide screens: the résumé the card's picker will send, the
@@ -556,6 +556,32 @@ root.addEventListener('click', async (e) => {
     b.textContent = 'Downloaded';
     toast('Tuned copy downloaded. Press I applied once you send it, and it is recorded as your Résumé sent.');
   } catch (err) { b.textContent = was; toast('Could not tune: ' + err.message); }
+  finally { b.disabled = false; }
+});
+// Tailor for this job: a quick model re-orders your approved lines for this posting; you see what moved, then download.
+root.addEventListener('click', async (e) => {
+  const b = e.target.closest('button[data-res-tailor]'); if (!b || b.disabled) return;
+  const box = b.parentElement;
+  const sel = box.querySelector('select[data-res-base]');
+  const was = b.textContent;
+  b.disabled = true; b.textContent = 'Tailoring…';
+  const old = box.parentElement.querySelector('.tailored'); if (old) old.remove();
+  try {
+    const out = await post('/api/tune/tailor', { base: sel.value, job: b.dataset.key });
+    tuned[b.dataset.key] = out.id;
+    const panel = document.createElement('div');
+    panel.className = 'tailored';
+    panel.setAttribute('role', 'status');
+    const h = document.createElement('p'); h.className = 'tlh';
+    h.textContent = out.tailored && out.changes.length ? 'Tailored for this job: ' + out.moved + ' moved' + (out.swapped.length ? ', ' + out.swapped.length + ' swapped in' : '') : 'Your page already fits this posting: kept as it is.';
+    panel.append(h);
+    if (out.changes.length) { const ul = document.createElement('ul'); for (const c of out.changes.slice(0, 6)) { const li = document.createElement('li'); li.textContent = c; ul.append(li); } panel.append(ul); }
+    const a = document.createElement('a'); a.className = 'cb'; a.href = '/tune/file/' + out.id; a.textContent = 'Download it';
+    const n = document.createElement('small'); n.textContent = ' Only lines you approved, in a new order' + (out.swaps.length ? ', plus ' + out.swaps.length + ' approved wording swap(s)' : '') + '.';
+    panel.append(a, n);
+    box.after(panel);
+    b.textContent = 'Tailored';
+  } catch (err) { b.textContent = was; toast('Could not tailor: ' + err.message); }
   finally { b.disabled = false; }
 });
 addEventListener('keydown', (e) => {

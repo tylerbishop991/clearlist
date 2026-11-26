@@ -6,6 +6,7 @@ import { loadBank } from '../resume/facts.js';
 import { trackPage, matchJob } from '../resume/tracks.js';
 import { buildDocx } from './build.js';
 import { tune } from './tuner.js';
+import { tailorForJob, TAILOR_MODEL } from './tailor.js';
 import { tuneFiles, sha256 } from './store.js';
 
 export const TEXT_MAX = 60000; // a long posting is ~15 KB
@@ -52,7 +53,7 @@ export function explain(best, next, name = (id) => id) {
   return out;
 }
 
-export function tuneService({ dir, store, now = () => new Date().toISOString(), settings = () => ({}), env = process.env }) {
+export function tuneService({ dir, store, now = () => new Date().toISOString(), settings = () => ({}), env = process.env, llm = null }) {
   const files = tuneFiles(dir, now);
 
   // The bank and its final pages, cached on bank.json's size and mtime plus the day (trackPage
@@ -170,6 +171,30 @@ export function tuneService({ dir, store, now = () => new Date().toISOString(), 
     const id = files.saveTemp(r.bytes, r.base.bytes, { baseId: r.base.id, baseName: r.base.name, sha: r.base.sha, copySha: sha256(r.bytes), jobKey: j?.key || null, company: j?.company || null, swaps, jdText: r.jdText, fileName: name });
     return { id, swaps, fileName: name };
   }
+  /**
+   * Tailor for this job: Haiku re-ranks the chosen final page for the job's saved posting, choosing only
+   * among lines you approved (tailor.js); then the usual approved swaps apply and the copy is checked and
+   * kept for download like any tuned copy. If its plan breaks a rule, the page stays in its own order.
+   */
+  async function tailor({ baseId, jobKey }) {
+    if (!llm) throw bad('tailoring is not set up here');
+    const l = loaded();
+    if (!l.bank) throw bad(l.problem || 'no résumé bank');
+    const base = baseById(baseId);
+    const j = job(jobKey);
+    if (!j) throw bad('that job is not in your list', 404);
+    if (!String(j.description || '').trim()) throw bad('this posting has no description saved; open the job and paste it there');
+    const client = llm({ model: TAILOR_MODEL, capUsd: 0.5 });
+    const { plan } = await tailorForJob({ bank: l.bank, trackId: base.id, job: j, llm: client, now: new Date(now()) });
+    const bytes = plan ? buildDocx(plan.model) : base.bytes;
+    const jdText = textOf(j.description);
+    const out = tune({ base: bytes, jdText, approvals: files.approvals() });
+    if (!out.report.checks.ok) throw bad(`the copy failed its safety check: ${[...out.report.checks.problems, ...out.report.checks.unexpectedWords.map((w) => `unexpected word "${w}"`)].join('; ')}`, 409);
+    const swaps = out.report.applied.map((a) => ({ job: a.jobSays, resume: a.youSay }));
+    const name = fileName(`${base.name} tailored`, j.company);
+    const id = files.saveTemp(out.bytes, base.bytes, { baseId: base.id, baseName: base.name, sha: base.sha, copySha: sha256(out.bytes), jobKey: j.key, company: j.company || null, swaps, jdText, fileName: name, tailored: Boolean(plan) });
+    return { id, fileName: name, swaps, tailored: Boolean(plan), changes: plan?.changes || [], moved: plan?.moved || 0, swapped: plan?.swapped || [], usage: client.spent || 0, billing: client.billing || 'api' };
+  }
   const fileName = (baseName, company) => `${baseName} - ${company || 'tuned'}`.replace(/[^\w .()-]+/g, '').trim().slice(0, 80) + '.docx';
 
   /**
@@ -246,5 +271,5 @@ export function tuneService({ dir, store, now = () => new Date().toISOString(), 
     });
     return { tracks, claimed, problem: null };
   }
-  return { setClaim, library, bases, recommend, recommendMany, job, run, save, markUsed, markUsedFor, rebuild, sent, temp: files.temp, setPairing: files.setPairing, approvals: files.approvals, cleanup: files.cleanup };
+  return { setClaim, library, bases, recommend, recommendMany, job, run, save, tailor, markUsed, markUsedFor, rebuild, sent, temp: files.temp, setPairing: files.setPairing, approvals: files.approvals, cleanup: files.cleanup };
 }

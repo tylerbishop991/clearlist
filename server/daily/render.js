@@ -440,6 +440,7 @@ body.clean main { max-width:1440px; } body.clean .top .in { max-width:1392px; } 
 .verdict .vres { margin:12px 0 0; font-size:14px; } .verdict .vres a { font-weight:600; color:inherit; text-underline-offset:3px; }
 .verdict .rpick { display:flex; flex-wrap:wrap; align-items:center; gap:8px 10px; } .verdict .rpick label { font-weight:600; } .verdict .rpick a { display:inline-flex; align-items:center; min-height:44px; }
 .verdict .rpick select { min-height:44px; max-width:100%; padding:0 10px; border:1px solid #C9CDD5; border-radius:10px; background:#FFFFFF; color:#101114; font:14px var(--sans); }
+.verdict .tailored { margin:10px 0 0; padding:10px 12px; border:1px solid #CBE5D8; border-radius:12px; background:#F4FBF7; font-size:13.5px; display:grid; gap:6px; } .verdict .tailored .tlh { margin:0; font-weight:700; } .verdict .tailored ul { margin:0; padding-left:18px; display:grid; gap:3px; color:#393D47; text-wrap:pretty; } .verdict .tailored .cb { justify-self:start; min-height:44px; display:inline-flex; align-items:center; } .verdict .tailored small { color:#5A5F6B; }
 .verdict .rpick select:focus-visible, .verdict .rpick .ob:focus-visible { outline:2px solid #101114; outline-offset:2px; }
 .verdict .rpick .ob { background:#FFFFFF; border-color:#CBE5D8; color:#101114; } .verdict .rpick .ob:hover { background:#F4FBF7; border-color:#8FCFB0; }
 .verdict .lchk { margin:0 0 12px; padding:10px 12px; border-radius:12px; background:#FFF4E5; border:1px solid #F5D0AC; color:#4A2A0A; font-size:14px; line-height:1.45; } .verdict .lchk b { color:#7A3A06; }
