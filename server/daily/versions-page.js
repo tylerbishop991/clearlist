@@ -163,6 +163,20 @@ function fill(t) {
 
 const GROUP = (r) => (r.kind === 'headline' ? 'Header' : r.kind === 'summary' ? 'Summary' : r.kind === 'skills' ? 'Skills' : r.where || 'Experience');
 
+/** How this version does against the real open postings the matcher gives it (server/resume/grade.js). */
+function postingsGrade(g, all) {
+  if (!all) return '';
+  if (!g || !g.postings) return `<section class="vgroup vpost" id="postings" aria-labelledby="v-post"><h2 id="v-post" class="vgh">Against real job postings</h2><p class="vnote">None of the ${all.graded} open entry and mid-level postings in your job list matched this version best, so there is nothing to grade it on yet.</p></section>`;
+  const chips = (xs) => xs.map((x) => `<li><span>${esc(x.term)}</span><b class="num">${x.postings}</b></li>`).join('');
+  const w = Math.max(0, Math.min(100, g.coverage || 0));
+  return `<section class="vgroup vpost" id="postings" aria-labelledby="v-post"><h2 id="v-post" class="vgh">Against real job postings</h2>
+<div class="vpgrid"><div class="vpscore"><b class="num">${g.coverage}%</b><small>of the required skills in ${plural(g.postings, 'posting')} this version matches best</small><svg class="vfillbar" viewBox="0 0 100 8" preserveAspectRatio="none" role="img" aria-label="${w}% covered"><rect width="100" height="8" rx="4" class="vfb-bg"/><rect width="${w}" height="8" rx="4" class="vfb-fg"/></svg></div>
+<div><p class="vplab">Skills they require that your confirmed notes don't have <small>(postings asking)</small></p>${g.gaps.length ? `<ul class="vpchips gap">${chips(g.gaps)}</ul><p class="vnote">If you've used one of these, confirm it as a fact on What we read (with where you used it) and rewrite this version. Never add one you haven't used.</p>` : '<p class="vnote">None: you have every required skill these postings name.</p>'}</div>
+${g.leftOut.length ? `<div><p class="vplab">Skills you have that this version leaves out</p><ul class="vpchips out">${chips(g.leftOut)}</ul><p class="vnote">A rewrite can add these: your notes back them.</p></div>` : ''}
+<div><p class="vplab">The postings it was graded on, by title</p><ul class="vpchips">${chips(g.titles)}</ul></div></div>
+<p class="vnote">Graded against ${all.graded} open entry and mid-level postings in your job list (${all.skippedSenior} senior, lead and manager postings left out). This shows what employers ask for; it doesn't predict callbacks.</p></section>`;
+}
+
 export function renderVersion({ status, nav, now, nonce, model }) {
   const { cmp, run } = model;
   const t = cmp.track;
@@ -192,6 +206,7 @@ ${groups.map(([g, rs]) => `<section class="vgroup" aria-label="${esc(g)}"><h2 cl
 ${removed.length ? `<section class="vgroup vleftg" aria-labelledby="v-removed"><h2 id="v-removed" class="vgh">Taken out in the rewrite · ${removed.length}</h2><p class="vnote">These lines were in the version before the rewrite and nothing in the new one replaces them.</p><ul class="vleft">${removed.map((o) => `<li><p>${esc(o.text)}</p><span>${esc(KIND[o.kind] || o.kind)}</span></li>`).join('')}</ul></section>` : ''}
 <p class="vkeys"><kbd>j</kbd> <kbd>k</kbd> move · <kbd>a</kbd> accept · <kbd>r</kbd> reject · <kbd>e</kbd> edit · <kbd>u</kbd> undo · <kbd>n</kbd> next to decide</p>
 ${cmp.left.length ? `<section class="vgroup vleftg" aria-labelledby="v-left"><h2 id="v-left" class="vgh">Left out of this version · ${cmp.left.length}</h2><ul class="vleft">${cmp.left.map((o) => `<li><p>${esc(o.text)}</p><span>${esc(o.section)}</span></li>`).join('')}</ul></section>` : ''}
+${postingsGrade(model.grade?.tracks?.[t.id], model.grade)}
 ${t.model ? `<section class="vgroup" aria-labelledby="v-page"><h2 id="v-page" class="vgh">The whole page</h2><div class="vsheet">${paper(t.model)}</div></section>` : ''}</div>`;
   return layout({ title: t.name, active: '/resumes', status, nav, now, body, nonce, theme: 'clean', script: JS });
 }
@@ -306,6 +321,12 @@ const CSS = `${RUN_CSS}
 .vers .vring { flex:none; } .vers .vring-bg { fill:none; stroke:#EEF0F3; stroke-width:6; } .vers .vring-fg { fill:none; stroke:var(--ok); stroke-width:6; stroke-linecap:round; } .vers .vring-t { font:700 11px var(--sans); fill:var(--ink); font-variant-numeric:tabular-nums; }
 .vers .vpill { display:inline-block; font:600 11px var(--mono); letter-spacing:.06em; text-transform:uppercase; border-radius:999px; padding:3px 9px; vertical-align:middle; background:#EEF0F3; color:#393D47; }
 .vers .vpill.confirmed, .vers .vpill.approved { background:var(--okbg); color:var(--ok); } .vers .vpill.proposed { background:var(--warnbg); color:var(--warn); } .vers .vpill.rejected { background:var(--badbg); color:var(--bad); }
+.vers .vpgrid { display:grid; grid-template-columns:minmax(180px, 240px) minmax(0,1fr); gap:16px 28px; align-items:start; } @media (max-width:700px) { .vers .vpgrid { grid-template-columns:minmax(0,1fr); } }
+.vers .vpscore { display:grid; gap:6px; } .vers .vpscore > b { font:700 34px var(--sans); color:var(--ink); line-height:1; } .vers .vpscore small { font-size:13px; color:var(--muted); text-wrap:pretty; }
+.vers .vplab { margin:0 0 6px; font-weight:600; font-size:13.5px; } .vers .vplab small { font-weight:400; color:var(--muted); }
+.vers .vpchips { margin:0; padding:0; list-style:none; display:flex; flex-wrap:wrap; gap:6px; } .vers .vpchips li { display:inline-flex; gap:6px; align-items:center; padding:4px 10px; border-radius:999px; background:#EEF0F3; font-size:13px; } .vers .vpchips b { font-size:12px; color:var(--muted); }
+.vers .vpchips.gap li { background:var(--warnbg); color:var(--warn); } .vers .vpchips.out li { background:var(--okbg); color:var(--ok); }
+.vers .vpost .vnote { margin:6px 0 0; } .vers .vpgrid > div:last-child { grid-column:1 / -1; }
 .vers .vrun { margin:14px 0 0; padding:10px 14px; border-radius:12px; background:#EEF0F3; color:var(--ink); font-size:14px; } .vers .vrun.failed { background:var(--badbg); color:var(--bad); } .vers .vrun.done { background:var(--okbg); color:var(--ok); }
 .vers .vinfo { margin:14px 0 0; padding:10px 14px; border-radius:12px; background:var(--bluebg); color:var(--blue); font-size:13.5px; overflow-wrap:anywhere; }
 .vers .vbanner { margin-top:14px; padding:10px 14px; border-radius:12px; background:var(--badbg); }

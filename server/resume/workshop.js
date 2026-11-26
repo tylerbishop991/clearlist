@@ -11,6 +11,7 @@ import { trackPage, approvePage } from './tracks.js';
 import { pageWords, PAGE_WORDS } from './agent.js';
 import { estimateLines, PAGE_LINES } from '../tune/build.js';
 import { STEPS } from '../daily/run-status.js';
+import { gradeVersions } from './grade.js';
 import { unzip, partsOf } from '../tune/docx.js';
 import { lemma } from './vocab.js';
 import { aiMode } from './llm.js';
@@ -151,7 +152,8 @@ const lineIdsOf = (t) => [t.headlineId, ...(t.summaryIds || []), ...(t.bulletIds
  * @param {{ dir: string, llm?: () => object, propose?: Function, draft?: Function, now?: () => Date }} o
  *   dir: the folder holding resume/bank.json. llm/propose/draft are injected so tests need no API.
  */
-export function workshop({ dir, llm, propose, draft, terms = null, now = () => new Date() }) {
+export function workshop({ dir, llm, propose, draft, terms = null, postings = null, now = () => new Date() }) {
+  let graded = null; // { key, at, value }
   let run = null; // the AI step in progress or last finished: { kind, state, message, spent, at }
 
   function state() {
@@ -516,5 +518,17 @@ export function workshop({ dir, llm, propose, draft, terms = null, now = () => n
     return { ...run };
   }
 
-  return { state, setIdentity, setRole, setGoals, setFact, setLine, confirmAll, reword, approve, addNotes, upload, original, compare, start, get run() { return run; } };
+  /** How each version does against real open postings (see grade.js); cached until the bank changes or for 10 minutes. */
+  function grade() {
+    if (!postings) return null;
+    let stamp = '';
+    try { stamp = String(fs.statSync(R(dir, 'bank.json')).mtimeMs); } catch { return null; }
+    if (graded && graded.key === stamp && Date.now() - graded.at < 10 * 60 * 1000) return graded.value;
+    let value = null;
+    try { value = gradeVersions(loadBank(dir), postings(), { now: now() }); } catch { value = null; }
+    graded = { key: stamp, at: Date.now(), value };
+    return value;
+  }
+
+  return { grade, state, setIdentity, setRole, setGoals, setFact, setLine, confirmAll, reword, approve, addNotes, upload, original, compare, start, get run() { return run; } };
 }

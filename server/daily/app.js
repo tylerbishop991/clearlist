@@ -511,7 +511,8 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     let settings = {};
     try { settings = loadSettings({ dir }); } catch { settings = {}; }
     const where = bankDir({ dir, settings }) || (typeof settings.resumeDir === 'string' && settings.resumeDir.trim() ? settings.resumeDir : dir);
-    if (!workshops.has(where)) workshops.set(where, resumeWorkshop({ dir: where, llm: llmFactory, propose, draft, terms: (targets, bank) => postingTerms(store.db, targets, vocabFor(bank)), now: () => new Date(now()) }));
+    if (!workshops.has(where)) workshops.set(where, resumeWorkshop({ dir: where, llm: llmFactory, propose, draft, terms: (targets, bank) => postingTerms(store.db, targets, vocabFor(bank)),
+      postings: () => store.db.prepare('SELECT title, company, description, dedupe_key FROM sourced_jobs WHERE closed_at IS NULL AND description IS NOT NULL AND length(description) > 200').all(), now: () => new Date(now()) }));
     return workshops.get(where);
   }
   async function postResume(req, res, op) {
@@ -787,7 +788,8 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
       if (vm) {
         let cmp;
         try { cmp = shop().compare(vm[1]); } catch (err) { if (err.status === 404) return send(res, 404, 'text/plain', 'No version with that name.'); throw err; }
-        return html(renderVersion({ ...page, model: { cmp, run: shop().run } }));
+        let grade = null; try { grade = shop().grade(); } catch { grade = null; }
+        return html(renderVersion({ ...page, model: { cmp, run: shop().run, grade } }));
       }
       if (url.pathname === '/resumes') {
         // Each part is optional: a résumé-bank or Resume Copilot problem shows on its own part.
@@ -799,7 +801,8 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         try { const w = shop(); original = w.original(); const st = w.state(); identity = st.identity;
           const byId = new Map(st.lines.map((l) => [l.id, l]));
           for (const t of st.tracks) progress[t.id] = { words: t.words, total: t.lineIds.length, todo: t.lineIds.filter((id) => { const l = byId.get(id); return !l || l.status !== 'approved' || l.stale; }).length }; toConfirm = st.facts.filter((f) => f.status === 'proposed').length + st.roles.filter((r) => (r.status || 'proposed') === 'proposed').length; run = w.run ? { ...w.run } : null; } catch { /* shown as no original */ }
-        return html(renderResumes({ ...page, model: { library, sent, copilot: resumesModel(), original, toConfirm, run, identity, progress } }));
+        let grade = null; try { grade = shop().grade(); } catch { grade = null; }
+        return html(renderResumes({ ...page, model: { library, sent, copilot: resumesModel(), original, toConfirm, run, identity, progress, grade } }));
       }
       if (url.pathname === '/tune') return html(renderTune({ ...page, model: tuneModel(url.searchParams) }));
       if (url.pathname === '/welcome') return html(renderWelcome({ ...page, model: welcomeModel() }));
