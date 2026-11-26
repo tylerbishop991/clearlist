@@ -5,7 +5,7 @@ import { createClaude, explainSetup, SetupError } from '../../server/resume/clau
 test('a call with no API key anywhere says how to add one, as a SetupError', async () => {
   const client = { messages: { stream: () => ({ finalMessage: async () => { throw new Error('Could not resolve authentication method. Expected either apiKey or authToken to be set.'); } }) } };
   const c = createClaude({ client });
-  await assert.rejects(c.call('t', { skill: 's', bank: 'b', user: 'u', schema: {} }), (e) => e instanceof SetupError && /ANTHROPIC_API_KEY/.test(e.message) && /Nothing was charged/.test(e.message));
+  await assert.rejects(c.call('tailor', { skill: 's', bank: 'b', user: 'u', schema: {} }), (e) => e instanceof SetupError && /ANTHROPIC_API_KEY/.test(e.message) && /Nothing was charged/.test(e.message));
   assert.equal(c.spent, 0);
 });
 

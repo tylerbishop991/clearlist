@@ -35,11 +35,13 @@ test('the Claude client: bank first and cached, the skill second, a JSON schema,
   const c = createClaude({ client, capUsd: 0.5 });
   assert.throws(() => createClaude({ client, capUsd: NaN }), /positive number/);
   assert.throws(() => createClaude({ client, capUsd: 0 }), /positive number/);
-  const r = await c.call('plan', { skill: 'SKILL', bank: 'BANK', user: 'U', schema: { type: 'object' }, effort: 'high' });
+  const r = await c.call('draft', { skill: 'SKILL', bank: 'BANK', user: 'U', schema: { type: 'object' }, effort: 'high' });
   assert.deepEqual(r.value, { ok: true });
   const body = sent[0];
   assert.equal(body.model, 'claude-opus-5-5');
-  assert.deepEqual(body.system.map((s) => s.text), ['BANK', 'SKILL']);
+  assert.equal(body.system[0].text, 'BANK');
+  assert.match(body.system[1].text, /^You are Clearlist's writer agent\. Your only task:[\s\S]*Do nothing else\.[\s\S]*SKILL$/, "the step's own agent, its one task, then the skill");
+  await assert.rejects(c.call('anything', { skill: '', bank: '', user: '', schema: {} }), /no agent runs the step "anything"/);
   assert.deepEqual(body.system[0].cache_control, { type: 'ephemeral' });
   assert.deepEqual(body.output_config, { effort: 'high', format: { type: 'json_schema', schema: { type: 'object' } } });
   assert.ok(!('fallbacks' in body) && !('betas' in body), 'no fallback attempts billed on top');
@@ -47,12 +49,12 @@ test('the Claude client: bank first and cached, the skill second, a JSON schema,
   assert.equal(r.usage.costUsd, costOf({ input_tokens: 2000, output_tokens: 1000, cache_read_input_tokens: 10000 }));
   assert.equal(Math.round(r.usage.costUsd * 1e4) / 1e4, 0.03);
   next = reply({ stop_reason: 'refusal', content: [], stop_details: { category: 'cyber' } });
-  await assert.rejects(c.call('write', { skill: '', bank: '', user: '', schema: {} }), /declined the "write" step \(cyber\)/);
+  await assert.rejects(c.call('review', { skill: '', bank: '', user: '', schema: {} }), /declined the "review" step \(cyber\)/);
   next = reply({ content: [{ type: 'text', text: 'not json' }] });
-  await assert.rejects(c.call('write', { skill: '', bank: '', user: '', schema: {} }), /not valid JSON/);
+  await assert.rejects(c.call('review', { skill: '', bank: '', user: '', schema: {} }), /not valid JSON/);
   next = reply({ usage: { output_tokens: 20000 } });
-  await c.call('audit', { skill: '', bank: '', user: '', schema: {}, maxTokens: 1000 }); // $0.40 spent on this one
-  await assert.rejects(c.call('audit', { skill: '', bank: '', user: '', schema: {}, maxTokens: 1000 }), BudgetError);
+  await c.call('extract', { skill: '', bank: '', user: '', schema: {}, maxTokens: 1000 }); // $0.40 spent on this one
+  await assert.rejects(c.call('extract', { skill: '', bank: '', user: '', schema: {}, maxTokens: 1000 }), BudgetError);
   assert.equal(costOf({ input_tokens: 1, iterations: [{ input_tokens: 1e6 }, { output_tokens: 1e6 }] }), 24, 'every attempt behind a fallback is billed');
   const c3 = createClaude({ client, capUsd: 2.5 });
   await assert.rejects(c3.call('extract', { skill: '', bank: '', user: 'x'.repeat(1200000), schema: {}, maxTokens: 64000 }), BudgetError, 'a huge input is counted before the call');

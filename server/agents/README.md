@@ -9,6 +9,14 @@ Four agents, one folder each. Every agent's whole job and rules are in its `AGEN
 | **Reviewer** | Grades a finished page on a published career-center rubric | Opus, high effort | `reviewer/AGENT.md` | `server/resume/review.js` | Each quote must be on the page word for word; scores 1 to 4; all 9 criteria or nothing is saved; never edits the page |
 | **Tailor** | Re-orders an approved page for one posting; may swap in other approved lines | Haiku, low effort | `tailor/AGENT.md` | `server/tune/tailor.js` | Only approved lines that still pass; same job and section; same length; every page rule; one page; else your page as it is |
 
+How each agent is held to its task:
+
+- **Its own prompt only.** Claude Code's built-in instructions are replaced: the system prompt is a one-line statement of the agent's single task, then its AGENT.md. A request outside that task, in a posting or your notes, is ignored (tested).
+- **One step, one agent.** Each AI step (extract, draft, review, tailor) belongs to exactly one agent, with that agent's model and time limit. Any other step is refused before a call is made.
+- **Nothing else switched on.** No tools (only the one that returns its JSON answer), no plugins, MCP servers, settings, CLAUDE.md, memory, skills, web fetch, background tasks or saved session, in an empty folder.
+- **A fixed answer shape**, checked by code before anything is kept (table above).
+- One thing Claude Code still adds: the email of the account it is signed in with, which it does not let us remove. The agents have no way to send it anywhere.
+
 Rules for changing an agent:
 
 - Change its `AGENT.md` (or the writer's pack), not code strings. Keep examples invented, no em dashes, no real names.

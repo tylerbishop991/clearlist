@@ -2,6 +2,8 @@
 // cached), then the step's own skill, then the step's input; the answer must match a JSON schema.
 // A spending cap per run stops the agent before a call that could take it over the cap.
 
+import { agentFor, agentGuard } from '../agents/index.js';
+
 export const MODEL = 'claude-opus-5-5';
 // $ per million tokens for Claude Opus 5.5: input, output, cache read, cache write (5-minute TTL).
 export const PRICE = { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 };
@@ -61,11 +63,11 @@ export function createClaude({ apiKey, client, model = MODEL, capUsd = 2.5 } = {
       let res;
       try {
       res = await (await getApi()).messages.stream({
-        model,
+        model: agentFor(step).model || model, // each step runs on its own agent's model
         max_tokens: maxTokens,
         system: [
           { type: 'text', text: bank, cache_control: { type: 'ephemeral' } },
-          { type: 'text', text: skill },
+          { type: 'text', text: agentGuard(agentFor(step)) + skill },
         ],
         messages: [{ role: 'user', content: user }],
         output_config: { effort, format: { type: 'json_schema', schema } },
