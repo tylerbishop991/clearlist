@@ -455,3 +455,21 @@ test('dates you set stay honest: a past end is never wiped to Present, sections 
   const m = compose(b2, { headline: 'x', summary: [], bullets: [{ roleId: 'qa', sectionId: 'sre', text: line.text }], skills: [] }, new Date(NOW));
   assert.equal(m.roles[0].sections[0].label, 'Release checks, Jan 2025 – Apr 2026');
 });
+
+test('a gap you have really used becomes a confirmed fact in your own words, from the version page', async () => {
+  const C = await boot();
+  const add = (body) => C.req('POST', '/api/resume/skill', body);
+  assert.equal((await add({ term: 'Terraform', roleId: 'qa', text: 'Ran plans', often: 'weekly' })).status, 400, 'a sentence, please');
+  assert.equal((await add({ term: 'Terraform', roleId: 'qa', text: 'Ran infrastructure plans for test environments', often: 'weekly' })).status, 400, 'it must name the skill');
+  assert.equal((await add({ term: 'Terraform', roleId: 'nope', text: 'Ran Terraform plans for test environments', often: 'weekly' })).status, 400, 'a confirmed job or school');
+  assert.equal((await add({ term: 'Playwright', roleId: 'qa', text: 'Wrote Playwright checks for the login page', often: 'weekly' })).status, 400, 'an exclusion still wins');
+  const r = await add({ term: 'Terraform', roleId: 'qa', text: 'Ran Terraform plans for test environments', often: 'occasionally' });
+  assert.equal(r.status, 200, r.text);
+  const f = C.bank().facts.find((x) => x.id === r.json().id);
+  assert.equal(f.status, 'confirmed');
+  assert.deepEqual(f.tools, ['Terraform']);
+  assert.equal(f.verbCeiling, 1);
+  assert.equal(f.claim, 'Ran Terraform plans for test environments (occasionally).');
+  const fs2 = await import('node:fs'); const p2 = await import('node:path');
+  assert.equal(fs2.readFileSync(p2.join(C.dir, 'resume', 'notes', f.source.file), 'utf8'), f.claim, 'the quote is a notes file, word for word');
+});

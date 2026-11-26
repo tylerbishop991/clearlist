@@ -14,7 +14,8 @@ import { STEPS } from '../daily/run-status.js';
 import { gradeVersionsAsync } from './grade.js';
 import { reviewTrack, saveReview, loadReviews, reviewKey } from './review.js';
 import { unzip, partsOf } from '../tune/docx.js';
-import { lemma } from './vocab.js';
+import { lemma, vocabFor } from './vocab.js';
+import { findTools } from './checks.js';
 import { aiMode } from './llm.js';
 
 const HEADING = /^\s*(summary|profile|professional summary|about me|objective|skills|technical skills|core skills|key skills|skills (?:&|and) tools|technical proficiencies|tools|experience|work experience|professional experience|relevant experience|work history|career history|employment|employment history|education|education (?:&|and) certifications|certifications|licenses (?:&|and) certifications|training|projects|volunteer experience)\s*:?\s*$/i;
@@ -207,6 +208,35 @@ export function workshop({ dir, llm, propose, draft, terms = null, postings = nu
     bank.identity = { ...bank.identity, name: one(name ?? '', 'your name', 80), headlineDefault: headline === undefined ? bank.identity.headlineDefault || '' : one(headline, 'the header line', 160), contact: lines };
     if (availability !== undefined) bank.identity.availability = one(availability, 'the work authorization line', 120);
     if (!bank.identity.name) throw bad('your name goes at the top of every page');
+  });
+
+  const OFTEN = ['daily', 'weekly', 'occasionally', 'a few times'];
+  /**
+   * A skill you say you have used, in your own words, straight from a gap on the version page. Your words
+   * are saved as a notes file and become a confirmed fact quoting them, tagged with that one tool, at the
+   * lowest verb strength (you did or used it). A rewrite can then use it; nothing is added to a page by this.
+   */
+  const addSkill = ({ term, roleId, text, often } = {}) => change((bank) => {
+    const vocab = vocabFor(bank);
+    const canon = findTools(String(term || ''), vocab)[0]?.canon;
+    if (!canon) throw bad('which skill?');
+    const words = typeof text === 'string' ? text.replace(/\s+/g, ' ').trim() : '';
+    if (words.length < 12 || words.length > 300) throw bad('say in a sentence what you did with it (12 to 300 characters)');
+    if (!findTools(words, vocab).some((t) => t.canon === canon)) throw bad(`name ${canon} in your sentence, as you would on a résumé`);
+    if (!OFTEN.includes(often)) throw bad(`how often: ${OFTEN.join(', ')}`);
+    const role = (bank.roles || []).find((r) => r.id === roleId && r.status === 'confirmed');
+    if (!role) throw bad('where did you use it? Pick one of your confirmed jobs or schools');
+    const excluded = (bank.facts || []).find((f) => f.status === 'confirmed' && f.kind === 'exclusion' && (f.tools || []).includes(canon));
+    if (excluded) throw bad(`your notes say you don't claim ${canon} (${excluded.id}). Change that on What we read first if it's no longer true.`);
+    const claim = `${words.replace(/[.]+$/, '')} (${often}).`;
+    // The quote must be in a notes file word for word, like every other fact.
+    const { file } = addNotes(claim, 'skill');
+    const n = Math.max(0, ...(bank.facts || []).map((f) => Number(String(f.id).replace(/^F/, '')) || 0)) + 1;
+    const fact = { id: `F${n}`, status: 'proposed', kind: role.kind === 'education' ? 'education' : 'work', roleId: role.id, claim, verbCeiling: 1,
+      numbers: [], tools: [canon], forbid: [], variants: [], source: { file, quote: claim } };
+    bank.facts = [...(bank.facts || []), fact];
+    setStatus(bank, fact.id, 'confirmed', readSources(knownSources(dir)));
+    return { id: fact.id, tool: canon };
   });
 
   /**
@@ -590,5 +620,5 @@ export function workshop({ dir, llm, propose, draft, terms = null, postings = nu
   /** For tests and the first page load: wait for a grade in progress. */
   const gradeSettled = () => grading || Promise.resolve();
 
-  return { grade, gradeSettled, reviews, state, setIdentity, setRole, setGoals, setFact, setLine, confirmAll, reword, approve, addNotes, upload, original, compare, start, get run() { return run; } };
+  return { grade, gradeSettled, reviews, state, setIdentity, setRole, addSkill, setGoals, setFact, setLine, confirmAll, reword, approve, addNotes, upload, original, compare, start, get run() { return run; } };
 }

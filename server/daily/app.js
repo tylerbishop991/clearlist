@@ -521,6 +521,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     const w = shop();
     if (op === 'goals') w.setGoals({ roles: body.roles, notes: body.notes });
     else if (op === 'identity') w.setIdentity({ name: body.name, headline: body.headline, contact: body.contact, availability: body.availability });
+    else if (op === 'skill') return json(res, 200, { ok: true, ...w.addSkill({ term: body.term, roleId: body.roleId, text: body.text, often: body.often }) });
     else if (op === 'role') w.setRole(typeof body.id === 'string' ? body.id : '', { start: body.start, end: body.end, sections: body.sections });
     else if (op === 'fact') w.setFact(body.id, body.decision);
     else if (op === 'line') w.setLine(body.id, body.decision, { force: body.force === true });
@@ -658,7 +659,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         if (url.pathname === '/api/learned') return await postLearned(req, res);
         const tm = url.pathname.match(/^[/]api[/]tune(?:[/](save|pairing|used|brief|claim))?$/);
         if (tm) return await postTune(req, res, tm[1] || 'run');
-        const rm = url.pathname.match(/^[/]api[/]resume[/](goals|identity|role|fact|line|reword|page|notes|run|upload|confirm-all)$/);
+        const rm = url.pathname.match(/^[/]api[/]resume[/](goals|identity|role|skill|fact|line|reword|page|notes|run|upload|confirm-all)$/);
         if (rm) return await postResume(req, res, rm[1]);
         return send(res, 404, 'text/plain', 'not found');
       }
@@ -790,7 +791,8 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         try { cmp = shop().compare(vm[1]); } catch (err) { if (err.status === 404) return send(res, 404, 'text/plain', 'No version with that name.'); throw err; }
         let grade = null, reviews = {}; try { grade = shop().grade(); } catch { grade = null; }
         try { reviews = shop().reviews(); } catch { reviews = {}; }
-        return html(renderVersion({ ...page, model: { cmp, run: shop().run, grade, review: reviews[cmp.track.id] || null } }));
+        let roles = []; try { roles = (shop().state().roles || []).filter((r) => r.status === 'confirmed'); } catch { roles = []; }
+        return html(renderVersion({ ...page, model: { cmp, run: shop().run, grade, review: reviews[cmp.track.id] || null, roles } }));
       }
       if (url.pathname === '/resumes') {
         // Each part is optional: a résumé-bank or Resume Copilot problem shows on its own part.
