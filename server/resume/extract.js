@@ -1,7 +1,7 @@
 // Proposes facts and roles from your own notes. One model call reads the source files and returns
 // atomic facts with exact quotes; code drops any fact whose quote isn't in its file word for word,
 // adds the rest as "proposed" to what you already have, and never touches what you decided.
-import { skill } from './agent.js';
+import { AGENTS } from '../agents/index.js';
 import { vocabFor } from './vocab.js';
 import { KINDS, quoteProblems, roleProblem, factProblem, squash, metadataProblems } from './facts.js';
 
@@ -33,7 +33,7 @@ export async function proposeFacts({ sources, llm, previous }) {
   const files = Object.entries(sources).map(([name, text]) => `=== FILE: ${name} ===\n${text}`).join('\n\n');
   const known = bank.roles.map(({ id, employer, title, start, end, kind }) => ({ id, employer, title, start, end, kind }));
   const user = `ROLES ALREADY KNOWN (reuse these ids)\n${JSON.stringify(known)}\n\nALLOWED TOOL NAMES\n${toolNames.join(', ')}\n\nSOURCE FILES\n${files}`;
-  const { value, usage } = await llm.call('extract', { skill: skill('extractor'), bank: 'You are building the fact bank; there is no bank yet.', user, schema: extractSchema(toolNames), effort: 'high', maxTokens: 64000 });
+  const { value, usage } = await llm.call('extract', { skill: AGENTS.reader.prompt(), bank: 'You are building the fact bank; there is no bank yet.', user, schema: extractSchema(toolNames), effort: 'high', maxTokens: 64000 });
   const dropped = [];
   // New roles join as proposed; a role you already have is never changed by a re-run. A new role
   // that reuses an existing id for a different employer gets its own id, and its facts follow it.

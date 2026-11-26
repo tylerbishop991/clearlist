@@ -18,7 +18,7 @@ test('runs the dedicated agent headless with no tools, no settings and no API ke
   assert.equal(c.spent, 0.4);
   const a = seen.args;
   const val = (flag) => a[a.indexOf(flag) + 1];
-  assert.equal(val('--agent'), AGENT);
+  assert.equal(val('--agent'), 'clearlist-writer', 'each step runs as its own named agent');
   assert.equal(val('--tools'), '');
   assert.equal(val('--setting-sources'), '');
   assert.equal(val('--max-budget-usd'), '2.50');

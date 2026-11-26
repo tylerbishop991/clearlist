@@ -1,18 +1,17 @@
 // The résumé reviewer: a separate agent (not the writer) that grades one finished page's language and
-// content against a merged career-center rubric (reviewer/REVIEWER.md, with its sources). Every
+// content against a merged career-center rubric (server/agents/reviewer/AGENT.md, with its sources). Every
 // evidence quote must appear on the page word for word, or it is dropped. Grades are kept in
 // resume/reviews.json beside the bank, tied to the page they graded (pageHash), so an edited page shows
 // its grade as out of date.
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { AGENTS } from '../agents/index.js';
 import crypto from 'node:crypto';
 import { trackPage, pageHash } from './tracks.js';
 import { toMarkdown } from './compose.js';
 
-const DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'reviewer');
-export const reviewerPrompt = () => fs.readFileSync(path.join(DIR, 'REVIEWER.md'), 'utf8');
+export const reviewerPrompt = () => AGENTS.reviewer.prompt();
 
 export const CRITERIA = [
   ['verbs', 'Action verbs and bullet style'], ['detail', 'Detail and clarity of the work'], ['results', 'Achievements and results'],

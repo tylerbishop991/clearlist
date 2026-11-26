@@ -4,9 +4,7 @@
 // writes per job: matching a job to a track is code (tracks.matchJob).
 //
 // `llm.call(step, { skill, bank, user, schema, effort, maxTokens })` returns { value, usage }; see claude.js.
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { AGENTS } from '../agents/index.js';
 import { citable, PROJECTS } from './compose.js';
 import { confirmedRoles, shapeProblems, conflicts, squash } from './facts.js';
 import { addLine, checkLine } from './lines.js';
@@ -23,21 +21,9 @@ export function pageWords(bank, trackId, now = new Date()) {
   try { return pageText(trackPage(bank, trackId, { preview: true, now }).model).split(/\s+/).filter(Boolean).length; } catch { return 0; }
 }
 
-const SKILL_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'skills');
-export const skill = (name) => fs.readFileSync(path.join(SKILL_DIR, `${name}.md`), 'utf8');
-
-// The résumé writer: a dedicated agent whose whole prompt is its own pack of skills, templates and
-// a rubric (server/resume/writer). Files go in this order; the rubric is last, freshest before it answers.
-const WRITER_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'writer');
-const TEMPLATES = ['templates/choosing', 'templates/experienced-ic', 'templates/early-career', 'templates/career-changer', 'templates/support-operations', 'templates/generic'];
-const CRAFT = ['skills/tailoring', 'skills/bullets', 'skills/truthful-language', 'skills/summary', 'skills/headline', 'skills/skills-section', 'skills/one-page-fit', 'skills/style'];
-export const WRITER_FILES = { all: ['AGENT', 'steps/draft-tracks', ...TEMPLATES, ...CRAFT, 'rubric'], one: ['AGENT', ...TEMPLATES, ...CRAFT, 'rubric'] };
-/** The writer's prompt for a step: "all" drafts the person's tracks, "one" drafts or rewrites one version. */
-export function writerPrompt(step) {
-  const files = WRITER_FILES[step];
-  if (!files) throw new Error(`no writer step "${step}"`);
-  return files.map((f) => fs.readFileSync(path.join(WRITER_DIR, `${f}.md`), 'utf8').trim()).join('\n\n---\n\n');
-}
+// The writer's prompt lives with the other agents (server/agents).
+export { WRITER_FILES } from '../agents/index.js';
+export const writerPrompt = (step) => AGENTS.writer.prompt(step);
 
 const str = { type: 'string' };
 const ids = { type: 'array', items: str };
