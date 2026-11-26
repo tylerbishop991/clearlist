@@ -12,6 +12,8 @@ import { pageWords, PAGE_WORDS } from './agent.js';
 import { estimateLines, PAGE_LINES } from '../tune/build.js';
 import { STEPS } from '../daily/run-status.js';
 import { gradeVersions } from './grade.js';
+import { reviewTrack, saveReview, loadReviews } from './review.js';
+import { pageHash } from './tracks.js';
 import { unzip, partsOf } from '../tune/docx.js';
 import { lemma } from './vocab.js';
 import { aiMode } from './llm.js';
@@ -457,7 +459,8 @@ export function workshop({ dir, llm, propose, draft, terms = null, postings = nu
   }
 
   /** Start an AI step in the background; the page polls state().run. One at a time, under the lock. */
-  function start(kind, { cap = 2.5, name = '', targets = [], replace = null } = {}) {
+  function start(kind, { cap = 2.5, name = '', targets = [], replace = null, track = null } = {}) {
+    if (kind === 'review') return startReview(track, cap);
     if (!['propose', 'draft', 'version'].includes(kind)) throw bad('which step?');
     let only = null;
     if (kind === 'version' && replace) {
@@ -518,6 +521,50 @@ export function workshop({ dir, llm, propose, draft, terms = null, postings = nu
     return { ...run };
   }
 
+  /** The reviewer grades one version's writing against the career-center rubric; it reads the bank and changes nothing in it. */
+  function startReview(trackId, cap) {
+    const bank0 = loadBank(dir);
+    const t = (bank0.tracks || []).find((x) => x.id === trackId);
+    if (!t) throw bad('which version?', 404);
+    if (run?.state === 'running') throw bad('an AI step is already running', 409);
+    const steps = STEPS.review;
+    run = { kind: 'review', name: t.name, replace: null, track: t.id, step: steps[0], state: 'running', message: `Grading ${t.name}…`, spent: 0, at: now().toISOString() };
+    const mine = run;
+    (async () => {
+      let client = null;
+      try {
+        client = llm({ capUsd: cap });
+        mine.step = steps[1];
+        const r = await reviewTrack({ bank: loadBank(dir), trackId: t.id, llm: client, now: now() });
+        mine.step = steps[2];
+        saveReview(dir, t.id, r);
+        mine.message = `${t.name} graded: ${r.total} of ${r.max} on the career-center rubric.`;
+        mine.state = 'done';
+      } catch (err) {
+        mine.state = 'failed';
+        mine.message = String(err.message || err).slice(0, 400);
+      } finally {
+        mine.finishedAt = now().toISOString();
+        mine.spent = client?.spent || 0; mine.billing = client ? (client.billing || 'api') : aiMode();
+      }
+    })();
+    return { ...run };
+  }
+
+  /** The latest grade per version, marked stale when the page has changed since it was graded. */
+  function reviews() {
+    const bank = loadBank(dir);
+    const out = {};
+    for (const [id, r] of Object.entries(loadReviews(dir))) {
+      const t = (bank.tracks || []).find((x) => x.id === id);
+      if (!t) continue;
+      let stale = true;
+      try { stale = pageHash(bank, t, now()) !== r.pageHash; } catch { stale = true; }
+      out[id] = { ...r, stale };
+    }
+    return out;
+  }
+
   /** How each version does against real open postings (see grade.js); cached until the bank changes or for 10 minutes. */
   function grade() {
     if (!postings) return null;
@@ -530,5 +577,5 @@ export function workshop({ dir, llm, propose, draft, terms = null, postings = nu
     return value;
   }
 
-  return { grade, state, setIdentity, setRole, setGoals, setFact, setLine, confirmAll, reword, approve, addNotes, upload, original, compare, start, get run() { return run; } };
+  return { grade, reviews, state, setIdentity, setRole, setGoals, setFact, setLine, confirmAll, reword, approve, addNotes, upload, original, compare, start, get run() { return run; } };
 }

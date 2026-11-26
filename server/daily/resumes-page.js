@@ -36,7 +36,7 @@ const bar = (done, total) => {
   return `<svg class="rbar" viewBox="0 0 100 6" preserveAspectRatio="none" role="img" aria-label="${done} of ${total} lines decided"><rect width="100" height="6" rx="3" class="rbar-bg"/><rect width="${pct}" height="6" rx="3" class="rbar-fg"/></svg>`;
 };
 
-function versionCard(t, prog, g) {
+function versionCard(t, prog, g, rv) {
   const href = `/resumes/version/${esc(encodeURIComponent(t.id))}`;
   const p = prog || { total: 0, todo: 0 };
   const decided = p.total - p.todo;
@@ -48,7 +48,7 @@ function versionCard(t, prog, g) {
 <a class="rthumb" href="${href}" tabindex="-1" aria-hidden="true">${t.model ? paper(t.model) : ''}</a>
 <div class="rvbody"><header><h2 id="r-${esc(t.id)}">${esc(t.name)}</h2>${status}</header>
 ${t.targets.length ? `<p class="rchips">${t.targets.slice(0, 4).map((x) => `<span>${esc(x)}</span>`).join('')}${t.targets.length > 4 ? `<span>+${t.targets.length - 4}</span>` : ''}</p>` : ''}
-<div class="rprog">${bar(decided, p.total)}<span class="num">${decided}/${p.total}</span></div><p class="rmeta">${meta}</p>${length}${g && g.postings ? `<p class="rgrade"><b class="num">${g.coverage}%</b> of what ${plural(g.postings, 'matching posting')} ${g.postings === 1 ? 'requires' : 'require'}${g.gaps.length ? `; top gap: ${esc(g.gaps[0].term)}` : ''} <a href="${href}#postings">Details</a></p>` : ''}
+<div class="rprog">${bar(decided, p.total)}<span class="num">${decided}/${p.total}</span></div><p class="rmeta">${meta}</p>${length}${rv ? `<p class="rgrade">Writing: <b class="num">${rv.total}/${rv.max}</b> on the career-center rubric${rv.stale ? ' (page changed since)' : ''} <a href="${href}#writing">See why</a></p>` : ''}${g && g.postings ? `<p class="rgrade"><b class="num">${g.coverage}%</b> of what ${plural(g.postings, 'matching posting')} ${g.postings === 1 ? 'requires' : 'require'}${g.gaps.length ? `; top gap: ${esc(g.gaps[0].term)}` : ''} <a href="${href}#postings">Details</a></p>` : ''}
 <div class="rbtns"><a class="cb" href="${href}">${ICON.cols}Side by side</a>${t.ok ? `<a class="ob icon" href="/resumes/base/${esc(encodeURIComponent(t.id))}" aria-label="Download ${esc(t.name)} as Word">${ICON.down}<span>.docx</span></a>` : ''}</div></div></article>`;
 }
 
@@ -98,7 +98,7 @@ export function renderResumes({ status, nav, now, nonce, model }) {
   const todo = tracks.reduce((n, t) => n + (progress[t.id]?.todo || 0), 0);
   const stats = [[`${finals}/${tracks.length}`, 'versions final', finals === tracks.length && tracks.length ? 'ok' : ''], [String(todo), 'lines to decide', todo ? 'warn' : 'ok'],
     [String(library.claimed.length), 'skills you said you have', ''], [String(sent.length), 'copies sent', '']];
-  const grid = `<div class="rgrid">${tracks.map((t) => versionCard(t, progress[t.id], model.grade?.tracks?.[t.id])).join('')}${newVersionCard(model.run)}</div>${library.problem && !tracks.length ? `<p class="rnote">${esc(library.problem)}</p>` : ''}`;
+  const grid = `<div class="rgrid">${tracks.map((t) => versionCard(t, progress[t.id], model.grade?.tracks?.[t.id], model.reviews?.[t.id])).join('')}${newVersionCard(model.run)}</div>${library.problem && !tracks.length ? `<p class="rnote">${esc(library.problem)}</p>` : ''}`;
   const claimed = `<section class="card" aria-labelledby="r-claims"><h2 id="r-claims" class="cardh">Skills you said you have · ${library.claimed.length}</h2>
 ${library.claimed.length ? `<p class="rnote">Added to the Skills line of a tuned résumé when a job asks for one. Your versions stay as they are.</p><ul class="rclaims">${library.claimed.map((c) => `<li><span>${esc(c.text)}</span><small>${esc(c.date || '')}</small><button type="button" class="ob" data-unclaim="${esc(c.text)}">Undo</button></li>`).join('')}</ul>`
     : '<p class="rnote">None yet. Click <b>I have this</b> on a Not evidenced line on Today, or on a gap in a résumé panel.</p>'}</section>`;

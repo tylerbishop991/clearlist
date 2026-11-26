@@ -163,6 +163,18 @@ function fill(t) {
 
 const GROUP = (r) => (r.kind === 'headline' ? 'Header' : r.kind === 'summary' ? 'Summary' : r.kind === 'skills' ? 'Skills' : r.where || 'Experience');
 
+/** The reviewer's grade of the writing, criterion by criterion, with the page lines behind each score. */
+function writingGrade(t, rv) {
+  const btn = (label) => `<button type="button" class="${rv ? 'ob' : 'cb'} sm" data-review="${esc(t.id)}">${label}</button>`;
+  const src = '<p class="vnote">Rubric merged from published career-center rubrics: <a href="https://web.tusculum.edu/about/wp-content/uploads/2021/03/SLO3-Employment-Readiness-Resume-CV-Assignment-Rubric.pdf" target="_blank" rel="noopener noreferrer">Tusculum University</a>, <a href="https://www.unomaha.edu/career-services/career-resources/resume-rubric-nace-202389.pdf" target="_blank" rel="noopener noreferrer">NACE via University of Nebraska Omaha</a> and <a href="https://www.wpi.edu/sites/default/files/inline-image/Offices/Career-Development-Center/Resume%20Rubric%2011_20_18.pdf" target="_blank" rel="noopener noreferrer">WPI</a>. A separate reviewer agent grades; it never edits the page. Layout is checked elsewhere.</p>';
+  if (!rv) return `<section class="vgroup vwrite" id="writing" aria-labelledby="v-write"><h2 id="v-write" class="vgh">Writing grade</h2><p class="vnote">Not graded yet. The reviewer scores the language and content on 9 career-center criteria and quotes the lines behind each score.</p><div class="vbtns">${btn(`Grade the writing (${aiMode() === 'api' ? 'AI, up to $2.50' : 'reviewer agent, on your plan'})`)}</div>${src}</section>`;
+  const dots = (n) => `<span class="vdots" role="img" aria-label="${n == null ? 'not graded' : `${n} of 4`}">${[1, 2, 3, 4].map((i) => `<i class="${n != null && i <= n ? 'on' : ''}"></i>`).join('')}</span>`;
+  const rows = rv.criteria.map((c) => `<li class="vcrit vs${c.score || 0}"><div class="vcrith"><b>${esc(c.name)}</b>${dots(c.score)}</div><p>${esc(c.reason)}</p>${c.evidence.length ? `<ul class="vquotes">${c.evidence.map((q) => `<li>${esc(q)}</li>`).join('')}</ul>` : ''}${c.fix ? `<p class="vfix"><b>To raise it:</b> ${esc(c.fix)}</p>` : ''}</li>`).join('');
+  return `<section class="vgroup vwrite" id="writing" aria-labelledby="v-write"><h2 id="v-write" class="vgh">Writing grade</h2>
+<div class="vwtop"><div class="vpscore"><b class="num">${rv.total}<small>/${rv.max}</small></b><small>career-center rubric, graded <time data-run-time datetime="${esc(rv.at)}">${esc(rv.at.slice(0, 10))}</time></small></div><div><p>${esc(rv.overall)}</p>${rv.stale ? '<p class="vflag">The page has changed since this grade. Grade it again to see where it stands now.</p>' : ''}<div class="vbtns">${btn('Grade again')}</div></div></div>
+<ol class="vcrits">${rows}</ol>${src}</section>`;
+}
+
 /** How this version does against the real open postings the matcher gives it (server/resume/grade.js). */
 function postingsGrade(g, all) {
   if (!all) return '';
@@ -206,6 +218,7 @@ ${groups.map(([g, rs]) => `<section class="vgroup" aria-label="${esc(g)}"><h2 cl
 ${removed.length ? `<section class="vgroup vleftg" aria-labelledby="v-removed"><h2 id="v-removed" class="vgh">Taken out in the rewrite · ${removed.length}</h2><p class="vnote">These lines were in the version before the rewrite and nothing in the new one replaces them.</p><ul class="vleft">${removed.map((o) => `<li><p>${esc(o.text)}</p><span>${esc(KIND[o.kind] || o.kind)}</span></li>`).join('')}</ul></section>` : ''}
 <p class="vkeys"><kbd>j</kbd> <kbd>k</kbd> move · <kbd>a</kbd> accept · <kbd>r</kbd> reject · <kbd>e</kbd> edit · <kbd>u</kbd> undo · <kbd>n</kbd> next to decide</p>
 ${cmp.left.length ? `<section class="vgroup vleftg" aria-labelledby="v-left"><h2 id="v-left" class="vgh">Left out of this version · ${cmp.left.length}</h2><ul class="vleft">${cmp.left.map((o) => `<li><p>${esc(o.text)}</p><span>${esc(o.section)}</span></li>`).join('')}</ul></section>` : ''}
+${writingGrade(t, model.review)}
 ${postingsGrade(model.grade?.tracks?.[t.id], model.grade)}
 ${t.model ? `<section class="vgroup" aria-labelledby="v-page"><h2 id="v-page" class="vgh">The whole page</h2><div class="vsheet">${paper(t.model)}</div></section>` : ''}</div>`;
   return layout({ title: t.name, active: '/resumes', status, nav, now, body, nonce, theme: 'clean', script: JS });
@@ -278,6 +291,8 @@ root.addEventListener('click', async (e) => {
   const fb = e.target.closest('button[data-fact]'); if (fb) return send('/api/resume/fact', { id: fb.dataset.fact, decision: fb.dataset.decision }, fb.dataset.decision === 'confirmed' ? 'Confirmed' : 'Rejected', fb);
   const ca = e.target.closest('button[data-confirm-all]');
   if (ca) return send('/api/resume/confirm-all', {}, (o) => 'Confirmed ' + o.facts + ' fact(s)' + (o.left.length ? '; ' + o.left.length + ' need a look' : '') + '. Confirm each job yourself.', ca);
+  const rv = e.target.closest('button[data-review]');
+  if (rv) { if (!confirm('This runs ' + (rv.textContent.includes('$') ? 'a paid AI call (at most $2.50)' : 'the reviewer agent on your Claude plan') + ' to grade the writing. It changes nothing on the page. Go ahead?')) return; return send('/api/resume/run', { kind: 'review', track: rv.dataset.review }, 'Grading it now. This page updates when it is ready.', rv); }
   const rw = e.target.closest('button[data-rewrite]');
   if (rw) { if (!confirm('This runs ${aiCallText()} to rewrite this version with the résumé writer. Lines you approved are reused where they fit; you go through the rest here. Go ahead?')) return; return send('/api/resume/run', { kind: 'version', replace: rw.dataset.rewrite }, 'Rewriting it now. This page updates when it is ready.', rw); }
   const s = e.target.closest('button[data-run-start]');
@@ -321,6 +336,14 @@ const CSS = `${RUN_CSS}
 .vers .vring { flex:none; } .vers .vring-bg { fill:none; stroke:#EEF0F3; stroke-width:6; } .vers .vring-fg { fill:none; stroke:var(--ok); stroke-width:6; stroke-linecap:round; } .vers .vring-t { font:700 11px var(--sans); fill:var(--ink); font-variant-numeric:tabular-nums; }
 .vers .vpill { display:inline-block; font:600 11px var(--mono); letter-spacing:.06em; text-transform:uppercase; border-radius:999px; padding:3px 9px; vertical-align:middle; background:#EEF0F3; color:#393D47; }
 .vers .vpill.confirmed, .vers .vpill.approved { background:var(--okbg); color:var(--ok); } .vers .vpill.proposed { background:var(--warnbg); color:var(--warn); } .vers .vpill.rejected { background:var(--badbg); color:var(--bad); }
+.vers .vwtop { display:grid; grid-template-columns:minmax(140px, 200px) minmax(0,1fr); gap:16px 24px; align-items:start; } .vers .vwtop p { margin:0 0 8px; text-wrap:pretty; } @media (max-width:700px) { .vers .vwtop { grid-template-columns:minmax(0,1fr); } }
+.vers .vpscore > b small { font-size:16px; color:var(--muted); font-weight:600; }
+.vers .vcrits { margin:16px 0 0; padding:0; list-style:none; display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:10px; } @media (max-width:800px) { .vers .vcrits { grid-template-columns:minmax(0,1fr); } } .vers .vcrits > li { width:auto; max-width:none; margin:0; }
+.vers .vcrit { padding:12px 14px; border:1px solid var(--line); border-radius:14px; background:#FFFFFF; display:grid; gap:6px; align-content:start; font-size:13.5px; } .vers .vcrit p { margin:0; text-wrap:pretty; }
+.vers .vcrith { display:flex; justify-content:space-between; gap:10px; align-items:center; } .vers .vcrith b { font-size:14px; }
+.vers .vdots { display:inline-flex; gap:3px; flex:none; } .vers .vdots i { width:10px; height:10px; border-radius:3px; background:#E3E6EB; } .vers .vs4 .vdots i.on, .vers .vs3 .vdots i.on { background:#1FA873; } .vers .vs2 .vdots i.on { background:#C98A1B; } .vers .vs1 .vdots i.on { background:#B42318; }
+.vers .vquotes { margin:0; padding:0 0 0 10px; border-left:2px solid var(--line); list-style:none; display:grid; gap:3px; color:#393D47; font-size:13px; } .vers .vquotes li::before { content:'\u201C'; } .vers .vquotes li::after { content:'\u201D'; }
+.vers .vfix { color:var(--ink); } .vers .vwrite .vnote { margin:10px 0 0; }
 .vers .vpgrid { display:grid; grid-template-columns:minmax(180px, 240px) minmax(0,1fr); gap:16px 28px; align-items:start; } @media (max-width:700px) { .vers .vpgrid { grid-template-columns:minmax(0,1fr); } }
 .vers .vpscore { display:grid; gap:6px; } .vers .vpscore > b { font:700 34px var(--sans); color:var(--ink); line-height:1; } .vers .vpscore small { font-size:13px; color:var(--muted); text-wrap:pretty; }
 .vers .vplab { margin:0 0 6px; font-weight:600; font-size:13.5px; } .vers .vplab small { font-weight:400; color:var(--muted); }
