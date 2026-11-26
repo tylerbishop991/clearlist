@@ -12,7 +12,7 @@ export function namedTools(f, vocab) {
   for (const part of [f.claim || '', f.source?.quote || f.quote || '']) {
     for (const t of findTools(part, vocab)) {
       const clause = part.slice(0, t.at).split(/[.;:!?]|,\s*(?:but|yet)\b/).pop();
-      if (/\b(?:not|never|no|without|hadn't|didn't|wasn't|isn't|don't|doesn't|won't)\b/i.test(clause)) continue;
+      if (/\b(?:not|never|no|without|hadn't|haven't|hasn't|didn't|wasn't|weren't|isn't|aren't|don't|doesn't|won't|can't|cannot)\b/i.test(clause)) continue;
       out.push(t.canon);
     }
   }

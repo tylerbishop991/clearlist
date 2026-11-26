@@ -473,3 +473,25 @@ test('a gap you have really used becomes a confirmed fact in your own words, fro
   const fs2 = await import('node:fs'); const p2 = await import('node:path');
   assert.equal(fs2.readFileSync(p2.join(C.dir, 'resume', 'notes', f.source.file), 'utf8'), f.claim, 'the quote is a notes file, word for word');
 });
+
+test('adding a skill stays honest: either-or gaps, no leading claims, no duplicates, nothing written on a refusal', async () => {
+  const C = await boot();
+  const fs2 = await import('node:fs'); const p2 = await import('node:path');
+  const notes = () => { try { return fs2.readdirSync(p2.join(C.dir, 'resume', 'notes')).length; } catch { return 0; } };
+  const add = (body) => C.req('POST', '/api/resume/skill', { roleId: 'qa', often: 'weekly', ...body });
+  const r1 = await add({ term: 'Terraform or Ansible', text: 'Ran Ansible playbooks to set up test servers' });
+  assert.equal(r1.status, 200, r1.text);
+  assert.equal(r1.json().tool, 'Ansible', 'whichever one of an either-or gap your sentence names');
+  const n0 = notes();
+  assert.match((await add({ term: 'Terraform', text: 'Led the Terraform rollout for test environments' })).text, /hands-on/);
+  assert.match((await add({ term: 'Terraform', text: "Haven't really used Terraform beyond tutorials" })).text, /name Terraform in your sentence/);
+  assert.match((await add({ term: 'Terraform', text: 'Fixed wrong Terraform variables in test configs' })).text, /can't be saved as a fact/);
+  assert.match((await add({ term: 'Terraform', text: 'Used Terraform to set up Docker hosts for tests' })).text, /don't claim Docker/);
+  assert.equal(notes(), n0, 'a refusal writes no notes file');
+  const w = await add({ term: 'Terraform', text: 'Wrote small Terraform modules for test environments' });
+  assert.equal(w.status, 200, w.text);
+  assert.equal(C.bank().facts.find((f) => f.id === w.json().id).verbCeiling, 2, 'your own "wrote" is allowed, no stronger');
+  const again = await add({ term: 'Terraform', text: 'Wrote small Terraform modules for test environments' });
+  assert.equal(again.json().existed, true, 'a second click does not add a duplicate');
+  assert.equal(again.json().id, w.json().id);
+});

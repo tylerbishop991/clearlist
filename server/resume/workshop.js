@@ -5,17 +5,17 @@
 // under the bank lock with a cost cap, and report what they spent.
 import fs from 'node:fs';
 import path from 'node:path';
-import { loadBank, saveBank, setStatus, quoteProblems, metadataProblems, conflicts, shapeProblems } from './facts.js';
+import { loadBank, saveBank, setStatus, quoteProblems, metadataProblems, conflicts, shapeProblems, excludedTools, squash } from './facts.js';
 import { addLine, setLineStatus, approvalProblem } from './lines.js';
 import { trackPage, approvePage } from './tracks.js';
 import { pageWords, PAGE_WORDS } from './agent.js';
 import { estimateLines, PAGE_LINES } from '../tune/build.js';
 import { STEPS } from '../daily/run-status.js';
-import { gradeVersionsAsync } from './grade.js';
+import { gradeVersions, gradeVersionsAsync } from './grade.js';
 import { reviewTrack, saveReview, loadReviews, reviewKey } from './review.js';
 import { unzip, partsOf } from '../tune/docx.js';
-import { lemma, vocabFor } from './vocab.js';
-import { findTools } from './checks.js';
+import { lemma, vocabFor, verbLevel } from './vocab.js';
+import { findTools, namedTools } from './checks.js';
 import { aiMode } from './llm.js';
 
 const HEADING = /^\s*(summary|profile|professional summary|about me|objective|skills|technical skills|core skills|key skills|skills (?:&|and) tools|technical proficiencies|tools|experience|work experience|professional experience|relevant experience|work history|career history|employment|employment history|education|education (?:&|and) certifications|certifications|licenses (?:&|and) certifications|training|projects|volunteer experience)\s*:?\s*$/i;
@@ -216,28 +216,51 @@ export function workshop({ dir, llm, propose, draft, terms = null, postings = nu
    * are saved as a notes file and become a confirmed fact quoting them, tagged with that one tool, at the
    * lowest verb strength (you did or used it). A rewrite can then use it; nothing is added to a page by this.
    */
-  const addSkill = ({ term, roleId, text, often } = {}) => change((bank) => {
-    const vocab = vocabFor(bank);
-    const canon = findTools(String(term || ''), vocab)[0]?.canon;
-    if (!canon) throw bad('which skill?');
+  const addSkill = ({ term, roleId, text, often } = {}) => {
+    // Everything is checked before anything is written, so a refusal leaves no notes file behind.
+    const bank0 = loadBank(dir);
+    const vocab = vocabFor(bank0);
     const words = typeof text === 'string' ? text.replace(/\s+/g, ' ').trim() : '';
-    if (words.length < 12 || words.length > 300) throw bad('say in a sentence what you did with it (12 to 300 characters)');
-    if (!findTools(words, vocab).some((t) => t.canon === canon)) throw bad(`name ${canon} in your sentence, as you would on a résumé`);
+    if (words.split(' ').length < 4 || words.length > 300) throw bad('say in a short sentence what you did with it (at least four words)');
+    const asked = [...new Set(findTools(String(term || ''), vocab).map((t) => t.canon))];
+    if (!asked.length) throw bad('which skill?');
+    // "Jenkins or GitHub Actions": whichever one your sentence names, as you used it (not in a "never used" clause).
+    const said = new Set(namedTools({ claim: words }, vocab));
+    const canon = asked.find((c) => said.has(c));
+    if (!canon) throw bad(`name ${asked.join(' or ')} in your sentence, as you would on a résumé`);
     if (!OFTEN.includes(often)) throw bad(`how often: ${OFTEN.join(', ')}`);
-    const role = (bank.roles || []).find((r) => r.id === roleId && r.status === 'confirmed');
+    const role = (bank0.roles || []).find((r) => r.id === roleId && r.status === 'confirmed');
     if (!role) throw bad('where did you use it? Pick one of your confirmed jobs or schools');
-    const excluded = (bank.facts || []).find((f) => f.status === 'confirmed' && f.kind === 'exclusion' && (f.tools || []).includes(canon));
-    if (excluded) throw bad(`your notes say you don't claim ${canon} (${excluded.id}). Change that on What we read first if it's no longer true.`);
+    const excluded = excludedTools(bank0);
+    const touched = [canon, ...(vocab.broader[canon] || []), ...findTools(words, vocab).map((t) => t.canon)];
+    const hit = touched.find((t) => excluded.has(t));
+    if (hit) throw bad(`your notes say you don't claim ${hit}. Change that on What we read first if it's no longer true.`);
+    const strong = words.split(/\s+/).map((w) => w.replace(/[^A-Za-z-]/g, '')).find((w) => verbLevel(w) === 3);
+    if (strong) throw bad(`say what you did hands-on: "${strong}" claims leading or owning the work, which belongs in your notes on What we read`);
     const claim = `${words.replace(/[.]+$/, '')} (${often}).`;
-    // The quote must be in a notes file word for word, like every other fact.
+    const same = (bank0.facts || []).find((x) => x.status !== 'rejected' && x.roleId === role.id && (squash(x.claim) === squash(claim) || (x.kind !== 'exclusion' && (x.tools || []).includes(canon) && /^skill-/.test(x.source?.file || ''))));
+    if (same) return { id: same.id, tool: canon, existed: true };
+    const draft = { id: 'F0', status: 'proposed', kind: role.kind === 'education' ? 'education' : 'work', roleId: role.id, claim, verbCeiling: 2, numbers: [], tools: [canon], forbid: [], variants: [], source: { file: 'skill-check.txt', quote: claim } };
+    const meta = metadataProblems(draft, vocab);
+    const qp = quoteProblems({ facts: [draft] }, { 'skill-check.txt': claim })[0]?.problem || meta.problems[0];
+    if (qp) throw bad(`that sentence can't be saved as a fact: ${String(qp).replace(/^F0:?\s*/, '')}`);
+    const ceiling = Math.min(2, meta.ceiling || 1); // never stronger than your own verbs, never "led"
+    // Write your words, then the fact; if the fact can't be saved, take the words back out.
+    const before = fs.existsSync(sourcesFile(dir)) ? fs.readFileSync(sourcesFile(dir)) : null;
     const { file } = addNotes(claim, 'skill');
-    const n = Math.max(0, ...(bank.facts || []).map((f) => Number(String(f.id).replace(/^F/, '')) || 0)) + 1;
-    const fact = { id: `F${n}`, status: 'proposed', kind: role.kind === 'education' ? 'education' : 'work', roleId: role.id, claim, verbCeiling: 1,
-      numbers: [], tools: [canon], forbid: [], variants: [], source: { file, quote: claim } };
-    bank.facts = [...(bank.facts || []), fact];
-    setStatus(bank, fact.id, 'confirmed', readSources(knownSources(dir)));
-    return { id: fact.id, tool: canon };
-  });
+    try {
+      return change((bank) => {
+        const n = Math.max(0, ...(bank.facts || []).map((x) => Number(String(x.id).replace(/^F/, '')) || 0)) + 1;
+        const fact = { ...draft, id: `F${n}`, verbCeiling: ceiling, source: { file, quote: claim } };
+        bank.facts = [...(bank.facts || []), fact];
+        setStatus(bank, fact.id, 'confirmed', readSources(knownSources(dir)));
+        return { id: fact.id, tool: canon, existed: false };
+      });
+    } catch (err) {
+      try { fs.rmSync(R(dir, 'notes', file), { force: true }); if (before) fs.writeFileSync(sourcesFile(dir), before); } catch { /* best effort */ }
+      throw err;
+    }
+  };
 
   /**
    * A job's dates (month and year) and the dated sections under it, as you enter them: the AI never sets
@@ -610,6 +633,13 @@ export function workshop({ dir, llm, propose, draft, terms = null, postings = nu
     if (!fresh && !grading) {
       let bank, rows;
       try { bank = loadBank(dir); rows = postings(); } catch { return graded?.value || null; }
+      // A short job list grades in a blink: do it now, so the page is the same on every load.
+      if (rows.length <= 150) {
+        let value = null;
+        try { value = gradeVersions(bank, rows, { now: now() }); } catch { value = graded?.value || null; }
+        graded = { key: stamp, at: Date.now(), value };
+        return value;
+      }
       grading = gradeVersionsAsync(bank, rows, { now: now() })
         .then((value) => { graded = { key: stamp, at: Date.now(), value }; })
         .catch(() => { graded = { key: stamp, at: Date.now(), value: graded?.value || null }; })

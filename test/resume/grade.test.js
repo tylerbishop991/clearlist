@@ -37,7 +37,14 @@ test('the grade never holds up a request: first call returns at once, the result
   fs.writeFileSync(path.join(dir, 'resume', 'bank.json'), JSON.stringify(bankWithFinalTrack(NOW)));
   let reads = 0;
   const w = workshop({ dir, postings: () => { reads++; return [post('QA Analyst', 'Experience with Jenkins and Terraform', 'a')]; }, now: () => NOW });
-  assert.equal(w.grade(), null, 'nothing yet, and no wait');
+  const many = Array.from({ length: 200 }, (_, i) => post('QA Analyst', 'Experience with Jenkins and Terraform', 'k' + i));
+  reads = 0;
+  const w2 = workshop({ dir, postings: () => { reads++; return many; }, now: () => NOW });
+  assert.equal(w2.grade(), null, 'a long job list: nothing yet, and no wait');
+  await w2.gradeSettled();
+  assert.equal(w2.grade().tracks.qa.postings, 200);
+  reads = 0;
+  assert.ok(w.grade(), 'a short job list grades at once');
   await w.gradeSettled();
   assert.equal(w.grade().tracks.qa.postings, 1);
   assert.equal(reads, 1, 'cached until the bank changes');
