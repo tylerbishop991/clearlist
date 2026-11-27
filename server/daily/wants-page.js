@@ -47,7 +47,7 @@ export function renderWants({ status, nav, now, nonce, model }) {
   const levels = notStated.length ? notStated.map((r) => `<div class="row" data-skill="${esc(r.id)}"><div><b>${esc(SKILL_NAMES[r.id] || r.id)}</b><br><small class="hint">“${esc(r.evidence)}”</small></div><div class="lv" role="radiogroup" aria-label="${esc(SKILL_NAMES[r.id] || r.id)} level">${['basic', 'intermediate', 'advanced'].map((lv) => `<label><input type="radio" name="lv-${esc(r.id)}" value="${lv}"${form.skillLevels[r.id] === lv ? ' checked' : ''}> ${LEVEL_WORD[lv]}</label>`).join('')}</div></div>`).join('')
     : '<p class="hint">Every skill your résumé names already says its level in your own words.</p>';
   const body = `<div class="wn"><h1>What you want</h1>
-<p class="lede">Your résumé says what you've done. This says what you're looking for, which only you know. ${saved ? `<span class="saved">Saved ${esc(String(saved).slice(0, 10))}.</span>` : 'Nothing here is used until you save it and switch.'}</p>
+${problem ? `<p class="err" role="alert">${esc(problem)} Saving replaces it; the old file is kept as a backup beside it.</p>` : ''}<p class="lede">Your résumé says what you've done. This says what you're looking for, which only you know. ${saved ? `<span class="saved">Saved ${esc(String(saved).slice(0, 10))}.</span>` : 'Nothing here is used until you save it and switch.'}</p>
 <form id="wants" novalidate>
 <fieldset><legend>Role types, most wanted first</legend><p class="hint">Ticked from your versions' titles and your current profile. Order matters: the first scores highest.</p><ol class="fams">${fams}</ol></fieldset>
 <fieldset><legend>Where you will work</legend><div class="chips">${places}</div></fieldset>
@@ -55,7 +55,7 @@ export function renderWants({ status, nav, now, nonce, model }) {
 <fieldset><legend>Limits</legend>
 <label class="hint" for="w-pay">Pay floor, per year (optional). Hides a posting only when it lists pay and even its top is below this.</label><input id="w-pay" type="text" inputmode="numeric" name="payFloor" value="${form.payFloor ? esc(String(form.payFloor)) : ''}" placeholder="for example 60,000">
 <label class="hint" for="w-avoid">Titles to avoid, one per line. Matched on the job title only, as a whole phrase.</label><textarea id="w-avoid" name="avoidTitles">${esc(form.avoidTitles.join('\n'))}</textarea>
-<label class="hint" for="w-deal">Deal-breakers, one per line. Hides a posting that mentions one anywhere, so keep them specific.</label><textarea id="w-deal" name="dealBreakers">${esc(form.dealBreakers.join('\n'))}</textarea>
+<label class="hint" for="w-deal">Deal-breakers, one per line. Hides a posting that mentions one anywhere in its text, so a very short one hides a lot.</label><textarea id="w-deal" name="dealBreakers">${esc(form.dealBreakers.join('\n'))}</textarea>
 <label class="hint" for="w-age">Oldest posting to show, in days</label><input id="w-age" type="number" min="1" max="90" name="maxAgeDays" value="${esc(String(form.maxAgeDays))}">
 <div class="yn"><label><input type="checkbox" name="hasClearance"${form.hasClearance ? ' checked' : ''}> I hold a security clearance</label></div>
 </fieldset>

@@ -58,6 +58,15 @@ function effectBlock(effect) {
 <h2>Biggest score changes</h2>${list(effect.biggest, effect.biggest.length, 'None.')}`;
 }
 
+/** What the profile in use says that your résumé alone does not, so nothing goes quietly. */
+function lostNote(lost) {
+  if (!lost || (!lost.gaps.length && !lost.degree)) return '';
+  const parts = [];
+  if (lost.gaps.length) parts.push(`never claim ${esc(lost.gaps.map((g) => SKILL_NAMES[g] || g).join(', '))}`);
+  if (lost.degree) parts.push('a finished degree');
+  return `<p class="note"><span class="tag warn">not carried</span> Your current profile also says: ${parts.join('; ')}. Your résumé facts don't, so the new profile won't. Add it in <a href="/resumes">Résumés</a> (an exclusion, or your degree) to keep it.</p>`;
+}
+
 function wantsSummary(w) {
   const row = (k, v) => `<li><b>${esc(k)}</b>: ${v}</li>`;
   return `<ul>${row('Role types, in order', esc(w.targetFamilies.map((f) => FAMILY[f] || f).join(' › ')))}${row('Where you will work', esc(w.eligibleLocations.map((p) => PLACE[p] || p).join(', ')))}${row('Pay floor', w.payFloor ? `$${esc(w.payFloor.toLocaleString('en-US'))} a year` : 'none')}${row('Titles to avoid', esc(w.avoidTitles.join(', ') || 'none'))}${row('Deal-breakers', esc(w.dealBreakers.join(', ') || 'none'))}${row('Oldest posting', `${esc(w.maxAgeDays)} days`)}${row('Clearance', w.hasClearance ? 'yes' : 'no')}</ul>`;
@@ -77,7 +86,7 @@ export function renderProfilePreview({ status, nav, now, nonce, model }) {
 <div class="tiles"><div class="tile"><b>${Object.keys(p.skills).length}</b><small>skills from your facts</small></div><div class="tile"><b>${p.totalYears}</b><small>years, from job dates</small></div><div class="tile"><b>${p.hasDegree ? 'Yes' : 'No'}</b><small>finished degree</small></div><div class="tile"><b>${p.targetFamilies.length}</b><small>${plural(p.targetFamilies.length, 'role type').replace(/^\d+ /, '')}</small></div></div>
 <section aria-labelledby="pv-skills"><h2 id="pv-skills">Skills</h2>${skillsTable(built)}${built.unmapped.length ? `<p class="note">Tools in your facts that job matching has no skill for yet: ${esc(built.unmapped.join(', '))}.</p>` : ''}</section>
 <section aria-labelledby="pv-roles"><h2 id="pv-roles">Role types</h2>${fam ? `<ul>${fam}</ul>` : '<p class="note">None of your versions names a title Clearlist collects yet.</p>'}<p class="note">In order: ${esc(p.targetFamilies.map((f) => FAMILY[f] || f).join(' › ') || 'none')}</p></section>
-${wants ? `<section aria-labelledby="pv-wants"><h2 id="pv-wants">What you want</h2>${wantsSummary(wants)}<p class="note"><a href="/profile/wants">Change what you want</a></p></section>` : `<section aria-labelledby="pv-carried"><h2 id="pv-carried">Carried from your current profile</h2>${carried}<p class="note"><a class="cb" href="/profile/wants">Say what you want</a></p></section>`}
+${wants ? `<section aria-labelledby="pv-wants"><h2 id="pv-wants">What you want</h2>${wantsSummary(wants)}${lostNote(model.lost)}<p class="note"><a href="/profile/wants">Change what you want</a></p></section>` : `<section aria-labelledby="pv-carried"><h2 id="pv-carried">Carried from your current profile</h2>${carried}<p class="note"><a class="cb" href="/profile/wants">Say what you want</a></p></section>`}
 <section aria-labelledby="pv-effect"><h2 id="pv-effect">What it would do to your jobs</h2>${effectBlock(effect)}</section>`;
   }
   return layout({ title: 'Profile from your résumé', active: '/profile', status, nav, now, body: `<style nonce="${nonce}">${CSS}</style><div class="pv">${body}</div>`, nonce, theme: 'clean' });

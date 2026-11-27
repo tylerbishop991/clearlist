@@ -177,3 +177,18 @@ test('step-1 gaps: tool-less skills in specific words count, everyday words and 
   const f = bank(); f.roles[0].end = '2030-12';
   assert.ok(profileFromBank(f, { now: NOW }).profile.totalYears <= 6, 'a job ending in the future is counted only to today');
 });
+
+test('prose: tool names stay with the tool path, activities count, exclusions match whole words (review cases)', () => {
+  const b = bank();
+  b.facts.push(fact('F30', 'R1', 'Maintained a 5-node Elasticsearch cluster'));
+  b.facts.push(fact('F31', 'R1', 'Updated records at portal.acme.net'));
+  b.facts.push(fact('F32', 'R1', 'Found a remedy for recurring printer faults'));
+  b.facts.push(fact('F33', 'R2', 'Supported 200 end users by phone and chat'));
+  b.facts.push(fact('F34', 'R1', 'Worked in an Agile team with two-week sprints'));
+  b.facts.push(fact('F35', 'R1', 'Reset passwords in Active Directory'));
+  b.facts.push(fact('F36', 'R1', 'Deployed services on Google Cloud'));
+  b.facts.push(fact('F37', null, 'Never used Azure AD or Go', ['Azure AD', 'Go'], { kind: 'exclusion' }));
+  const { profile } = profileFromBank(b, { now: NOW });
+  for (const id of ['javascript', 'csharp']) assert.equal(profile.skills[id], undefined, id);
+  for (const id of ['customer-support', 'agile', 'active-directory', 'gcp']) assert.ok(profile.skills[id], id);
+});

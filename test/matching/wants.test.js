@@ -18,7 +18,7 @@ test('What you want is checked strictly, cleaned and deduplicated', () => {
   assert.equal(w.maxAgeDays, 30);
   assert.equal(validateWants({ ...good, payFloor: '' }).payFloor, null);
   for (const [k, v, msg] of [['targetFamilies', [], /at least one role type/], ['targetFamilies', ['astronaut'], /unknown role type/], ['eligibleLocations', ['mars'], /unknown place/],
-    ['hasClearance', 'no', /yes or no/], ['payFloor', 5, /20,000/], ['payFloor', 'lots', /20,000/], ['dealBreakers', ['on'], /4 to 80/], ['maxAgeDays', 400, /1 to 90/],
+    ['hasClearance', 'no', /yes or no/], ['payFloor', 5, /20,000/], ['payFloor', 'lots', /20,000/], ['dealBreakers', ['x'], /2 to 80/], ['maxAgeDays', 400, /1 to 90/],
     ['skillLevels', { sql: 'guru' }, /basic, intermediate or advanced/], ['skillLevels', { cobol: 'basic' }, /unknown skill/]]) {
     assert.throws(() => validateWants({ ...good, [k]: v }), msg, `${k}=${JSON.stringify(v)}`);
   }
@@ -79,4 +79,21 @@ test('pay ranges read both ends; the old single figure is unchanged', () => {
   assert.equal(annualPay('$72,000 - $95,000'), 83500);
   assert.equal(annualPay('$65-85k'), 75000);
   assert.equal(annualPayRange('$12'), null);
+});
+
+test('the pay floor reads every pay figure, skips bonuses, and never hides open-ended pay (review cases)', () => {
+  const profile = { eligibleLocations: ['dfw'], targetFamilies: ['app_support'], dealBreakers: [], gaps: [], payFloor: 60000 };
+  const now = '2026-11-27T00:00:00Z';
+  const hidden = (d) => hardFilterReasons({ title: 'Application Support Analyst', description: d, loc_class: 'dfw', posted_at: '2026-11-26T00:00:00Z', company: 'Acme' }, profile, now).some((r) => /pay floor/.test(r));
+  for (const d of ['We offer a $50,000 sign-on bonus. Salary range: $90,000 - $110,000 per year.', 'Up to $25,000 in tuition assistance. Salary $85,000 - $95,000.',
+    '$20,000 sign-on bonus! Pay $70,000-$80,000', 'Salary $50K+', '$50,000+ DOE', 'Starting from $50,000 per year', '$28.85/hour - $33/hour']) assert.equal(hidden(d), false, d);
+  for (const d of ['Pay: $40,000 - $50,000 per year', '$25 - $26 an hour', 'Salary $45,000 - $52,000. $5,000 relocation bonus.']) assert.equal(hidden(d), true, d);
+  assert.equal(hidden('Pay $20.00 per hour. Annual salary range $90,000 - $100,000.'), false, 'one figure above the floor keeps it');
+});
+
+test('pay floor and short phrases a person would type are accepted; the first draft always saves', () => {
+  for (const v of ['$60k', '60k', '60000.00', '60 000', '60,000/yr', 60000]) assert.equal(validateWants({ ...good, payFloor: v }).payFloor, 60000, String(v));
+  assert.deepEqual(validateWants({ ...good, avoidTitles: ['QA', 'IT'], dealBreakers: ['C2C'] }).dealBreakers, ['C2C']);
+  const seed = seedWants({ families: [{ family: 'app_support' }], skills: [] }, { dealBreakers: ['C2C', 'x'.repeat(120)], eligibleLocations: ['dfw'] });
+  assert.doesNotThrow(() => validateWants(seed));
 });

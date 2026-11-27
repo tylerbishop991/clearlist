@@ -235,7 +235,9 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
       const cs = current?.skills && typeof current.skills === 'object' ? current.skills : {};
       const skills = own.skills.map((r) => ({ ...r, level: candidate.skills[r.id]?.level || r.level, levelFrom: r.levelFrom !== 'your words' && saved.skillLevels?.[r.id] ? 'you said' : r.levelFrom, was: cs[r.id] ? { level: cs[r.id].level ?? null, years: cs[r.id].years ?? null } : null }));
       const dropped = [...own.dropped, ...Object.keys(cs).filter((id) => !candidate.skills[id] && !own.dropped.some((d) => d.id === id)).map((id) => ({ id, why: candidate.gaps.includes(id) ? 'on your never-claim list' : 'no confirmed fact says so' }))];
-      return { built: { ...own, skills, dropped }, current: current || null, saved, candidate, wantsProblem };
+      // What the profile in use says that your résumé alone doesn't: listed, never quietly lost.
+      const lost = { gaps: (Array.isArray(current?.gaps) ? current.gaps : []).filter((g) => typeof g === 'string' && !candidate.gaps.includes(g)), degree: current?.hasDegree === true && !candidate.hasDegree };
+      return { built: { ...own, skills, dropped }, current: current || null, saved, candidate, lost, wantsProblem };
     } catch (err) { return { problem: `Your résumé facts could not be turned into a profile (${String(err.message || err).slice(0, 160)}).` }; }
   }
   // Profile › Built from your résumé: a preview beside the profile in use. Nothing is saved.
@@ -244,7 +246,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     if (b.problem) return { built: null, effect: null, problem: b.problem };
     let effect = null;
     if (b.current) { try { effect = compareProfiles(b.current, b.candidate); } catch (err) { effect = { problem: `Could not score your jobs with it: ${String(err.message || err).slice(0, 160)}` }; } }
-    return { built: b.built, candidate: b.candidate, wants: b.saved, wantsProblem: b.wantsProblem, effect, problem: null };
+    return { built: b.built, candidate: b.candidate, wants: b.saved, lost: b.lost || null, wantsProblem: b.wantsProblem, effect, problem: null };
   }
   function wantsModel() {
     const b = builtFromResume();

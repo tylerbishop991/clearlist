@@ -3,6 +3,7 @@
 import { extractRequirements } from './requirements.js';
 import { decodeEntities } from '../sourcing/normalize.js';
 import { SKILLS } from './skills.js';
+import { annualPayRange } from './pay.js';
 
 export const SKILL_NAMES = {
   sql: 'SQL', python: 'Python', java: 'Java', javascript: 'JavaScript/TypeScript', csharp: 'C#/.NET', powershell: 'PowerShell',
@@ -45,6 +46,28 @@ function shorten(line, max = 110) {
 /** The pay a posting states, as its own words ("$72,000 - $95,000 a year"), or null. */
 export function payText(job) {
   return decodeEntities(job?.description || '').match(MONEY)?.[0].replace(/\s+/g, ' ').trim() ?? null;
+}
+
+/**
+ * For a pay floor: the pay text that shows a posting pays below the floor, or null. Every dollar
+ * figure is read, not just the first. A bonus, tuition, relocation or commission figure is skipped;
+ * only a range or a figure with a unit counts as pay; an open-ended one ("$50,000+", "from $50k",
+ * "up to") means the posting is never hidden; and it is hidden only when all its pay tops out below.
+ */
+export function payBelow(job, floor) {
+  const text = decodeEntities(job?.description || '');
+  const found = [];
+  for (const m of text.matchAll(new RegExp(MONEY.source, 'gi'))) {
+    const s = m[0], end = m.index + s.length;
+    const after = text.slice(end, end + 40), before = text.slice(Math.max(0, m.index - 40), m.index);
+    if (/^\s*(\+|or more|and up|plus\b)/i.test(after) || /\b(from|starting (at|from)|up to|over|at least|minimum of|min\.?)\s*$/i.test(before)) return null;
+    if (/^\s*(in\s+)?(bonus|sign[- ]?on|signing|tuition|relocation|commission|stipend|reimburse|referral|retention|equity|stock|401)/i.test(after) || /\b(bonus|sign[- ]?on|tuition|relocation|commission|stipend|referral|ote)\b[^.$]{0,25}$/i.test(before)) continue;
+    const unit = m[3] || after.match(/^\s*(an hour|per hour|hourly|a year|per year|annually|per annum)/i)?.[0] || '';
+    if (!m[2] && !unit) continue;
+    const r = annualPayRange(s + (m[3] ? '' : unit));
+    if (r) found.push({ s: s.replace(/\s+/g, ' ').trim(), hi: r.hi });
+  }
+  return found.length && found.every((x) => x.hi < floor) ? found[0].s : null;
 }
 
 export function summarize(job) {

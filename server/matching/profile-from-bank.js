@@ -24,7 +24,7 @@ const LEVEL_WORDS = [
 // Everyday words a posting's skill pattern also matches. On their own in your prose they claim
 // nothing: "containers" on a loading dock is not Docker, "sales pipelines" not CI/CD, "cleaned
 // windows" not Windows. A specific name beside them (Windows Server, DNS, OpenShift) still counts.
-const EVERYDAY = new Set(['containers', 'container', 'pipelines', 'pipeline', 'networking', 'windows', 'monitoring', 'observability', 'ticketing', 'end user', 'end users', 'end-user', 'end-users', 'customer facing', 'customer-facing', 'git', 'agile', 'iac', 'elk', 'k6', 'rca']);
+const EVERYDAY = new Set(['containers', 'container', 'pipelines', 'pipeline', 'networking', 'windows', 'monitoring', 'observability', 'ticketing', 'git', 'iac', 'elk', 'k6', 'rca', 'node', 'remedy', '.net', 'bash', 'confluence', 'jira service']);
 const MAX_EVIDENCE = 300;
 const arr = (v) => (Array.isArray(v) ? v : []);
 
@@ -98,10 +98,13 @@ function factSkills(f, vocab, excluded) {
     if (excluded.has(tool) || !has(said, tool) && !arr(vocab.aliases?.[tool]).some((a) => has(said, a))) continue;
     for (const id of findSkills(tool)) ids.add(id);
   }
-  const banned = [...excluded].flatMap((t) => [t, ...arr(vocab.aliases?.[t])]).map((x) => String(x).toLowerCase());
+  const banned = [...excluded].flatMap((t) => [t, ...arr(vocab.aliases?.[t])]).map((x) => String(x).toLowerCase()).filter(Boolean);
+  // A tool name in prose is the tool path's job (it knows case and denials); prose only adds skills named in other words.
+  const toolWords = new Set(Object.values(vocab.aliases || {}).flat().map((x) => String(x).toLowerCase()));
+  const wordIn = (h, b) => h === b || new RegExp(`(?<![\\w])${b.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w])`).test(h);
   for (const [id, re] of Object.entries(SKILLS)) {
     const hits = [...said.matchAll(new RegExp(re.source, 'gi'))].map((m) => m[0].toLowerCase().trim());
-    if (hits.some((h) => !EVERYDAY.has(h) && !banned.some((b) => h.includes(b) || b.includes(h)))) ids.add(id);
+    if (hits.some((h) => !EVERYDAY.has(h) && !toolWords.has(h) && !banned.some((b) => wordIn(h, b)))) ids.add(id);
   }
   return [...ids];
 }

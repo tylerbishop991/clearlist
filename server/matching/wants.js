@@ -42,13 +42,16 @@ export function validateWants(raw) {
   out.hasClearance = raw.hasClearance;
   if (raw.payFloor == null || raw.payFloor === '') out.payFloor = null;
   else {
-    const n = typeof raw.payFloor === 'number' ? raw.payFloor : /^\s*\$?\s*[\d,]+\s*$/.test(String(raw.payFloor)) ? Number(String(raw.payFloor).replace(/[$,\s]/g, '')) : NaN;
+    // "60,000", "$60k", "60000.00", "60 000", "60k a year": all 60,000.
+    const t = String(raw.payFloor).trim().toLowerCase().replace(/[$,\s]/g, '').replace(/(\/|per|a)?(yr|year|annum|annually)$/, '');
+    const m = typeof raw.payFloor === 'number' ? [null, String(raw.payFloor), ''] : t.match(/^(\d+(?:\.\d+)?)(k?)$/);
+    const n = m ? Math.round(Number(m[1]) * (m[2] ? 1000 : 1)) : NaN;
     if (!Number.isInteger(n) || n < 20000 || n > 400000) throw bad('pay floor is a yearly amount from 20,000 to 400,000, or empty');
     out.payFloor = n;
   }
-  out.avoidTitles = phrases(raw.avoidTitles, 'titles to avoid', { min: 3, max: 60, cap: 30 });
+  out.avoidTitles = phrases(raw.avoidTitles, 'titles to avoid', { min: 2, max: 60, cap: 30 });
   // The engine matches deal-breakers anywhere in a posting, so a very short one would hide almost everything.
-  out.dealBreakers = phrases(raw.dealBreakers, 'deal-breakers', { min: 4, max: 80, cap: 30 });
+  out.dealBreakers = phrases(raw.dealBreakers, 'deal-breakers', { min: 2, max: 80, cap: 30 });
   const age = typeof raw.maxAgeDays === 'number' ? raw.maxAgeDays : /^\s*\d+\s*$/.test(String(raw.maxAgeDays ?? '')) ? Number(raw.maxAgeDays) : NaN;
   if (!Number.isInteger(age) || age < 1 || age > 90) throw bad('oldest posting is a whole number of days from 1 to 90');
   out.maxAgeDays = age;
@@ -110,7 +113,7 @@ export function seedWants(built, fileProfile = null) {
     hasClearance: f.hasClearance === true,
     payFloor: null,
     avoidTitles: [],
-    dealBreakers: (Array.isArray(f.dealBreakers) ? f.dealBreakers : []).filter((x) => typeof x === 'string'),
+    dealBreakers: (Array.isArray(f.dealBreakers) ? f.dealBreakers : []).filter((x) => typeof x === 'string' && x.trim().length >= 2 && x.trim().length <= 80),
     maxAgeDays: Number.isInteger(f.maxAgeDays) && f.maxAgeDays >= 1 && f.maxAgeDays <= 90 ? f.maxAgeDays : 45,
     skillLevels,
   };
