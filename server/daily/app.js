@@ -779,8 +779,10 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         const copilot = copilotApplied(copilotFile());
         applicationResumes(apps);
         let versions = [];
-        try { versions = tuner.library().tracks.filter((t) => t.ok).map((t) => ({ id: t.id, name: t.name, track: t.track })); } catch { versions = []; }
-        return html(renderApplications({ ...page, model: { apps, versions, results: resultsByVersion(apps, versions), copilot: { pending: copilot.problem ? 0 : copilotPending(store, copilot.rows).length } } }));
+        try { versions = tuner.versions(); } catch { versions = []; }
+        let results = null;
+        try { results = resultsByVersion(apps, versions); } catch { results = null; }
+        return html(renderApplications({ ...page, model: { apps, versions, results, copilot: { pending: copilot.problem ? 0 : copilotPending(store, copilot.rows).length } } }));
       }
       // The step-by-step builder was replaced by versions beside your original.
       if (url.pathname === '/resumes/build') { res.writeHead(302, { location: '/resumes' }); return res.end(); }

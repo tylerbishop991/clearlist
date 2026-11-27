@@ -283,5 +283,15 @@ export function tuneService({ dir, store, now = () => new Date().toISOString(), 
     });
     return { tracks, claimed, problem: null };
   }
-  return { setClaim, library, bases, recommend, recommendMany, job, run, save, tailor, markUsed, markUsedFor, rebuild, sent, temp: files.temp, setPairing: files.setPairing, approvals: files.approvals, cleanup: files.cleanup };
+  /** Every version's names, final or not, without building pages: [{ id, name, track, ok }]. Never throws. */
+  function versions() {
+    try {
+      const l = loaded();
+      if (!l.bank) return [];
+      const ready = new Set((l.bases || []).map((b) => b.id));
+      return (l.bank.tracks || []).filter((t) => t && t.id).map((t) => ({ id: String(t.id), name: String(SHORT[t.id] || t.name || t.id), track: t.name ? String(t.name) : '', ok: ready.has(t.id) }));
+    } catch { return []; }
+  }
+
+  return { setClaim, library, versions, bases, recommend, recommendMany, job, run, save, tailor, markUsed, markUsedFor, rebuild, sent, temp: files.temp, setPairing: files.setPairing, approvals: files.approvals, cleanup: files.cleanup };
 }

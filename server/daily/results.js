@@ -1,44 +1,60 @@
 // What happened to each résumé version once you sent it: how many applications used it, how many
 // heard back, how many reached an interview, and how many ended in an offer. The résumé sent on an
-// application is matched to a version by name ("App Support", "App Support tailored", "Backend QA
-// [3f9a2c] + 2 wording: ...", or the version's full name). Pure counting over your own records.
+// application is matched to a version by its exact name ("App Support"), its full track name, its id,
+// or a label Clearlist wrote ("App Support [3f9a2c] ...", "App Support tailored [3f9a2c] ...").
+// Anything else typed by hand is counted as unmatched rather than guessed. Pure counting.
 
-const INTERVIEW = /hiring manager|round|panel|final|take-home|technical|onsite|on-site|interview/i;
+// An interview step, by its own words. Word boundaries so "Background check" or "Finalizing" don't count.
+const INTERVIEW = /\b(interview|hiring manager|round \d|final round|panel|take[- ]?home|on[- ]?site|technical(?! recruiter)|phone screen|video call)\b/i;
+// A step that says nothing happened, or that you did yourself, is not hearing back.
+const NOT_HEARD = /^\s*(no\b|not\b|applied\b|sent\b|follow[- ]?up|followed up|cancel)/i;
 
-/** Names a version is known by, longest first so "App Support tailored" is tried before "App Support". */
-function namesOf(v) { return [...new Set([v.name, v.track, v.id].filter(Boolean).map((s) => String(s).toLowerCase()))].sort((a, b) => b.length - a.length); }
+/** The names a version answers to, lower-cased. */
+const namesOf = (v) => [...new Set([v.name, v.track, v.id].filter((x) => x != null && x !== '').map((s) => String(s).toLowerCase().trim()))];
 
 /** The version an application's "Résumé sent" names, or null. */
 export function versionOf(resume, versions) {
   const r = String(resume || '').toLowerCase().trim();
   if (!r) return null;
   let best = null, len = 0;
-  for (const v of versions) for (const n of namesOf(v)) if ((r === n || r.startsWith(`${n} `) || r.startsWith(`${n}[`)) && n.length > len) { best = v; len = n.length; }
+  for (const v of versions || []) {
+    for (const n of namesOf(v)) {
+      const hit = r === n || r.startsWith(`${n} [`) || r.startsWith(`${n} tailored [`);
+      if (hit && n.length > len) { best = v; len = n.length; }
+    }
+  }
   return best;
 }
 
+const counted = (s) => s && typeof s.name === 'string';
+/** A step with a date: one still "date to come" has not happened or been booked. */
+const booked = (s) => Boolean(s.on_date);
+
 /**
  * @param {object[]} apps applications (with steps, outcome, resume)
- * @param {{ id: string, name: string, track?: string }[]} versions
- * @returns {{ byVersion: Record<string, { sent: number, heard: number, interviews: number, offers: number, rejected: number }>, unmatched: number, noResume: number }}
+ * @param {{ id: string, name: string, track?: string }[]} versions every version, final or not, so a
+ *   send is never moved to another version because the one it named is back in review
+ * @returns {{ byVersion: Record<string, { sent: number, heard: number, interviews: number, offers: number, rejected: number }>, unmatched: number, unmatchedNames: string[], noResume: number }}
  */
 export function resultsByVersion(apps, versions) {
   const byVersion = {};
-  for (const v of versions) byVersion[v.id] = { sent: 0, heard: 0, interviews: 0, offers: 0, rejected: 0 };
+  for (const v of versions || []) byVersion[v.id] = { sent: 0, heard: 0, interviews: 0, offers: 0, rejected: 0 };
   let unmatched = 0, noResume = 0;
+  const unmatchedNames = new Set();
   for (const a of apps || []) {
-    if (!String(a.resume || '').trim()) { noResume++; continue; }
-    const v = versionOf(a.resume, versions);
-    if (!v) { unmatched++; continue; }
+    const label = String(a.resume || '').trim();
+    if (!label) { noResume++; continue; }
+    const v = versionOf(label, versions);
+    if (!v) { unmatched++; unmatchedNames.add(label); continue; }
     const r = byVersion[v.id];
-    const steps = a.steps || [];
+    const steps = (a.steps || []).filter(counted);
     r.sent++;
-    if (steps.length || a.outcome === 'offer' || a.outcome === 'rejected') r.heard++;
-    if (steps.some((s) => INTERVIEW.test(s.name || '')) || a.outcome === 'offer') r.interviews++;
+    if (steps.some((s) => !NOT_HEARD.test(s.name)) || a.outcome === 'offer' || a.outcome === 'rejected') r.heard++;
+    if (steps.some((s) => booked(s) && INTERVIEW.test(s.name) && !NOT_HEARD.test(s.name)) || a.outcome === 'offer') r.interviews++;
     if (a.outcome === 'offer') r.offers++;
     if (a.outcome === 'rejected') r.rejected++;
   }
-  return { byVersion, unmatched, noResume };
+  return { byVersion, unmatched, unmatchedNames: [...unmatchedNames], noResume };
 }
 
 /** One plain line for a version card. */

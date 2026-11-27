@@ -127,7 +127,7 @@ const OUTCOME_CHOICES = [['', 'Waiting'], ['offer', 'Offer'], ['rejected', 'Reje
 const resumeNames = (apps, versions = []) => {
   const byKey = new Map();
   // Your résumé versions first, so a sent résumé is always counted for the right one.
-  for (const v of versions) if (!byKey.has(v.name.toLowerCase())) byKey.set(v.name.toLowerCase(), v.name);
+  for (const v of versions) { const n = String(v.name || ''); if (v.ok && n && !byKey.has(n.toLowerCase())) byKey.set(n.toLowerCase(), n); }
   for (const a of [...apps].sort((x, y) => x.id - y.id)) if (a.resume && !byKey.has(a.resume.toLowerCase())) byKey.set(a.resume.toLowerCase(), a.resume);
   return `<datalist id="resumenames">${[...byKey.values()].sort((x, y) => x.localeCompare(y)).map((r) => `<option value="${esc(r)}"></option>`).join('')}</datalist>`;
 };
@@ -196,11 +196,14 @@ const cmp = (x, y) => { for (let i = 0; i < x.length; i += 1) if (x[i] !== y[i])
 
 /** Results by résumé version, from the Résumé sent and outcome on each application. */
 function resultsStrip(model) {
-  const vs = model.versions || [], r = model.results;
+  const r = model.results;
+  // Final versions, plus any you sent that is back in review, so no send disappears from the strip.
+  const vs = (model.versions || []).filter((v) => v.ok || r?.byVersion?.[v.id]?.sent);
   if (!vs.length || !r) return '';
   const cells = vs.map((v) => { const x = r.byVersion[v.id] || { sent: 0, heard: 0, interviews: 0, offers: 0 }; return `<li><b>${esc(v.name)}</b><span class="num">sent ${x.sent} · heard back ${x.heard} · interviews ${x.interviews}${x.offers ? ` · offers ${x.offers}` : ''}</span></li>`; }).join('');
   const hint = r.noResume ? `<p class="rsnote">${r.noResume === 1 ? '1 application has' : `${r.noResume} applications have`} no Résumé sent yet: add it under Details so it counts.</p>` : '';
-  return `<section class="rstrip" aria-labelledby="a-res"><h2 id="a-res" class="rsh">By résumé version</h2><ul>${cells}</ul>${hint}</section>`;
+  const odd = r.unmatched ? `<p class="rsnote">${r.unmatched === 1 ? '1 application names' : `${r.unmatched} applications name`} a résumé that isn't one of your versions (${(r.unmatchedNames || []).slice(0, 3).map((n) => `“${esc(n)}”`).join(', ')}${(r.unmatchedNames || []).length > 3 ? ', …' : ''}), so ${r.unmatched === 1 ? 'it is' : 'they are'} not counted. Pick a version name under Details to count ${r.unmatched === 1 ? 'it' : 'them'}.</p>` : '';
+  return `<section class="rstrip" aria-labelledby="a-res"><h2 id="a-res" class="rsh">By résumé version</h2><ul>${cells}</ul>${hint}${odd}</section>`;
 }
 
 export function renderApplications({ status, nav, now, nonce, model }) {

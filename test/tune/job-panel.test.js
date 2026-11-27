@@ -182,6 +182,14 @@ test('Applications: each open application names the résumé to use (or the near
   assert.match(r.text, /Résumé to use: <a href="\/tune\?base=qa">Backend QA<\/a>/, 'one Clearlist never saw links to the Tune page');
   assert.match(r.text, /<p class="rres">Résumé sent: <b>Backend QA \[def456\] \(unchanged\)<\/b><\/p>/, 'an ended one keeps what was sent, with no pick');
   assert.equal((r.text.match(/class="rres"/g) || []).length, 4, 'no line for the untitled one with no posting');
+  // Results by version: the two sends are counted against their versions, the rest are named as missing.
+  assert.match(r.text, /<b>App Support<\/b><span class="num">sent 1 · heard back 0 · interviews 0<\/span>/);
+  assert.match(r.text, /<b>Backend QA<\/b><span class="num">sent 1 · heard back 1 · interviews 0<\/span>/, 'a rejection is hearing back');
+  assert.match(r.text, /applications have no Résumé sent yet/);
+  assert.match(r.text, /<datalist id="resumenames">[^]*<option value="App Support"><\/option>/, 'version names are offered for Résumé sent');
+  A.store.applications.setPeople(offer.id, { resume: 'App Support old <b>', at: NOW });
+  const odd = await A.get('/applications');
+  assert.match(odd.text, /1 application names a résumé that isn't one of your versions \(“App Support old &lt;b&gt;”\), so it is not counted/, 'a hand-typed label is named, escaped, never guessed');
 });
 
 test('service: by default recommendMany names only résumés that fit; nearest: true keeps the rest', () => {
