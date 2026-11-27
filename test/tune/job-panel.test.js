@@ -73,7 +73,8 @@ test('job page: names the best-fitting résumé and shows it tuned for this post
   assert.match(sup.text, /id="t-chg"/, 'the tuned result is on the page');
   assert.match(sup.text, />Tailor and download<\/button>/, 'one way to make the copy for a job');
   assert.doesNotMatch(sup.text, /Download tuned copy/);
-  assert.match(sup.text, /q\.job \? await post\('\/api\/tune\/tailor', \{ base: q\.base, job: q\.job \}\)/, 'the job page tailors, like Today');
+  assert.match(sup.text, /q\.job \? await post\('\/api\/tune\/tailor', \{ base: q\.base, job: q\.job, text: q\.text \}\)/, 'the job page tailors, like Today, from the posting text on the page');
+  assert.match(sup.text, /Downloaded your page as approved, not tailored: /, 'and keeps what the copy is on the page, not just in a toast');
   assert.match(sup.text, /tform\.base\.addEventListener\('change'/, 'switching base re-tunes in place');
   assert.match(sup.text, /href="\/tune\?job=[^"]+&amp;base=support" data-paste>Paste the full description/);
 

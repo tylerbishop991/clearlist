@@ -66,6 +66,38 @@ test('a tailored copy is saved as tailored, can be marked sent, and rebuilds exa
   store.close(); fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('one way to make the copy: pasted text is used, no agent falls back with a reason, a sign-in problem stops it', async () => {
+  const fs = await import('node:fs'); const os = await import('node:os'); const path = await import('node:path');
+  const { openStore } = await import('../../server/sourcing/store.js');
+  const { makeJob } = await import('../../server/sourcing/normalize.js');
+  const { tuneService } = await import('../../server/tune/service.js');
+  const { writeSampleBank } = await import('./sample-tracks.js');
+  const { SetupError } = await import('../../server/resume/claude.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cl-tailor-'));
+  writeSampleBank(dir, NOW);
+  const store = openStore(':memory:');
+  const emp = store.upsertEmployer({ slug: 'acme', name: 'Acme' });
+  const iso = NOW.toISOString();
+  store.syncBoardJobs(emp, 'greenhouse', 'acme', [makeJob({ ats: 'greenhouse', boardKey: 'acme', externalId: '1', company: 'Acme', title: 'QA Analyst', location: 'Dallas, TX', url: 'https://jobs.example/1', postedAt: iso, description: 'Short.' })], iso);
+  const key = store.db.prepare('SELECT dedupe_key FROM sourced_jobs').get().dedupe_key;
+  const asked = [];
+  const svc = tuneService({ dir, store, now: () => iso, env: {}, llm: () => ({ call: async (step, req) => { asked.push(JSON.stringify(req)); throw new Error('timed out'); } }) });
+  const base = svc.bases().bases[0];
+  // The pasted posting (the saved one is cut short) is what the agent reads.
+  const r = await svc.tailor({ baseId: base.id, jobKey: key, text: 'Pasted in full: Jira defect tracking and Jenkins regression runs' });
+  assert.match(asked.join(''), /Pasted in full/);
+  assert.equal(r.tailored, false);
+  assert.match(r.fallback, /didn't answer \(timed out\)/, 'the copy still comes, and says why it is not tailored');
+  // No agent configured at all: the same one path, plain copy, reason given.
+  const none = await tuneService({ dir, store, now: () => iso, env: {} }).tailor({ baseId: base.id, jobKey: key });
+  assert.match(none.fallback, /not set up/);
+  // Signed out: an error to fix, not a quietly untailored copy, and the whole instruction kept.
+  const long = 'Claude Code is not signed in. Open a terminal and run: & "C:/Users/someone/AppData/Local/very/long/path/to/the/claude.exe" auth login, then try again. Nothing was used.';
+  const out = tuneService({ dir, store, now: () => iso, env: {}, llm: () => { throw new SetupError(long); } });
+  await assert.rejects(out.tailor({ baseId: base.id, jobKey: key }), (e) => e.status === 503 && e.message === long);
+  store.close(); fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test('a line approved earlier but voided since is never offered or used', () => {
   const bank = bankWithFinalTrack(NOW);
   const extra = { ...bank.lines.find((l) => l.id === 'L3'), id: 'L90', text: 'Logged defects in Jira and fixed them.', status: 'approved', approval: { hash: 'stale' } };

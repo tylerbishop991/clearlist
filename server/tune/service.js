@@ -8,6 +8,7 @@ import { buildDocx } from './build.js';
 import { tune } from './tuner.js';
 import { tailorForJob, TAILOR_MODEL } from './tailor.js';
 import { tuneFiles, sha256 } from './store.js';
+import { SetupError } from '../resume/claude.js';
 
 export const TEXT_MAX = 60000; // a long posting is ~15 KB
 const LABEL_MAX = 120; // the Résumé sent field's limit (server/sourcing/applications.js)
@@ -179,26 +180,32 @@ export function tuneService({ dir, store, now = () => new Date().toISOString(), 
   const tailoring = new Set();
   // The one way to make a copy for a job: tailored when the tailoring agent answers, otherwise your
   // page as approved (with matching wording), and `fallback` says why. Both pass the same checks.
-  async function tailor({ baseId, jobKey }) {
-    if (!llm) return tailorOnce({ baseId, jobKey, fallback: 'tailoring is not set up here' });
+  // `text`, when given, is the posting as you pasted it on the page (a saved one cut short); else the saved one.
+  async function tailor({ baseId, jobKey, text = null }) {
+    if (!llm) return tailorOnce({ baseId, jobKey, text, fallback: 'tailoring is not set up here' });
     const key = `${baseId}|${jobKey}`;
     if (tailoring.size >= 2 || tailoring.has(key)) throw bad('already tailoring; wait for it to finish', 429);
     tailoring.add(key);
-    try { return await tailorOnce({ baseId, jobKey }); } finally { tailoring.delete(key); }
+    try { return await tailorOnce({ baseId, jobKey, text }); } finally { tailoring.delete(key); }
   }
-  async function tailorOnce({ baseId, jobKey, fallback = null }) {
+  async function tailorOnce({ baseId, jobKey, text = null, fallback = null }) {
     const l = loaded();
     if (!l.bank) throw bad(l.problem || 'no résumé bank');
     const base = baseById(baseId);
-    const j = job(jobKey);
-    if (!j) throw bad('that job is not in your list', 404);
+    const saved = job(jobKey);
+    if (!saved) throw bad('that job is not in your list', 404);
+    const j = typeof text === 'string' && text.trim() ? { ...saved, description: text } : saved;
     if (!String(j.description || '').trim()) throw bad('this posting has no description saved; open the job and paste it there');
     let client = null, plan = null;
     if (!fallback) {
       try {
         client = llm({ model: TAILOR_MODEL, capUsd: 0.5 });
         ({ plan } = await tailorForJob({ bank: l.bank, trackId: base.id, job: j, llm: client, now: new Date(now()) }));
-      } catch (err) { plan = null; fallback = `the tailoring agent didn't answer (${String(err.message || err).slice(0, 200)})`; }
+      } catch (err) {
+        // Not signed in or not installed is something to fix, not a reason to send an untailored copy.
+        if (err instanceof SetupError) throw bad(String(err.message), 503);
+        plan = null; fallback = `the tailoring agent didn't answer (${String(err.message || err).slice(0, 200)})`;
+      }
     }
     const bytes = plan ? buildDocx(plan.model) : base.bytes;
     const jdText = textOf(j.description);
@@ -235,7 +242,7 @@ export function tuneService({ dir, store, now = () => new Date().toISOString(), 
   }
 
   /**
-   * "I applied" on Today right after "Download tuned": that copy (named by the page that downloaded
+   * "I applied" on Today right after "Tailor and download": that copy (named by the page that downloaded
    * it, and only if it was made for this job) becomes the one you sent (see markUsed). Never
    * throws: { error } when it can't, so the decision still stands and the page can say why.
    */

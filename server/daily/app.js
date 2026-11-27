@@ -324,7 +324,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     if (body.note != null && typeof body.note !== 'string') return json(res, 400, { error: 'note must be text' });
     const note = body.note == null || body.note === '' ? null : body.note.slice(0, 500);
     const id = store.recordAction({ dedupeKey: key, jobId: row.job_id, action, reason: action === 'not_for_me' ? reason : null, note, engineVersion: row.engine_version, score: row.score, at: now() });
-    // "I applied" on Today after "Download tuned": the page names the copy, and it is the résumé sent.
+    // "I applied" on Today after "Tailor and download": the page names the copy, and it is the résumé sent.
     const tunedId = typeof body.tunedId === 'string' && /^[a-f0-9]{16}$/.test(body.tunedId) ? body.tunedId : null;
     const used = action === 'applied' && tunedId ? tuner.markUsedFor(key, tunedId) : null;
     return json(res, 200, { ok: true, id, ...(used ? { resume: used.label || null, resumeError: used.error || null } : {}) });
@@ -601,7 +601,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     if (op === 'claim') { const s = tuner.setClaim(body.text, body.have); return json(res, 200, { ok: true, claimed: s.claimed.length }); }
     const a = tuneArgs(body);
     if (op === 'save') return json(res, 200, { ok: true, ...tuner.save(a) });
-    if (op === 'tailor') return json(res, 200, { ok: true, ...(await tuner.tailor({ baseId: a.baseId, jobKey: a.jobKey })) });
+    if (op === 'tailor') return json(res, 200, { ok: true, ...(await tuner.tailor({ baseId: a.baseId, jobKey: a.jobKey, text: typeof body.text === 'string' ? body.text : null })) });
     if (op === 'brief') { const b = tuner.run(a); return json(res, 200, { ok: true, html: renderTuneBrief({ base: b.base, report: b.report }) }); }
     const r = tuner.run(a);
     return json(res, 200, { ok: true, html: renderTuneResult({ base: r.base, report: r.report, job: a.jobKey ? tuner.job(a.jobKey) : null }) });

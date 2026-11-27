@@ -149,7 +149,20 @@ if (out) out.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-download]'); b.disabled = true;
     // For a job, the same one path as Today: tailored, or your page as approved if the agent can't answer.
     const q = req();
-    try { const r = q.job ? await post('/api/tune/tailor', { base: q.base, job: q.job }) : await post('/api/tune/save', q); copyId = r.id; location.href = '/tune/file/' + r.id; out.querySelector('[data-used]').disabled = false; toast(r.fallback ? 'Downloaded your page as approved: ' + r.fallback : r.tailored ? 'Tailored and downloaded: ' + r.moved + ' moved' : 'Downloaded ' + r.fileName); }
+    try {
+      const r = q.job ? await post('/api/tune/tailor', { base: q.base, job: q.job, text: q.text }) : await post('/api/tune/save', q);
+      copyId = r.id; location.href = '/tune/file/' + r.id; out.querySelector('[data-used]').disabled = false;
+      // What the downloaded copy is, kept on the page (the changes above are for your page before tailoring).
+      if (q.job) {
+        const old = out.querySelector('.ttailored'); if (old) old.remove();
+        const box = document.createElement('div'); box.className = 'tnote ttailored'; box.setAttribute('role', 'status');
+        const h = document.createElement('p');
+        h.textContent = r.fallback ? 'Downloaded your page as approved, not tailored: ' + r.fallback + '.' : r.tailored ? 'Downloaded, tailored for this job: ' + r.moved + ' moved' + (r.swapped.length ? ', ' + r.swapped.length + ' swapped in from your other versions' : '') + '.' : 'Downloaded: your page already fits this posting, so its order is kept.';
+        box.append(h);
+        if (r.tailored && r.changes.length) { const ul = document.createElement('ul'); for (const c of r.changes.slice(0, 8)) { const li = document.createElement('li'); li.textContent = c; ul.append(li); } box.append(ul); }
+        const used = out.querySelector('[data-usednote]'); if (used) used.before(box); else out.append(box);
+      } else toast('Downloaded ' + r.fileName);
+    }
     catch (err) { toast('Not saved: ' + err.message); }
     finally { b.disabled = false; }
     return;
