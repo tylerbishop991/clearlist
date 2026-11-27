@@ -283,7 +283,7 @@ export function tuneService({ dir, store, now = () => new Date().toISOString(), 
     });
     return { tracks, claimed, problem: null };
   }
-  /** Every version's names, final or not, without building pages: [{ id, name, track, ok }]. Never throws. */
+  /** Every version's names, final or not, from the cached load (no page previews): [{ id, name, track, ok }]. Never throws. */
   function versions() {
     try {
       const l = loaded();

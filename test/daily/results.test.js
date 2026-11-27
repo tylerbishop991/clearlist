@@ -29,7 +29,9 @@ test('interviews count only booked interview steps, by whole words', () => {
   const d = '2026-11-20';
   for (const name of ['Background check', 'Finalizing paperwork', 'Technical recruiter call', 'No interview: role closed', 'Recruiter screen'])
     assert.equal(one([{ name, on_date: d }]).interviews, 0, name);
-  for (const name of ['Round 1 · technical', 'Take home', 'On site', 'Phone screen', 'Hiring manager', 'Final round'])
+  for (const name of ['Interview cancelled', 'Not moving forward'])
+    assert.equal(one([{ name, on_date: d }]).interviews, 0, name);
+  for (const name of ['Round 1 · technical', 'Take home', 'On site', 'Phone screen', 'Hiring manager', 'Final round', 'Follow-up interview', 'Interviews with the team', 'Interviewed with CTO', 'Second round', 'Final'])
     assert.equal(one([{ name, on_date: d }]).interviews, 1, name);
   assert.equal(one([{ name: 'Round 1 · technical', on_date: null }]).interviews, 0, 'date to come is not an interview yet');
 });
@@ -38,6 +40,7 @@ test('a step you did yourself, or that says nothing happened, is not hearing bac
   const one = (name) => resultsByVersion([{ resume: 'App Support', steps: [{ name, on_date: '2026-11-20' }], outcome: null }], versions).byVersion.app.heard;
   for (const name of ['No reply', 'Applied via referral', 'Sent follow-up email', 'Follow-up']) assert.equal(one(name), 0, name);
   assert.equal(one('Recruiter screen'), 1);
+  for (const name of ['Not moving forward (email from recruiter)', 'Sent back take-home', 'Follow up call with hiring manager']) assert.equal(one(name), 1, name);
 });
 
 test('results count sent, heard back, interviews and offers per version, and name what is unmatched', () => {

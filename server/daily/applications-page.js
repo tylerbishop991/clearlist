@@ -2,6 +2,7 @@
 // roles and each role as a path of steps (with any branch off a step), follow-up chips and who you
 // deal with there. Each role opens an Update panel that writes through POST /api/application.
 // Server-rendered; every stored value goes through esc() or safeUrl(); no style attributes (CSP).
+import { versionOf } from './results.js';
 import { esc, safeUrl, pageLayout as layout, plural, monogram } from './render.js';
 import { localDate } from '../matching/run.js';
 
@@ -128,7 +129,8 @@ const resumeNames = (apps, versions = []) => {
   const byKey = new Map();
   // Your résumé versions first, so a sent résumé is always counted for the right one.
   for (const v of versions) { const n = String(v.name || ''); if (v.ok && n && !byKey.has(n.toLowerCase())) byKey.set(n.toLowerCase(), n); }
-  for (const a of [...apps].sort((x, y) => x.id - y.id)) if (a.resume && !byKey.has(a.resume.toLowerCase())) byKey.set(a.resume.toLowerCase(), a.resume);
+  // Past labels too, but once you have versions only ones that count for a version: a hand-typed one would not be counted.
+  for (const a of [...apps].sort((x, y) => x.id - y.id)) if (a.resume && !byKey.has(a.resume.toLowerCase()) && (!versions.length || versionOf(a.resume, versions))) byKey.set(a.resume.toLowerCase(), a.resume);
   return `<datalist id="resumenames">${[...byKey.values()].sort((x, y) => x.localeCompare(y)).map((r) => `<option value="${esc(r)}"></option>`).join('')}</datalist>`;
 };
 

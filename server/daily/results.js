@@ -5,9 +5,12 @@
 // Anything else typed by hand is counted as unmatched rather than guessed. Pure counting.
 
 // An interview step, by its own words. Word boundaries so "Background check" or "Finalizing" don't count.
-const INTERVIEW = /\b(interview|hiring manager|round \d|final round|panel|take[- ]?home|on[- ]?site|technical(?! recruiter)|phone screen|video call)\b/i;
-// A step that says nothing happened, or that you did yourself, is not hearing back.
-const NOT_HEARD = /^\s*(no\b|not\b|applied\b|sent\b|follow[- ]?up|followed up|cancel)/i;
+const INTERVIEW = /\b(interview(s|ed|ing)?|hiring manager|round|final|panel|take[- ]?home|on[- ]?site|technical(?! recruiter)|phone screen)\b/i;
+// An interview step that says it did not happen.
+const CALLED_OFF = /\bno\b|\bnot\b|cancel/i;
+
+// A step that says nothing happened, or that you did yourself, is not hearing back (unless it names an interview).
+const NOT_HEARD = /^\s*(no (reply|response|answer)\b|applied\b|sent\b|follow[- ]?up\b|followed up\b)/i;
 
 /** The names a version answers to, lower-cased. */
 const namesOf = (v) => [...new Set([v.name, v.track, v.id].filter((x) => x != null && x !== '').map((s) => String(s).toLowerCase().trim()))];
@@ -49,8 +52,8 @@ export function resultsByVersion(apps, versions) {
     const r = byVersion[v.id];
     const steps = (a.steps || []).filter(counted);
     r.sent++;
-    if (steps.some((s) => !NOT_HEARD.test(s.name)) || a.outcome === 'offer' || a.outcome === 'rejected') r.heard++;
-    if (steps.some((s) => booked(s) && INTERVIEW.test(s.name) && !NOT_HEARD.test(s.name)) || a.outcome === 'offer') r.interviews++;
+    if (steps.some((s) => INTERVIEW.test(s.name) || !NOT_HEARD.test(s.name)) || a.outcome === 'offer' || a.outcome === 'rejected') r.heard++;
+    if (steps.some((s) => booked(s) && INTERVIEW.test(s.name) && !CALLED_OFF.test(s.name)) || a.outcome === 'offer') r.interviews++;
     if (a.outcome === 'offer') r.offers++;
     if (a.outcome === 'rejected') r.rejected++;
   }
