@@ -340,7 +340,7 @@ test('Profile › From your résumé: a preview built from confirmed facts besid
   assert.match(r.text, /<h1>Built from your résumé<\/h1>/);
   assert.match(r.text, /<h2 id="pv-skills">Skills<\/h2><table>/, 'skills from the sample facts');
   assert.match(r.text, /<h2>Would leave Today<\/h2>/, 'compared with the profile in use');
-  assert.match(r.text, /Carried from your current profile[^]*Where you will work is yours to say|where you will work is yours to say/i);
+  assert.match(r.text, /<h2 id="pv-carried">Carried from your current profile<\/h2><ul>[^]*?<b>Where you will work<\/b>/, 'what the résumé cannot say is carried and listed');
   assert.match(before, /href="\/profile\/from-resume"/, 'linked from Profile');
   const plain = (t) => t.replace(/nonce="[^"]+"/g, '');
   assert.equal(plain((await A.get('/profile')).text), plain(before), 'opening the preview changes nothing');

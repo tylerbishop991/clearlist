@@ -218,7 +218,8 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     let bank;
     try { bank = loadBank(bankWhere()); } catch (err) { return { built: null, effect: null, problem: `Your résumé bank could not be read (${String(err.message || err).slice(0, 160)}).` }; }
     const { profile: current } = currentProfile();
-    const built = profileFromBank(bank, { current: current || null, now: new Date(now()) });
+    let built;
+    try { built = profileFromBank(bank, { current: current || null, now: new Date(now()) }); } catch (err) { return { built: null, effect: null, problem: `Your résumé facts could not be turned into a profile (${String(err.message || err).slice(0, 160)}).` }; }
     let effect = null;
     if (current) { try { effect = compareProfiles(current, built.profile); } catch (err) { effect = { problem: `Could not score your jobs with it: ${String(err.message || err).slice(0, 160)}` }; } }
     return { built, effect, problem: null };

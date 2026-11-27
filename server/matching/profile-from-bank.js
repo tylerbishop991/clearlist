@@ -1,7 +1,8 @@
 // The job-matching profile, built from what you confirmed in your résumé bank (onboarding spec,
-// step 4). Code only, no AI: each skill comes from the confirmed facts that mention it, with the
-// fact's own words as evidence; years come from job dates; the degree from a finished school; the
-// never-claim list from your exclusions; role types from your versions' target titles.
+// step 4). Code only, no AI. A skill comes from the tools a confirmed fact's own words name (never
+// in a denied clause), plus a few activity skills (manual testing, customer support...) named in
+// what the fact claims; your words are its evidence. Years come from job dates; the degree from a
+// finished degree; the never-claim list from your exclusions; role types from your versions.
 //
 // What your résumé can't say (where you'll work, deal-breakers, how old a posting may be, clearance,
 // and a skill's level when your words don't give one) is carried from your current profile when
@@ -9,128 +10,183 @@
 // this builds a preview to compare against the profile in use.
 import { SKILLS, findSkills } from './skills.js';
 import { classifyRole } from '../sourcing/classify.js';
-import { usable, confirmedRoles, excludedTools, yearsOfExperience } from '../resume/facts.js';
+import { usable, confirmedRoles, excludedTools, excludedPhrases, yearsOfExperience } from '../resume/facts.js';
+import { namedTools } from '../resume/checks.js';
+import { vocabFor } from '../resume/vocab.js';
 
 const LEVELS = ['basic', 'intermediate', 'advanced'];
 // Your own words for a level. Anything else is "not stated".
 const LEVEL_WORDS = [
   ['advanced', /\b(advanced|expert)\b/i],
-  ['intermediate', /\b(intermediate|proficient|solid|working knowledge)\b/i],
+  ['intermediate', /\b(intermediate|proficient|working knowledge)\b/i],
   ['basic', /\b(basic|basics|familiar|familiarity|exposure|beginner)\b/i],
 ];
+// Skills that are things you do rather than tools, so prose may name them. Everything else needs a
+// tool your words name: "containers" on a loading dock is not Docker, "sales pipelines" not CI/CD.
+const ACTIVITY = new Set(['manual-testing', 'test-automation', 'api-testing', 'performance-testing', 'incident-management', 'customer-support', 'software-development', 'agile']);
 const MAX_EVIDENCE = 300;
+const arr = (v) => (Array.isArray(v) ? v : []);
 
-const monthsOf = (s, end) => { const [y, m] = String(s).split('-').map(Number); return y * 12 + (m ? m - 1 : end ? 11 : 0); };
-/** Years a role lasted, from its dates (end = null means up to `now`). */
-function roleYears(role, now) {
-  if (!role?.start) return 0;
-  const nowM = now.getUTCFullYear() * 12 + now.getUTCMonth();
-  const s = monthsOf(role.start, false), e = role.end ? monthsOf(role.end, true) : nowM;
-  return Math.max(0, (e - s + 1) / 12);
-}
-// A clause that denies something ("had not used Jenkins") or the part after "rather than" claims nothing.
-const NEGATION = /\b(?:not|never|no|without|hadn't|haven't|hasn't|didn't|wasn't|weren't|isn't|aren't|don't|doesn't|won't|can't|cannot)\b/i;
+// A clause that denies something claims nothing: "had not used Jenkins", "neither Docker nor...",
+// "unfamiliar with", "zero Terraform", "except Selenium", and whatever follows "rather than".
+const NEGATION = /\b(?:not|never|no(?!-)|none|neither|nor|without|unfamiliar|zero|except|lacks?|lacking|yet to|\w+n't|cannot)\b/i;
 const CONTRAST = /\b(?:rather than|instead of|other than|as opposed to)\b/i;
-/** Only the parts of a text that claim something: negated clauses and contrasts dropped. */
+/** Only the parts of a text that claim something: negated clauses, lines under a negated heading, and contrasts dropped. */
 export function claimedText(text) {
-  return String(text || '').replace(/\*\*|__|`/g, '').split(/[.;!?\n]|,\s*(?:but|yet)\b/)
-    .map((c) => c.split(CONTRAST)[0]).filter((c) => c.trim() && !NEGATION.test(c)).join('. ');
+  const t = String(text || '').replace(/\*\*|__|`/g, '').replace(/[‘’]/g, "'").replace(/\b(e\.g|i\.e|etc|vs)\./gi, '$1');
+  const out = [];
+  let deniedHeading = false;
+  for (const line of t.split('\n')) {
+    if (!line.trim()) { deniedHeading = false; continue; }
+    if (deniedHeading) continue;
+    // A full stop ends a clause only when it isn't inside a word (ASP.NET, Node.js).
+    const clauses = line.split(/[;!?]|\.(?!\w)|,\s*(?:but|yet)\b/);
+    for (const c of clauses) {
+      const kept = c.split(CONTRAST)[0];
+      if (kept.trim() && !NEGATION.test(kept)) out.push(kept);
+    }
+    if (/:\s*$/.test(line) && NEGATION.test(line)) deniedHeading = true;
+  }
+  return out.join('. ');
 }
-/** Text a fact claims, for finding skills: its claim and your quote, plus each tool those words name. */
-function factText(f) {
-  const said = [claimedText(f.claim), claimedText(f.source?.quote)].join('\n');
-  const tools = (f.tools || []).filter((t) => said.toLowerCase().includes(String(t).toLowerCase()));
-  return [said, ...tools].join('\n');
-}
+const has = (text, word) => new RegExp(`(?<![\\w#+.])${String(word).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w#+])`, 'i').test(text);
 /** Your words, as plain text (Markdown emphasis removed). */
 const plainQuote = (s) => String(s || '').replace(/\*\*|__|`/g, '').replace(/\s+/g, ' ').trim();
 /** A matching skill that IS this tool (Selenium → selenium), not a broad one it belongs to (Postman → API testing). */
 const toolSkill = (tool) => { const id = String(tool).toLowerCase().trim().replace(/\s+/g, '-'); return Object.hasOwn(SKILLS, id) ? id : null; };
 
-/** The level your own words state for a skill, or null. */
-export function statedLevel(quote) {
-  for (const [level, re] of LEVEL_WORDS) if (re.test(String(quote || ''))) return level;
+/** The level your own words state, or null. */
+export function statedLevel(text) {
+  for (const [level, re] of LEVEL_WORDS) if (re.test(String(text || ''))) return level;
   return null;
 }
 
 /**
+ * The matching skills one fact claims: tools its words name outside any denial, mapped to skills,
+ * plus activity skills its claimed words name. Tools you excluded never count.
+ */
+function factSkills(f, vocab, excluded) {
+  const said = [claimedText(f.claim), claimedText(f.source?.quote)].join('\n');
+  let tools = [];
+  try { tools = namedTools(f, vocab); } catch { tools = []; }
+  const ids = new Set();
+  for (const tool of new Set(tools)) {
+    if (excluded.has(tool) || !has(said, tool) && !arr(vocab.aliases?.[tool]).some((a) => has(said, a))) continue;
+    for (const id of findSkills(tool)) ids.add(id);
+  }
+  for (const id of findSkills(said)) if (ACTIVITY.has(id)) ids.add(id);
+  return [...ids];
+}
+
+const monthsOf = (s, end) => { const [y, m] = String(s).split('-').map(Number); return y * 12 + (m ? m - 1 : end ? 11 : 0); };
+const validDate = (s) => typeof s === 'string' && /^\d{4}(-\d{2})?$/.test(s);
+/** Years across these roles, overlaps counted once, nothing after `now`, end-exclusive like total years. */
+function spanYears(roles, now) {
+  const nowM = now.getUTCFullYear() * 12 + now.getUTCMonth();
+  const spans = roles.filter((r) => validDate(r?.start)).map((r) => [monthsOf(r.start, false), Math.min(nowM, validDate(r.end) ? monthsOf(r.end, true) : nowM)]).filter(([s, e]) => e > s).sort((a, b) => a[0] - b[0]);
+  let total = 0, cs = null, ce = null;
+  for (const [s, e] of spans) { if (ce == null || s > ce) { if (ce != null) total += ce - cs; cs = s; ce = e; } else ce = Math.max(ce, e); }
+  if (ce != null) total += ce - cs;
+  return Math.floor((total / 12) * 2) / 2;
+}
+// A finished degree, by its title: not coursework, a certificate or a bootcamp.
+const DEGREE = /\b(b\.?s\.?|b\.?a\.?|bachelor'?s?|master'?s?|m\.?s\.?|m\.?a\.?|mba|associate'?s?|a\.?a\.?s?\.?|ph\.?d\.?|doctorate|degree)\b/i;
+const NOT_DEGREE = /\b(coursework|no degree|certificate|certification|bootcamp|incomplete|some college|in progress)\b/i;
+
+/**
  * @param {object} bank the résumé bank
  * @param {{ current?: object|null, now?: Date }} [opts] current = the profile in use, if any
- * @returns {{ profile: object, skills: object[], carried: object[], unmapped: string[], families: object[] }}
- *   skills: one row per skill with where it came from; carried: values taken from `current` (to
- *   confirm); unmapped: tools in your facts that job matching has no skill for yet.
+ * @returns {{ profile: object, skills: object[], dropped: object[], carried: object[], unmapped: string[], families: object[] }}
+ *   skills: one row per skill in the profile, with where it came from; dropped: skills the current
+ *   profile has that this one doesn't, and why; carried: values taken from `current` (to confirm);
+ *   unmapped: tools in your facts that job matching has no skill for yet.
  */
 export function profileFromBank(bank, { current = null, now = new Date() } = {}) {
+  const cur = current && typeof current === 'object' ? current : {};
+  const vocab = vocabFor(bank);
   const facts = [...usable(bank).values()].filter((f) => f.kind !== 'exclusion');
   const roles = new Map(confirmedRoles(bank).map((r) => [r.id, r]));
   const carried = [];
   const carry = (field, value, why) => { carried.push({ field, value, why }); return value; };
 
-  // Skills: every matching skill a confirmed fact mentions, with the first fact as its evidence.
+  // Never claimed: skills that ARE a tool or phrase your exclusions rule out, plus the current list.
+  const excluded = new Set([...excludedTools(bank)]);
+  const gapIds = new Set([...excluded, ...excludedPhrases(bank)].map(toolSkill).filter(Boolean));
+  for (const g of arr(cur.gaps)) if (typeof g === 'string' && Object.hasOwn(SKILLS, g) && !gapIds.has(g)) gapIds.add(carry('gaps', g, 'in your current never-claim list'));
+
+  // Skills: every matching skill a confirmed fact claims, with the first such fact as evidence.
   const byId = new Map();
   for (const f of facts) {
-    for (const id of findSkills(factText(f))) {
-      const row = byId.get(id) || { id, facts: [], roleIds: new Set() };
+    for (const id of factSkills(f, vocab, excluded)) {
+      const row = byId.get(id) || { id, facts: [], roles: new Set() };
       row.facts.push(f);
-      if (f.roleId && roles.get(f.roleId)?.kind !== 'education') row.roleIds.add(f.roleId);
+      const role = roles.get(f.roleId);
+      if (role && role.kind !== 'education') row.roles.add(role);
       byId.set(id, row);
     }
   }
   const skills = {};
   const rows = [];
+  const dropped = [];
   for (const [id, row] of [...byId].sort(([a], [b]) => a.localeCompare(b))) {
-    // A level word counts only in a fact about this one skill ("Linux basics"), not one listing several.
-    const stated = row.facts.filter((f) => findSkills(claimedText(f.source?.quote)).length === 1).map((f) => statedLevel(f.source?.quote)).find(Boolean) || null;
-    const was = current?.skills?.[id];
-    const level = stated || (LEVELS.includes(was?.level) ? was.level : 'basic');
-    const levelFrom = stated ? 'your words' : was?.level ? 'current profile' : 'not stated';
-    const years = Math.round([...row.roleIds].reduce((n, r) => n + roleYears(roles.get(r), now), 0) * 2) / 2;
+    if (gapIds.has(id)) { dropped.push({ id, why: 'on your never-claim list' }); continue; }
+    // A level word counts only in a fact about this one skill ("Linux basics"), claim and quote alike.
+    const one = (f) => [f.claim, f.source?.quote].every((t) => { const s = findSkills(claimedText(t)); return s.length === 1 && s[0] === id; });
+    const stated = row.facts.filter(one).map((f) => statedLevel(claimedText(f.source?.quote))).find(Boolean) || null;
+    const was = cur.skills && typeof cur.skills === 'object' ? cur.skills[id] : null;
+    const wasLevel = LEVELS.includes(was?.level) ? was.level : null;
+    const level = stated || wasLevel || 'basic';
+    const levelFrom = stated ? 'your words' : wasLevel ? 'current profile' : 'not stated';
+    const years = spanYears([...row.roles], now);
     const evidence = plainQuote(row.facts[0].source?.quote || row.facts[0].claim).slice(0, MAX_EVIDENCE);
     skills[id] = { level, ...(years ? { years } : {}), evidence };
-    rows.push({ id, level, levelFrom, years: years || null, evidence, factIds: row.facts.map((f) => f.id), was: was ? { level: was.level, years: was.years ?? null } : null });
+    rows.push({ id, level, levelFrom, years: years || null, evidence, factIds: row.facts.map((f) => f.id), was: was ? { level: was.level ?? null, years: was.years ?? null } : null });
     if (levelFrom === 'current profile') carry(`skills.${id}.level`, level, 'your résumé does not state a level');
   }
-  // Skills only your current profile has: dropped, and listed so you can see why.
-  const dropped = Object.keys(current?.skills || {}).filter((id) => !skills[id]);
+  // Skills only your current profile has, each with the reason it leaves.
+  for (const id of Object.keys(cur.skills && typeof cur.skills === 'object' ? cur.skills : {})) {
+    if (!skills[id] && !dropped.some((d) => d.id === id)) dropped.push({ id, why: gapIds.has(id) ? 'on your never-claim list' : 'no confirmed fact says so' });
+  }
 
   // Tools you confirmed that job matching has no skill for yet.
-  const known = new Set(Object.keys(SKILLS));
-  const unmapped = [...new Set(facts.flatMap((f) => f.tools || []))].filter((t) => !findSkills(t).some((id) => known.has(id))).sort();
-
-  // Never claimed: tools your exclusions forbid, as matching skills, plus the current list.
-  const gapIds = new Set([...excludedTools(bank)].map(toolSkill).filter(Boolean));
-  for (const g of current?.gaps || []) if (!gapIds.has(g)) { gapIds.add(carry('gaps', g, 'in your current never-claim list')); }
-  for (const g of gapIds) delete skills[g];
+  const unmapped = [...new Set(facts.flatMap((f) => arr(f.tools)))].filter((t) => typeof t === 'string' && !findSkills(t).length).sort();
 
   // Role types, from your versions' target titles, in your current order where you have one.
   const families = [];
-  for (const t of bank.tracks || []) {
-    for (const title of [t.name, ...(t.targets || [])]) {
+  for (const t of arr(bank.tracks)) {
+    if (!t || typeof t !== 'object') continue;
+    for (const title of [t.name, ...arr(t.targets)]) {
       const fam = classifyRole(title).family;
       if (fam && !families.some((x) => x.family === fam)) families.push({ family: fam, from: title });
     }
   }
-  const order = current?.targetFamilies || [];
-  families.sort((a, b) => (order.indexOf(a.family) + 1 || 99) - (order.indexOf(b.family) + 1 || 99));
+  const order = arr(cur.targetFamilies).filter((x) => typeof x === 'string');
   const targetFamilies = families.map((x) => x.family);
   for (const fam of order) if (!targetFamilies.includes(fam)) targetFamilies.push(carry('targetFamilies', fam, 'in your current profile; none of your versions aims at it'));
   // Your current order wins for every type, carried ones included.
   targetFamilies.sort((a, b) => (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99));
+  families.sort((a, b) => targetFamilies.indexOf(a.family) - targetFamilies.indexOf(b.family));
 
-  // Education: a confirmed school that has ended by now.
+  // Education: a confirmed degree (by its title) that has ended by now.
   const nowKey = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
-  const hasDegree = confirmedRoles(bank).some((r) => r.kind === 'education' && r.end && String(r.end).padEnd(7, '-12') <= nowKey);
+  const finished = (r) => validDate(r.end) && (r.end.length === 4 ? `${r.end}-12` : r.end) <= nowKey;
+  let hasDegree = confirmedRoles(bank).some((r) => r.kind === 'education' && finished(r) && DEGREE.test(`${r.title} `) && !NOT_DEGREE.test(r.title));
+  if (!hasDegree && cur.hasDegree === true) hasDegree = carry('hasDegree', true, 'your current profile says yes; no confirmed finished degree shows it');
+
+  let totalYears = 0;
+  try { totalYears = yearsOfExperience(bank, now); } catch { totalYears = 0; }
+  if (!Number.isFinite(totalYears)) totalYears = 0;
 
   const profile = {
     targetFamilies,
     skills,
     gaps: [...gapIds].sort(),
-    totalYears: yearsOfExperience(bank, now),
+    totalYears,
     hasDegree,
-    hasClearance: current?.hasClearance === true ? carry('hasClearance', true, 'your résumé does not say') : false,
-    eligibleLocations: current?.eligibleLocations?.length ? carry('eligibleLocations', current.eligibleLocations, 'where you will work is yours to say') : ['dfw', 'remote_us'],
-    dealBreakers: current?.dealBreakers?.length ? carry('dealBreakers', current.dealBreakers, 'yours to say') : [],
-    ...(current?.maxAgeDays ? { maxAgeDays: carry('maxAgeDays', current.maxAgeDays, 'yours to say') } : {}),
+    hasClearance: cur.hasClearance === true ? carry('hasClearance', true, 'your résumé does not say') : false,
+    eligibleLocations: arr(cur.eligibleLocations).length ? carry('eligibleLocations', [...cur.eligibleLocations], 'where you will work is yours to say') : ['dfw', 'remote_us'],
+    dealBreakers: arr(cur.dealBreakers).length ? carry('dealBreakers', [...cur.dealBreakers], 'yours to say') : [],
+    ...(Number.isFinite(cur.maxAgeDays) ? { maxAgeDays: carry('maxAgeDays', cur.maxAgeDays, 'yours to say') } : {}),
   };
   return { profile, skills: rows, dropped, carried, unmapped, families };
 }

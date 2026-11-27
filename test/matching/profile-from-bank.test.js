@@ -30,7 +30,7 @@ test('skills come only from confirmed facts under confirmed jobs, with your word
   assert.deepEqual(Object.keys(profile.skills).sort(), ['customer-support', 'itsm', 'linux', 'sql'], 'help desk counts as customer support');
   assert.equal(profile.skills.sql.evidence, 'Wrote SQL queries to find stuck shipments in the Oracle order database');
   assert.deepEqual(skills.find((s) => s.id === 'sql').factIds, ['F1', 'F3']);
-  assert.equal(profile.skills.sql.years, 6.5, 'SQL across both jobs: Jun 2022 to Nov 2026 plus Aug 2020 to May 2022');
+  assert.equal(profile.skills.sql.years, 6, 'SQL across both jobs, counted like total years, never more');
   assert.equal(profile.skills.kubernetes, undefined, 'a fact under an unconfirmed job is not used');
   assert.equal(profile.skills.python, undefined, 'a proposed fact is not used');
 });
@@ -47,7 +47,7 @@ test('a level comes from your own words, else from the current profile (and is l
   const r = profileFromBank(bank(), { current, now: NOW });
   assert.equal(r.profile.skills.sql.level, 'intermediate');
   assert.ok(r.carried.some((c) => c.field === 'skills.sql.level'));
-  assert.deepEqual(r.dropped, ['aws'], 'a skill only the old profile has is named, not kept');
+  assert.deepEqual(r.dropped, [{ id: 'aws', why: 'no confirmed fact says so' }], 'a skill only the old profile has is named with its reason, not kept');
 });
 
 test('role types come from version titles in your current order; what only you know is carried and listed', () => {
@@ -102,4 +102,49 @@ test('a level word counts only for a fact about that one skill', () => {
   const { skills } = profileFromBank(b, { now: NOW });
   assert.equal(skills.find((s) => s.id === 'sql').levelFrom, 'not stated', 'a level word in a multi-skill line is not taken for each skill');
   assert.equal(skills.find((s) => s.id === 'linux').levelFrom, 'your words');
+});
+
+test('denials in every shape claim nothing (review cases)', async () => {
+  const { claimedText } = await import('../../server/matching/profile-from-bank.js');
+  for (const q of ['Have not used CI tools, e.g. Jenkins', 'Have not worked with ASP.NET or Jenkins pipelines', 'Did not work with Node.js or Docker there',
+    'I hadn’t used Jenkins before this role', 'Neither Docker nor Kubernetes was part of this role', 'Unfamiliar with Kubernetes', 'Zero Terraform experience',
+    'Yet to use Terraform in production', 'Tested everything except Selenium flows', 'Lacks hands-on AWS', "Couldn't get budget for Datadog"]) {
+    assert.doesNotMatch(claimedText(q), /jenkins|docker|kubernetes|terraform|selenium|aws|datadog/i, q);
+  }
+  assert.doesNotMatch(claimedText('Not used:\nJenkins\nDocker'), /jenkins|docker/i, 'lines under a denied heading');
+  assert.match(claimedText('Achieved no-downtime releases on Kubernetes'), /Kubernetes/, '"no-downtime" is not a denial');
+});
+
+test('prose words that are not tools claim no tool skill; a level word must be about the skill', () => {
+  const b = bank();
+  b.facts.push(fact('F11', 'R2', 'Loaded shipping containers and managed sales pipelines'));
+  b.facts.push(fact('F12', null, 'Basic SQL; no advanced tuning', [], { kind: 'skill' }));
+  const r = profileFromBank(b, { now: NOW });
+  assert.equal(r.profile.skills.docker, undefined);
+  assert.equal(r.profile.skills['ci-cd'], undefined);
+  assert.equal(r.profile.skills.sql.level, 'basic', 'the denied "advanced" does not count');
+});
+
+test('a degree needs a degree title; overlapping jobs are not counted twice; gapped skills leave the table', () => {
+  const b = bank();
+  b.roles[2].title = 'Coursework, no degree';
+  assert.equal(profileFromBank(b, { now: NOW }).profile.hasDegree, false);
+  const c = profileFromBank(b, { current: { hasDegree: true }, now: NOW });
+  assert.equal(c.profile.hasDegree, true);
+  assert.ok(c.carried.some((x) => x.field === 'hasDegree'), 'a degree only the old profile has is carried and listed');
+  const o = bank(); o.roles[1].start = '2022-06'; o.roles[1].end = '2024-06';
+  assert.ok(profileFromBank(o, { now: NOW }).profile.skills.sql.years <= profileFromBank(o, { now: NOW }).profile.totalYears);
+  const g = bank(); g.facts.push(fact('F13', 'R1', 'Wrote Selenium tests'));
+  const r = profileFromBank(g, { now: NOW });
+  assert.ok(!r.skills.some((s) => s.id === 'selenium'), 'a skill on the never-claim list is not a row');
+  assert.equal(r.profile.skills.selenium, undefined, 'an excluded tool is never evidence');
+});
+
+test('odd banks and profiles do not throw', () => {
+  const b = bank(); b.tracks.push(null); b.facts[0].tools = 'SQL'; b.roles[0].start = null;
+  assert.doesNotThrow(() => profileFromBank(b, { current: { gaps: {}, targetFamilies: 'qa_test', skills: { sql: { level: 'expert' } } }, now: NOW }));
+  const r = profileFromBank(b, { current: { gaps: 'selenium', skills: { sql: { level: 'expert' } } }, now: NOW });
+  assert.ok(Number.isFinite(r.profile.totalYears));
+  assert.ok(!r.profile.gaps.includes('e'), 'a text gaps value is not split into letters');
+  assert.notEqual(r.skills.find((s) => s.id === 'sql')?.levelFrom, 'current profile', 'an unknown old level is not carried');
 });

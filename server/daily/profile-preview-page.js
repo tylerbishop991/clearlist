@@ -44,7 +44,7 @@ function skillsTable(built) {
     const level = s.levelFrom === 'your words' ? esc(s.level) : s.levelFrom === 'current profile' ? `${esc(s.level)} <span class="tag warn">from current profile</span>` : `${esc(s.level)} <span class="tag warn">not stated: asked in setup</span>`;
     return `<tr><td><b>${esc(skillName(s.id))}</b></td><td>${level}</td><td class="num">${s.years != null ? `${esc(s.years)} yr` : '–'}</td><td class="num">${was}</td><td class="ev">“${esc(s.evidence)}” <small>(${esc(s.factIds.join(', '))})</small></td></tr>`;
   }).join('');
-  const dropped = built.dropped.length ? `<p class="note"><span class="tag gone">not in your résumé facts</span> ${esc(built.dropped.map(skillName).join(', '))}. Your current profile has these, but no confirmed fact says so. They'd drop out of matching until a fact backs them.</p>` : '';
+  const dropped = built.dropped.length ? `<p class="note"><span class="tag gone">leaving matching</span> ${built.dropped.map((d) => `${esc(skillName(d.id))} <small>(${esc(d.why)})</small>`).join(', ')}. A fact you confirm in Résumés brings a skill back.</p>` : '';
   return `<table><thead><tr><th>Skill</th><th>Level</th><th>Years</th><th>Current profile</th><th>Your words</th></tr></thead><tbody>${rows}</tbody></table>${dropped}`;
 }
 
