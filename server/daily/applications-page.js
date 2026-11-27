@@ -124,8 +124,10 @@ const OUTCOME_CHOICES = [['', 'Waiting'], ['offer', 'Offer'], ['rejected', 'Reje
 
 // Résumé names already used, so the same résumé is always spelled the same way (and replies compare).
 // "Backend QA" and "backend qa" are one name: the first spelling used is the one offered.
-const resumeNames = (apps) => {
+const resumeNames = (apps, versions = []) => {
   const byKey = new Map();
+  // Your résumé versions first, so a sent résumé is always counted for the right one.
+  for (const v of versions) if (!byKey.has(v.name.toLowerCase())) byKey.set(v.name.toLowerCase(), v.name);
   for (const a of [...apps].sort((x, y) => x.id - y.id)) if (a.resume && !byKey.has(a.resume.toLowerCase())) byKey.set(a.resume.toLowerCase(), a.resume);
   return `<datalist id="resumenames">${[...byKey.values()].sort((x, y) => x.localeCompare(y)).map((r) => `<option value="${esc(r)}"></option>`).join('')}</datalist>`;
 };
@@ -192,6 +194,15 @@ function addForm(today) {
 const urgency = (a, today) => { const f = followUp(a, today); const open = !ENDINGS[a.outcome] || a.outcome === 'offer'; return [open ? 0 : 1, f ? f.days : 9999, -Date.parse(a.applied_at)]; };
 const cmp = (x, y) => { for (let i = 0; i < x.length; i += 1) if (x[i] !== y[i]) return x[i] - y[i]; return 0; };
 
+/** Results by résumé version, from the Résumé sent and outcome on each application. */
+function resultsStrip(model) {
+  const vs = model.versions || [], r = model.results;
+  if (!vs.length || !r) return '';
+  const cells = vs.map((v) => { const x = r.byVersion[v.id] || { sent: 0, heard: 0, interviews: 0, offers: 0 }; return `<li><b>${esc(v.name)}</b><span class="num">sent ${x.sent} · heard back ${x.heard} · interviews ${x.interviews}${x.offers ? ` · offers ${x.offers}` : ''}</span></li>`; }).join('');
+  const hint = r.noResume ? `<p class="rsnote">${r.noResume === 1 ? '1 application has' : `${r.noResume} applications have`} no Résumé sent yet: add it under Details so it counts.</p>` : '';
+  return `<section class="rstrip" aria-labelledby="a-res"><h2 id="a-res" class="rsh">By résumé version</h2><ul>${cells}</ul>${hint}</section>`;
+}
+
 export function renderApplications({ status, nav, now, nonce, model }) {
   const apps = model.apps || [];
   const pending = model.copilot?.pending || 0;
@@ -218,7 +229,7 @@ export function renderApplications({ status, nav, now, nonce, model }) {
 ${pending ? `<form class="importc" data-import><p><b>${plural(pending, 'application')}</b> you marked Applied in Resume Copilot ${pending === 1 ? 'is' : 'are'} not here yet. Bringing ${pending === 1 ? 'it' : 'them'} in reads Resume Copilot and changes nothing there.</p><button class="cb" type="submit">Bring ${pending === 1 ? 'it' : 'them'} in</button></form>` : ''}
 ${apps.length ? `<section class="card flowcard" aria-labelledby="flow-h"><h2 id="flow-h" class="cardh">How your applications have gone</h2>${flowSvg(flow, apps.length)}${flowList(flow)}
 <div class="legend" aria-hidden="true"><span class="lgd l-rep">First reply</span><span class="lgd l-rnd">Later steps</span><span class="lgd l-win">Offer</span><span class="lgd l-no">Rejected</span><span class="lgd l-wait">Waiting or no reply</span></div></section>
-<datalist id="stepnames">${STEP_NAMES.map((s) => `<option value="${esc(s)}"></option>`).join('')}</datalist>${resumeNames(apps)}${tree}`
+<datalist id="stepnames">${STEP_NAMES.map((s) => `<option value="${esc(s)}"></option>`).join('')}</datalist>${resumeNames(apps, model.versions || [])}${resultsStrip(model)}${tree}`
     : '<div class="tdempty"><h2>No applications yet.</h2><p>Stamp a job Applied on Today or Jobs and it lands here. For one you applied to elsewhere, use Add an application.</p><a href="/">Go to Today</a></div>'}
 </div>`;
   return layout({ title: 'Applications', active: '/applications', status, nav, now, body, nonce, theme: 'clean', script: APPS_JS });
@@ -263,6 +274,8 @@ document.addEventListener('submit', async (e) => {
 });`;
 
 const CSS = `
+.apps .rstrip { margin:18px 0 0; padding:14px 16px; border:1px solid #E6E8ED; border-radius:16px; background:#FFFFFF; } .apps .rsh { margin:0 0 8px; font:600 11px var(--mono); letter-spacing:.08em; text-transform:uppercase; color:#5A5F6B; }
+.apps .rstrip ul { margin:0; padding:0; list-style:none; display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:8px 16px; } .apps .rstrip li { display:grid; gap:2px; font-size:13.5px; } .apps .rstrip li span { color:#5A5F6B; } .apps .rsnote { margin:8px 0 0; font-size:13px; color:#6B4500; }
 .apps .bh1 { align-items:flex-start; }
 .addapp { position:relative; }
 .addapp > summary { list-style:none; } .addapp > summary::-webkit-details-marker { display:none; }

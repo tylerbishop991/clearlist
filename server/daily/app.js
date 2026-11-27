@@ -20,6 +20,7 @@ import { SKILL_NAMES } from '../matching/summary.js';
 import { DatabaseSync } from 'node:sqlite';
 import { annualPay } from './pay.js';
 import { renderApplications } from './applications-page.js';
+import { resultsByVersion } from './results.js';
 import { renderInsights, renderProfile } from './skills-pages.js';
 import { skillsModel } from './skills-model.js';
 import { profileStore } from '../profile-store.js';
@@ -777,7 +778,9 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         if (!apps) apps = store.applications.list(); // a store problem shows as an error here, not as "no applications"
         const copilot = copilotApplied(copilotFile());
         applicationResumes(apps);
-        return html(renderApplications({ ...page, model: { apps, copilot: { pending: copilot.problem ? 0 : copilotPending(store, copilot.rows).length } } }));
+        let versions = [];
+        try { versions = tuner.library().tracks.filter((t) => t.ok).map((t) => ({ id: t.id, name: t.name, track: t.track })); } catch { versions = []; }
+        return html(renderApplications({ ...page, model: { apps, versions, results: resultsByVersion(apps, versions), copilot: { pending: copilot.problem ? 0 : copilotPending(store, copilot.rows).length } } }));
       }
       // The step-by-step builder was replaced by versions beside your original.
       if (url.pathname === '/resumes/build') { res.writeHead(302, { location: '/resumes' }); return res.end(); }
@@ -807,7 +810,9 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
           for (const t of st.tracks) progress[t.id] = { words: t.words, total: t.lineIds.length, todo: t.lineIds.filter((id) => { const l = byId.get(id); return !l || l.status !== 'approved' || l.stale; }).length }; toConfirm = st.facts.filter((f) => f.status === 'proposed').length + st.roles.filter((r) => (r.status || 'proposed') === 'proposed').length; run = w.run ? { ...w.run } : null; } catch { /* shown as no original */ }
         let grade = null, reviews = {}; try { grade = shop().grade(); } catch { grade = null; }
         try { reviews = shop().reviews(); } catch { reviews = {}; }
-        return html(renderResumes({ ...page, model: { library, sent, copilot: resumesModel(), original, toConfirm, run, identity, progress, grade, reviews } }));
+        let results = null;
+        try { results = resultsByVersion(store.applications.list(), library.tracks.map((t) => ({ id: t.id, name: t.name, track: t.track }))); } catch { results = null; }
+        return html(renderResumes({ ...page, model: { library, sent, copilot: resumesModel(), original, toConfirm, run, identity, progress, grade, reviews, results } }));
       }
       if (url.pathname === '/tune') return html(renderTune({ ...page, model: tuneModel(url.searchParams) }));
       if (url.pathname === '/welcome') return html(renderWelcome({ ...page, model: welcomeModel() }));
