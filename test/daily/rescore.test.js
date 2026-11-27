@@ -4,7 +4,7 @@ import { createRescorer } from '../../server/daily/rescore.js';
 
 test('a burst of changes gives one rescore; an unchanged profile none; a failure is recorded, not thrown', async () => {
   let profile = { skills: { sql: { level: 'basic' } } }, source = 'resume', runs = 0, fail = false;
-  const r = createRescorer({ compute: () => ({ profile, source }), rematch: () => { if (fail) throw new Error('store locked'); runs += 1; return { shown: 7, saved: true }; }, delayMs: 50 });
+  const r = createRescorer({ compute: () => ({ profile, source, want: source }), rematch: () => { if (fail) throw new Error('store locked'); runs += 1; return { shown: 7, saved: true }; }, delayMs: 50 });
   r.request('résumé'); r.request('résumé'); r.request('what you want');
   assert.equal(r.state().waiting, true);
   await r.flush();

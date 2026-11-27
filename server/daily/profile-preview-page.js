@@ -99,7 +99,7 @@ export function renderProfilePreview({ status, nav, now, nonce, model }) {
   const { built, effect, problem, wants, wantsProblem } = model;
   let body;
   if (!built) {
-    body = `<h1>Built from your résumé</h1><p class="err">${esc(problem || 'No résumé bank yet.')}</p><p class="note">Start in <a href="/resumes">Résumés</a>: upload your résumé and confirm what it read.</p>`;
+    body = `<h1>Built from your résumé</h1><p class="err">${esc(problem || 'No résumé bank yet.')}</p><p class="note">Start in <a href="/resumes">Résumés</a>: upload your résumé and confirm what it read.</p>${model.want === 'resume' ? switchBlock(model) : ''}`;
   } else {
     const p = model.candidate || built.profile;
     const carried = built.carried.length ? `<ul>${built.carried.map((c) => `<li><b>${esc(fieldName(c.field))}</b>: ${esc(valueText(c.value))} <small>(${esc(c.why)})</small></li>`).join('')}</ul><p class="note">These come from your current profile because your résumé can't say them. In setup you'll confirm each one under What you want.</p>` : '<p class="note">Nothing carried over.</p>';

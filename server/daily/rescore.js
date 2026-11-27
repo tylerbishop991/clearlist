@@ -5,7 +5,7 @@
 import { profileHash } from '../active-profile.js';
 
 /**
- * @param {{ compute: () => { profile: object|null, source: string, problem?: string }, rematch: (profile: object) => { shown: number, saved: boolean }, delayMs?: number }} opts
+ * @param {{ compute: () => { profile: object|null, source: string, want: string, problem?: string }, rematch: (profile: object) => { shown: number, saved: boolean }, delayMs?: number }} opts
  */
 export function createRescorer({ compute, rematch, delayMs = 1500 }) {
   let timer = null, pending = null, lastHash = null, running = null;
@@ -17,7 +17,9 @@ export function createRescorer({ compute, rematch, delayMs = 1500 }) {
     pending = null;
     try {
       const a = compute();
-      if (a.source !== 'resume' || !a.profile) { Object.assign(state, { skipped: a.source !== 'resume' ? 'the profile file is in use' : a.problem || 'no profile', why }); return; }
+      // Settings want your résumé's profile: rescore with whatever is in use, the file fallback included,
+      // so Today always matches what Profile says is in use.
+      if (a.want !== 'resume' || !a.profile) { Object.assign(state, { skipped: a.want !== 'resume' ? 'the profile file is in use' : a.problem || 'no profile', why }); return; }
       const h = profileHash(a.profile);
       if (h === lastHash) { Object.assign(state, { skipped: 'nothing that matching uses changed', why }); return; }
       const r = rematch(a.profile);
@@ -25,6 +27,7 @@ export function createRescorer({ compute, rematch, delayMs = 1500 }) {
       Object.assign(state, { at: new Date().toISOString(), why, shown: r.saved ? r.shown : null, source: a.source, problem: null, skipped: null });
     } catch (err) {
       Object.assign(state, { at: new Date().toISOString(), why, problem: String(err?.message || err).slice(0, 200), skipped: null });
+      console.warn(`rescore after ${why} failed: ${state.problem}`);
     }
   }
 
@@ -41,7 +44,7 @@ export function createRescorer({ compute, rematch, delayMs = 1500 }) {
       if (timer) { clearTimeout(timer); timer = null; run(); }
       await running;
     },
-    /** The profile just rescored by someone else (switching saves its own rescore). */
+    /** The profile just rescored by someone else (a switch, a settings save): the next request compares against it. */
     remember(profile) { lastHash = profile ? profileHash(profile) : null; },
     state: () => ({ ...state, waiting: Boolean(timer) }),
   };

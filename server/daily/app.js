@@ -250,7 +250,11 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
   // Profile › Built from your résumé: a preview beside the profile in use. Nothing is saved.
   function profilePreviewModel() {
     const b = builtFromResume();
-    if (b.problem) return { built: null, effect: null, problem: b.problem };
+    if (b.problem) {
+      // Still offer the way back to the profile file, so a broken résumé never locks you in.
+      const active = currentProfile();
+      return { built: null, effect: null, problem: b.problem, want: wantSource(), inUse: active.source, fallback: active.fallback?.reason || null };
+    }
     let effect = null;
     if (b.current) { try { effect = compareProfiles(b.current, b.candidate); } catch (err) { effect = { problem: `Could not score your jobs with it: ${String(err.message || err).slice(0, 160)}` }; } }
     // Whether this exact profile can be switched to, and what is in use now.
@@ -275,7 +279,8 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     return json(res, 200, { ok: true, confirmedAt: saved.confirmedAt });
   }
   // After your résumé or What you want changes, Today follows (only when your résumé's profile is in use).
-  const rescorer = createRescorer({ compute: () => currentProfile(), rematch: (profile) => rematch({ store, settings: loadSettings({ dir }), profile, now: now() }), delayMs: rescoreDelayMs });
+  const wantSource = () => { try { return loadSettings({ dir }).profileSource === 'resume' ? 'resume' : 'file'; } catch { return 'file'; } };
+  const rescorer = createRescorer({ compute: () => ({ ...currentProfile(), want: wantSource() }), rematch: (profile) => rematch({ store, settings: loadSettings({ dir }), profile, now: now() }), delayMs: rescoreDelayMs });
   /** Switch the profile in use. To your résumé's: only the exact profile you were shown (seen = its fingerprint). */
   async function postSource(req, res) {
     const body = await readBody(req);
@@ -292,7 +297,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     if (!active.profile) return json(res, 200, { ok: true, source: active.source, shown: null, warning: `Switched, but jobs were not re-checked: ${active.problem}` });
     try {
       const r = rematch({ store, settings: loadSettings({ dir }), profile: active.profile, now: now() });
-      rescorer.remember(active.source === 'resume' ? active.profile : null);
+      rescorer.remember(active.profile);
       return json(res, 200, { ok: true, source: active.source, fallback: active.fallback?.reason || null, shown: r.saved ? r.shown : null });
     } catch (err) {
       return json(res, 200, { ok: true, source: active.source, shown: null, warning: `Switched, but jobs were not re-checked: ${err.message}` });
@@ -543,6 +548,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
       const active = currentProfile();
       if (!active.profile) throw new Error(active.problem);
       const r = rematch({ store, settings: saved, profile: active.profile, now: now() });
+      rescorer.remember(active.profile);
       return json(res, 200, { ok: true, shown: r.saved ? r.shown : null });
     } catch (err) {
       return json(res, 200, { ok: true, shown: null, warning: `Saved, but jobs were not re-checked: ${err.message}` });
@@ -740,6 +746,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     let r;
     try {
       r = rematch({ store, settings, profile, now: now() });
+      rescorer.remember(profile);
     } catch (err) {
       return json(res, 200, { ok: true, shown: null, warning: `Saved, but re-checking failed: ${err.message}` });
     }
@@ -838,7 +845,8 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         try {
           settings = loadSettings({ dir });
           const active = currentProfile();
-          profileProblem = active.problem || (active.fallback ? `Using your profile file because: ${active.fallback.reason}` : null);
+          const rs = rescorer.state();
+          profileProblem = active.problem || (active.fallback ? `Using your profile file because: ${active.fallback.reason}` : null) || (rs.problem ? `Today was not re-checked after your last change (${rs.problem}); it will be at the next change or the daily run.` : null);
         } catch (err) {
           settings = settingsFrom({}, {});
           profileProblem = `settings.json could not be read, so defaults are shown and saving is refused until it is fixed or deleted: ${err.message}`;

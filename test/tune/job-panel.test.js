@@ -425,3 +425,12 @@ test('when the résumé profile breaks, the file takes over and Profile says why
   const r = await C.get('/profile');
   assert.match(r.text, /Using your profile file for now<\/b>, because: What you want isn&#39;t saved yet|Using your profile file for now<\/b>, because: What you want isn't saved yet/);
 });
+
+test('a broken résumé bank in résumé mode still offers the way back to the profile file', async () => {
+  const C = await boot();
+  fs.writeFileSync(path.join(C.dir, 'settings.json'), JSON.stringify({ ...JSON.parse(fs.readFileSync(path.join(C.dir, 'settings.json'), 'utf8')), profileSource: 'resume' }));
+  fs.writeFileSync(path.join(C.dir, 'resume', 'bank.json'), '{ broken');
+  const r = await C.get('/profile/from-resume');
+  assert.match(r.text, /could not be read/);
+  assert.match(r.text, /<form data-source="file">/, 'the switch back is still there');
+});
