@@ -175,7 +175,7 @@ function item(r, i, now, mine) {
 /** The detail: verdict and actions, the gap, the score, the evidence table, how to apply, and plain facts. */
 const RQ_COMPACT = 6; // requirements shown on Today; the rest are a click away
 // Beside Apply: which base résumé to send (the best fit chosen, or the nearest when none fits), and
-// a download of it tuned for this posting. Pressing "I applied" afterwards records it as sent.
+// one button that tailors it for this posting and downloads it. Pressing "I applied" afterwards records it as sent.
 function resumePick(r, i, ctx, part) {
   const p = r.pick;
   if (!p || !ctx.bases?.length) return '';
@@ -183,7 +183,7 @@ function resumePick(r, i, ctx, part) {
   if (!String(r.description || '').trim()) return `<p class="vres">Résumé to send: <a href="${href}">${esc(p.name)}</a>${p.fits ? '' : ' (nearest; none fits closely)'}</p>`;
   const id = `res-${part}-${i}`;
   const opts = ctx.bases.map((b) => `<option value="${esc(b.id)}" data-name="${esc(b.name)}"${b.id === p.id ? ' selected' : ''}>${esc(b.name)}${b.id === p.id ? (p.fits ? ' (best fit)' : ' (nearest)') : ''}</option>`).join('');
-  return `<div class="vres rpick"><label for="${id}">Résumé to send</label><select id="${id}" data-res-base>${opts}</select><button type="button" class="ob" data-res-dl data-key="${esc(r.dedupe_key)}">Download tuned</button><button type="button" class="ob" data-res-tailor data-key="${esc(r.dedupe_key)}" title="Haiku re-orders your approved lines for this posting (a few seconds)">Tailor for this job</button><a href="${href}">See what changes</a></div>`;
+  return `<div class="vres rpick"><label for="${id}">Résumé to send</label><select id="${id}" data-res-base>${opts}</select><button type="button" class="ob" data-res-tailor data-key="${esc(r.dedupe_key)}" title="Re-orders your approved lines for this posting, then downloads it (a few seconds)">Tailor and download</button><a href="${href}">See what changes</a></div>`;
 }
 
 // Today's résumé hub, beside the card on wide screens: the résumé the card's picker will send, the
@@ -541,26 +541,12 @@ async function decide(b) {
   finally { for (const x of group) x.disabled = false; }
 }
 root.addEventListener('click', (e) => { const b = e.target.closest('button[data-act]'); if (b && !b.disabled) decide(b); });
-// Download tuned: the chosen base tuned for this job's saved posting. The copy's id is kept here, so
-// "I applied" on this job (on this page) records exactly that copy as the résumé sent.
+// The copy you download here is kept by id, so "I applied" on this job (on this page) records exactly that copy as the résumé sent.
 const tuned = {};
 // A different résumé picked: the tailored result below it no longer applies.
 root.addEventListener('change', (e) => { const s = e.target.closest('select[data-res-base]'); if (!s) return; const p = s.parentElement.parentElement.querySelector('.tailored'); if (p) p.remove(); });
-root.addEventListener('click', async (e) => {
-  const b = e.target.closest('button[data-res-dl]'); if (!b || b.disabled) return;
-  const sel = b.parentElement.querySelector('select[data-res-base]');
-  const was = b.textContent;
-  b.disabled = true; b.textContent = 'Tuning…';
-  try {
-    const out = await post('/api/tune/save', { base: sel.value, job: b.dataset.key });
-    tuned[b.dataset.key] = out.id;
-    location.href = '/tune/file/' + out.id;
-    b.textContent = 'Downloaded';
-    toast('Tuned copy downloaded. Press I applied once you send it, and it is recorded as your Résumé sent.');
-  } catch (err) { b.textContent = was; toast('Could not tune: ' + err.message); }
-  finally { b.disabled = false; }
-});
-// Tailor for this job: a quick model re-orders your approved lines for this posting; you see what moved, then download.
+// Tailor and download: the tailoring agent re-orders your approved lines for this posting and the copy downloads;
+// if the agent can't answer, your page as approved downloads instead and the panel says so.
 root.addEventListener('click', async (e) => {
   const b = e.target.closest('button[data-res-tailor]'); if (!b || b.disabled) return;
   const box = b.parentElement;
@@ -574,16 +560,18 @@ root.addEventListener('click', async (e) => {
     panel.className = 'tailored';
     panel.setAttribute('role', 'status');
     const h = document.createElement('p'); h.className = 'tlh';
-    h.textContent = out.tailored ? 'Tailored for this job: ' + out.moved + ' moved' + (out.swapped.length ? ', ' + out.swapped.length + ' swapped in' : '') : 'Your page already fits this posting: kept as it is.';
+    h.textContent = out.fallback ? 'Downloaded your page as approved: ' + out.fallback + '.' : out.tailored ? 'Tailored and downloaded: ' + out.moved + ' moved' + (out.swapped.length ? ', ' + out.swapped.length + ' swapped in' : '') : 'Downloaded: your page already fits this posting, so its order is kept.';
     panel.append(h);
     if (out.tailored && out.changes.length) { const ul = document.createElement('ul'); for (const c of out.changes.slice(0, 6)) { const li = document.createElement('li'); li.textContent = c; ul.append(li); } panel.append(ul); }
-    const a = document.createElement('a'); a.className = 'cb'; a.href = '/tune/file/' + out.id; a.textContent = 'Download it';
-    a.addEventListener('click', () => { tuned[b.dataset.key] = out.id; });
+    tuned[b.dataset.key] = out.id;
+    location.href = '/tune/file/' + out.id;
+    const a = document.createElement('a'); a.className = 'ob'; a.href = '/tune/file/' + out.id; a.textContent = 'Download again';
     const n = document.createElement('small'); n.textContent = ' Made only from lines you approved' + (out.swapped.length ? ' (including ' + out.swapped.length + ' from your other versions)' : '') + (out.swaps.length ? ', plus ' + out.swaps.length + ' approved wording swap(s)' : '') + '.';
     panel.append(a, n);
     box.after(panel);
-    b.textContent = 'Tailored';
-  } catch (err) { b.textContent = was; toast('Could not tailor: ' + err.message); }
+    b.textContent = was;
+    toast('Downloaded. Press I applied once you send it, and it is recorded as your Résumé sent.');
+  } catch (err) { b.textContent = was; toast('Could not make the copy: ' + err.message); }
   finally { b.disabled = false; }
 });
 addEventListener('keydown', (e) => {

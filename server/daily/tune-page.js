@@ -59,7 +59,7 @@ ${report.already.length ? `<p class="tnote">Already in the job's words: ${esc(re
       : 'No application for this job yet. Mark it Applied first, and Mark as used fills its Résumé sent; otherwise it keeps the record only.';
   const actions = `<section class="card tcard tact" aria-labelledby="t-act"><h2 id="t-act" class="cardh">Your copy</h2>
 <p class="tnote">${esc(base.name)} [${esc(base.sha.slice(0, 6))}] + ${plural(report.applied.length, 'wording change')}. The base file never changes; the copy is kept for 7 days or until you mark it used.</p>
-<div class="tbtns"><button class="cb" type="button" data-download${c.ok ? '' : ' disabled'}>Download tuned copy</button><button class="ob" type="button" data-used disabled>Mark as used</button></div>
+<div class="tbtns"><button class="cb" type="button" data-download${c.ok ? '' : ' disabled'}>${job ? 'Tailor and download' : 'Download tuned copy'}</button><button class="ob" type="button" data-used disabled>Mark as used</button></div>
 <p class="tnote" data-usednote>${usedNote} Download first.</p></section>`;
   return `${check}<section class="card tcard" aria-labelledby="t-chg"><h2 id="t-chg" class="cardh">Changes · ${report.applied.length}</h2>${changes}</section>${pending}${hand}${declined}${gaps}${actions}`;
 }
@@ -147,7 +147,9 @@ if (out) out.addEventListener('click', async (e) => {
   }
   if (e.target.closest('[data-download]')) {
     const b = e.target.closest('[data-download]'); b.disabled = true;
-    try { const r = await post('/api/tune/save', req()); copyId = r.id; location.href = '/tune/file/' + r.id; out.querySelector('[data-used]').disabled = false; toast('Downloaded ' + r.fileName); }
+    // For a job, the same one path as Today: tailored, or your page as approved if the agent can't answer.
+    const q = req();
+    try { const r = q.job ? await post('/api/tune/tailor', { base: q.base, job: q.job }) : await post('/api/tune/save', q); copyId = r.id; location.href = '/tune/file/' + r.id; out.querySelector('[data-used]').disabled = false; toast(r.fallback ? 'Downloaded your page as approved: ' + r.fallback : r.tailored ? 'Tailored and downloaded: ' + r.moved + ' moved' : 'Downloaded ' + r.fileName); }
     catch (err) { toast('Not saved: ' + err.message); }
     finally { b.disabled = false; }
     return;

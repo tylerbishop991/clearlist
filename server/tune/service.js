@@ -177,25 +177,29 @@ export function tuneService({ dir, store, now = () => new Date().toISOString(), 
    * kept for download like any tuned copy. If its plan breaks a rule, the page stays in its own order.
    */
   const tailoring = new Set();
+  // The one way to make a copy for a job: tailored when the tailoring agent answers, otherwise your
+  // page as approved (with matching wording), and `fallback` says why. Both pass the same checks.
   async function tailor({ baseId, jobKey }) {
-    if (!llm) throw bad('tailoring is not set up here');
+    if (!llm) return tailorOnce({ baseId, jobKey, fallback: 'tailoring is not set up here' });
     const key = `${baseId}|${jobKey}`;
     if (tailoring.size >= 2 || tailoring.has(key)) throw bad('already tailoring; wait for it to finish', 429);
     tailoring.add(key);
     try { return await tailorOnce({ baseId, jobKey }); } finally { tailoring.delete(key); }
   }
-  async function tailorOnce({ baseId, jobKey }) {
+  async function tailorOnce({ baseId, jobKey, fallback = null }) {
     const l = loaded();
     if (!l.bank) throw bad(l.problem || 'no résumé bank');
     const base = baseById(baseId);
     const j = job(jobKey);
     if (!j) throw bad('that job is not in your list', 404);
     if (!String(j.description || '').trim()) throw bad('this posting has no description saved; open the job and paste it there');
-    let client, plan;
-    try {
-      client = llm({ model: TAILOR_MODEL, capUsd: 0.5 });
-      ({ plan } = await tailorForJob({ bank: l.bank, trackId: base.id, job: j, llm: client, now: new Date(now()) }));
-    } catch (err) { throw bad(`the tailoring model didn't answer: ${String(err.message || err).slice(0, 300)}`, err.status || 502); }
+    let client = null, plan = null;
+    if (!fallback) {
+      try {
+        client = llm({ model: TAILOR_MODEL, capUsd: 0.5 });
+        ({ plan } = await tailorForJob({ bank: l.bank, trackId: base.id, job: j, llm: client, now: new Date(now()) }));
+      } catch (err) { plan = null; fallback = `the tailoring agent didn't answer (${String(err.message || err).slice(0, 200)})`; }
+    }
     const bytes = plan ? buildDocx(plan.model) : base.bytes;
     const jdText = textOf(j.description);
     const out = tune({ base: bytes, jdText, approvals: files.approvals() });
@@ -205,7 +209,7 @@ export function tuneService({ dir, store, now = () => new Date().toISOString(), 
     const baseName = plan ? `${base.name} tailored` : base.name;
     const name = fileName(baseName, j.company);
     const id = files.saveTemp(out.bytes, bytes, { baseId: plan ? `${base.id}-tailored` : base.id, baseName, sha: sha256(bytes), copySha: sha256(out.bytes), jobKey: j.key, company: j.company || null, swaps, jdText, fileName: name, tailored: Boolean(plan), tailoredFrom: plan ? base.sha : null });
-    return { id, fileName: name, swaps, tailored: Boolean(plan), changes: plan ? plan.changes : [], moved: plan?.moved || 0, swapped: plan?.swapped || [], usage: client.spent || 0, billing: client.billing || 'api' };
+    return { id, fileName: name, swaps, tailored: Boolean(plan), changes: plan ? plan.changes : [], moved: plan?.moved || 0, swapped: plan?.swapped || [], fallback, usage: client?.spent || 0, billing: client?.billing || null };
   }
   const fileName = (baseName, company) => `${baseName} - ${company || 'tuned'}`.replace(/[^\w .()-]+/g, '').trim().slice(0, 80) + '.docx';
 

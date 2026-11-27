@@ -118,7 +118,7 @@ test('page and API: in the nav, reached from a job, approve, download, mark used
   try {
     const jobPage = await call('GET', `/job/${encodeURIComponent(jobKey)}`);
     assert.match(jobPage.text, /id="resume"[\s\S]*Use <b>Backend QA<\/b>[\s\S]*id="t-chg"/, 'the job page shows the résumé, tuned');
-    assert.match((await call('GET', '/')).text, /<nav class="tabs"[^]*?href="\/tune"[^]*?<\/nav>/, 'in the main nav while testing');
+    assert.doesNotMatch((await call('GET', '/')).text.match(/<nav class="tabs"[^]*?<\/nav>/)[0], /href="\/tune"/, 'off the menu: one way to make a copy, from the job');
 
     const page = await call('GET', `/tune?job=${encodeURIComponent(jobKey)}`);
     assert.equal(page.status, 200);

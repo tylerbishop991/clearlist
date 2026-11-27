@@ -785,7 +785,7 @@ function subtabs(active, nav) {
 
 function layout({ title, active, status, nav, now, body, nonce, script = '', theme = '' }) {
   const section = ['/done', '/filtered'].includes(active) ? '/' : active;
-  const links = [['/', 'Today', nav?.today, 'today'], ['/applications', 'Applications', nav?.applied, 'applied'], ['/jobs', 'Jobs', null], ['/companies', 'Companies', null], ['/profile', 'Profile', null], ['/insights', 'Insights', null], ['/resumes', 'Résumés', null], ['/tune', 'Tune', null]] // Tune: shown for testing; hide again before launch
+  const links = [['/', 'Today', nav?.today, 'today'], ['/applications', 'Applications', nav?.applied, 'applied'], ['/jobs', 'Jobs', null], ['/companies', 'Companies', null], ['/profile', 'Profile', null], ['/insights', 'Insights', null], ['/resumes', 'Résumés', null]] // Tune stays reachable at /tune for testing, off the menu
     .map(([href, label, n, key]) => `<a href="${href}"${section === href ? ' class="on" aria-current="page"' : ''}><span>${label}</span>${n != null ? `<span class="n num" data-count="${key}">${n}</span>` : ''}</a>`).join('');
   const banner = status.problems.length
     ? `<div class="banner" role="alert">${SVG.alert}<div>${status.problems.map((p) => `<p>${esc(p)}</p>`).join('')}</div></div>` : '';

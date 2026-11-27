@@ -41,7 +41,8 @@ async function boot({ bank = true } = {}) {
   // No CLEARLIST_RESUME_DIR from the host, and no clearlist-resume folder beside a temp dir.
   const saved = process.env.CLEARLIST_RESUME_DIR;
   delete process.env.CLEARLIST_RESUME_DIR;
-  app = createApp({ store, dir, port, now: () => NOW });
+  // No real model in tests: the tailoring agent is unreachable, so copies fall back to the page as approved.
+  app = createApp({ store, dir, port, now: () => NOW, llm: () => { throw new Error('no model in tests'); } });
   if (saved !== undefined) process.env.CLEARLIST_RESUME_DIR = saved;
   const get = (p) => new Promise((resolve, reject) => {
     http.get({ host: '127.0.0.1', port, path: p, headers: { host: `127.0.0.1:${port}` } }, (res) => {
@@ -70,7 +71,9 @@ test('job page: names the best-fitting résumé and shows it tuned for this post
   assert.match(sup.text, /<option value="qa" data-name="Backend QA">Backend QA<\/option>/);
   assert.match(sup.text, /<form class="tform tinline" data-tune data-auto data-job="[^"]+" autocomplete="off">/);
   assert.match(sup.text, /id="t-chg"/, 'the tuned result is on the page');
-  assert.match(sup.text, /Download tuned copy/);
+  assert.match(sup.text, />Tailor and download<\/button>/, 'one way to make the copy for a job');
+  assert.doesNotMatch(sup.text, /Download tuned copy/);
+  assert.match(sup.text, /q\.job \? await post\('\/api\/tune\/tailor', \{ base: q\.base, job: q\.job \}\)/, 'the job page tailors, like Today');
   assert.match(sup.text, /tform\.base\.addEventListener\('change'/, 'switching base re-tunes in place');
   assert.match(sup.text, /href="\/tune\?job=[^"]+&amp;base=support" data-paste>Paste the full description/);
 
@@ -98,9 +101,10 @@ test('job page: a job none of the résumés fits says so and names the nearest, 
 test('Today: each card names the résumé to send and links to it on the job page', async () => {
   const r = await A.get('/');
   assert.equal(r.status, 200);
-  assert.match(r.text, /<div class="vres rpick"><label for="res-main-\d+">Résumé to send<\/label><select id="res-main-\d+" data-res-base>.*<option value="support" data-name="App Support" selected>App Support \(best fit\)<\/option>.*<\/select><button type="button" class="ob" data-res-dl data-key="[^"]+">Download tuned<\/button>/, 'beside Apply: the best fit chosen, with a tuned download');
+  assert.match(r.text, /<div class="vres rpick"><label for="res-main-\d+">Résumé to send<\/label><select id="res-main-\d+" data-res-base>.*<option value="support" data-name="App Support" selected>App Support \(best fit\)<\/option>.*<\/select><button type="button" class="ob" data-res-tailor data-key="[^"]+" title="[^"]+">Tailor and download<\/button>/, 'beside Apply: the best fit chosen, with one button');
+  assert.doesNotMatch(r.text, /data-res-dl|Download tuned</, 'no second way to make the copy');
   assert.match(r.text, /<option value="qa" data-name="Backend QA">Backend QA<\/option>/, 'any other base can be picked');
-  assert.match(r.text, /root\.addEventListener\('click', async \(e\) => \{\n  const b = e\.target\.closest\('button\[data-res-dl\]'\)/);
+  assert.match(r.text, /root\.addEventListener\('click', async \(e\) => \{\n  const b = e\.target\.closest\('button\[data-res-tailor\]'\)/);
 });
 
 test('Today: the résumé hub beside the card names the résumé, the verdict and why, and loads it tuned', async () => {
@@ -123,7 +127,7 @@ test('Today: the résumé hub beside the card names the résumé, the verdict an
   assert.doesNotMatch(brief.json.html, /data-download|Mark as used/, 'download stays on the card and the job page');
 });
 
-test('Today: Download tuned, then I applied, records that copy as the résumé sent', async () => {
+test('Today: Tailor and download, then I applied, records that copy as the résumé sent', async () => {
   const C = await boot();
   const key = C.key('Application Support Analyst');
   const call = (p, body) => new Promise((resolve, reject) => {
@@ -133,9 +137,11 @@ test('Today: Download tuned, then I applied, records that copy as the résumé s
     });
     req.on('error', reject); req.end(data);
   });
-  // The picker sends only the job and the base: the saved posting is tuned.
-  const saved = await call('/api/tune/save', { base: 'qa', job: key });
+  // The picker sends only the job and the base. No tailoring agent here: your page as approved, and it says why.
+  const saved = await call('/api/tune/tailor', { base: 'qa', job: key });
   assert.equal(saved.status, 200, JSON.stringify(saved.json));
+  assert.equal(saved.json.tailored, false);
+  assert.match(saved.json.fallback, /didn't answer \(no model in tests\)/, 'the copy still downloads, and says it is not tailored');
   assert.match((await C.get(`/tune/file/${saved.json.id}`)).text, /^PK/);
   // Applied on another job naming this copy: refused, and the copy is kept.
   const other = await call('/api/action', { key: C.key('QA Analyst'), action: 'applied', tunedId: saved.json.id });
@@ -155,11 +161,12 @@ test('Today: Download tuned, then I applied, records that copy as the résumé s
   // Undo still undoes: recording the résumé is part of the decision.
   assert.equal((await call('/api/action', { key, action: 'cleared' })).status, 200);
   assert.equal(open().outcome, 'undone');
-  assert.equal((await call('/api/tune/save', { base: 'qa', job: C.key('Support Analyst') })).status, 400, 'no saved posting: nothing to tune');
-  assert.match((await call('/api/tune/save', { base: 'qa', job: C.key('Support Analyst') })).json.error, /no description saved/);
+  assert.equal((await call('/api/tune/tailor', { base: 'qa', job: C.key('Support Analyst') })).status, 400, 'no saved posting: nothing to tailor');
+  assert.match((await call('/api/tune/tailor', { base: 'qa', job: C.key('Support Analyst') })).json.error, /no description saved/);
   const page = (await C.get('/')).text;
   assert.match(page, /tuned\[b\.dataset\.key\] = out\.id;/, 'the page keeps the copy it downloaded');
-  assert.match(page, /post\('\/api\/tune\/save', \{ base: sel\.value, job: b\.dataset\.key \}\)/, 'and tunes the picked base for this job');
+  assert.match(page, /post\('\/api\/tune\/tailor', \{ base: sel\.value, job: b\.dataset\.key \}\)/, 'and tailors the picked base for this job');
+  assert.match(page, /tuned\[b\.dataset\.key\] = out\.id;\n    location\.href = '\/tune\/file\/' \+ out\.id;/, 'and downloads it in the same click');
   assert.match(page, /tunedId \? \{ key, action: send, tunedId \}/, 'and names it when you press I applied');
 });
 
