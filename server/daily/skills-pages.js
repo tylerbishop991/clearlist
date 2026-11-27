@@ -131,9 +131,14 @@ export function renderProfile({ status, nav, now, nonce, model }) {
   const gaps = rows.filter((r) => !r.level && r.zone === 'grow').slice(0, 8);
   const strongN = mine.filter((r) => (LEVEL[r.level] || 0) >= STRONG).length;
   const own = model.own || { owned: false, versions: [] };
-  if (own.owned) return renderProfileEditor({ status, nav, now, nonce, model });
-  const body = `<div class="board sk"><div class="bh1"><div><h1>Profile</h1><p class="sub">What matching knows about you. Every score on Today comes from this.</p></div><span class="pbtns"><a class="ob" href="/profile/from-resume">From your résumé</a><a class="ob" href="/insights">Skills map</a></span></div>
-<form class="adopt" data-adopt><p><b>Your profile is read from ${own.path ? `<code>${esc(own.path.split(/[\\/]/).pop())}</code>` : 'a file'} outside Clearlist.</b> Make it Clearlist's own to edit it here. Clearlist keeps its own copy and every version you save; the original file is left as it is.</p><button class="cb" type="submit">Make it Clearlist's own</button></form>
+  // Built from your résumé: nothing to edit here. Skills change in Résumés, the rest in What you want.
+  const fromResume = model.want === 'resume';
+  if (own.owned && !fromResume) return renderProfileEditor({ status, nav, now, nonce, model });
+  const banner = !fromResume ? '' : model.source === 'resume'
+    ? `<div class="adopt"><p><b>Built from your confirmed résumé facts and What you want.</b> To change a skill, change your facts in <a href="/resumes">Résumés</a>; to change role types, places or limits, use <a href="/profile/wants">What you want</a>. <a href="/profile/from-resume">How it was built</a>.</p></div>`
+    : `<div class="adopt"><p class="err"><b>Using your profile file for now</b>, because: ${esc(model.fallback || 'your résumé profile could not be built')}. It switches back by itself once that is fixed. <a href="/profile/from-resume">See why</a>.</p></div>`;
+  const body = `<div class="board sk"><div class="bh1"><div><h1>Profile</h1><p class="sub">What matching knows about you. Every score on Today comes from this.</p></div><span class="pbtns"><a class="ob" href="${fromResume ? '/profile/wants' : '/profile/from-resume'}">${fromResume ? 'What you want' : 'From your résumé'}</a><a class="ob" href="/insights">Skills map</a></span></div>
+${banner}${fromResume ? '' : `<form class="adopt" data-adopt><p><b>Your profile is read from ${own.path ? `<code>${esc(own.path.split(/[\\/]/).pop())}</code>` : 'a file'} outside Clearlist.</b> Make it Clearlist's own to edit it here. Clearlist keeps its own copy and every version you save; the original file is left as it is.</p><button class="cb" type="submit">Make it Clearlist's own</button></form>`}
 <div class="stiles">${tile('Experience', `${esc(profile.totalYears ?? '?')} years`, `Degree: ${profile.hasDegree ? 'yes' : 'no'} · Clearance: ${profile.hasClearance ? 'yes' : 'no'}`)}${tile('Skills with evidence', mine.length || Object.keys(profile.skills || {}).length, `${strongN} solid or strong`)}${m ? tile('Market coverage', `${m.covered} of ${m.topN}`, 'of the skills postings ask for most') : ''}${tile('Looking for', plural(list(profile.targetFamilies).length, 'role'), esc(list(profile.eligibleLocations).map((l) => PLACE[l] || l).join(' · ')))}</div>
 <div class="pgrid"><section class="scard"><small class="k">Your skills, most asked-for first</small>
 ${mine.map((r) => `<div class="psk"><h3>${esc(r.name)}<span class="lv lv-${esc(r.level)}">${LEVEL_WORD[r.level]}</span>${r.years != null ? `<span class="yr">${r.years} yrs</span>` : ''}<span class="verdict v-${r.zone}">${ZONE[r.zone][0]}</span></h3>
@@ -144,7 +149,7 @@ ${gaps.length ? gaps.map((g) => `<a class="pgap" href="/insights#skill-${esc(g.s
 <section class="scard"><small class="k">Roles you want</small><div class="pchips">${list(profile.targetFamilies).map((f) => `<span>${esc(FAMILY[f] || String(f).replace(/_/g, ' '))}</span>`).join('')}</div>
 <small class="k">Where</small><div class="pchips">${list(profile.eligibleLocations).map((l) => `<span>${esc(PLACE[l] || l)}</span>`).join('')}</div>
 ${list(profile.dealBreakers).length ? `<small class="k">Deal-breakers</small><div class="pchips">${list(profile.dealBreakers).map((d) => `<span>${esc(d)}</span>`).join('')}</div>` : ''}</section></div></div></div>`;
-  return layout({ title: 'Profile', active: '/profile', status, nav, now, body: `<style nonce="${nonce}">${CSS}${EDIT_CSS}</style>${body}`, nonce, theme: 'clean', script: ADOPT_JS });
+  return layout({ title: 'Profile', active: '/profile', status, nav, now, body: `<style nonce="${nonce}">${CSS}${EDIT_CSS}</style>${body}`, nonce, theme: 'clean', script: fromResume ? '' : ADOPT_JS });
 }
 
 // ---------- Editing your profile (owned by Clearlist): nothing changes until Save ----------

@@ -72,6 +72,29 @@ function wantsSummary(w) {
   return `<ul>${row('Role types, in order', esc(w.targetFamilies.map((f) => FAMILY[f] || f).join(' › ')))}${row('Where you will work', esc(w.eligibleLocations.map((p) => PLACE[p] || p).join(', ')))}${row('Pay floor', w.payFloor ? `$${esc(w.payFloor.toLocaleString('en-US'))} a year` : 'none')}${row('Titles to avoid', esc(w.avoidTitles.join(', ') || 'none'))}${row('Deal-breakers', esc(w.dealBreakers.join(', ') || 'none'))}${row('Oldest posting', `${esc(w.maxAgeDays)} days`)}${row('Clearance', w.hasClearance ? 'yes' : 'no')}</ul>`;
 }
 
+/** Use this profile, or go back to the file: the one switch, under the comparison it applies to. */
+function switchBlock(m) {
+  const back = '<form data-source="file"><button class="ob" type="submit">Use my profile file instead</button></form>';
+  if (m.want === 'resume') {
+    const using = m.inUse === 'resume'
+      ? `<p class="note"><span class="tag new">in use</span> Today and the daily run use this profile${m.acceptedAt ? ` (since ${esc(String(m.acceptedAt).slice(0, 10))})` : ''}. It follows your résumé and What you want as they change.</p>`
+      : `<p class="err">Using your profile file for now, because: ${esc(m.fallback || 'this profile could not be built')}. It switches back by itself once that is fixed.</p>`;
+    return `<section aria-labelledby="pv-switch"><h2 id="pv-switch">In use</h2>${using}${back}</section>`;
+  }
+  if (!m.wants) return '';
+  if (!m.seen) return `<section aria-labelledby="pv-switch"><h2 id="pv-switch">Use this profile</h2><p class="err">Not yet: ${esc(m.blocked || 'it could not be built')}.</p></section>`;
+  return `<section aria-labelledby="pv-switch"><h2 id="pv-switch">Use this profile</h2><p class="note">Today and the daily run will use the profile above, and keep following your résumé and What you want. Your profile file stays as it is and is used again by itself if this one ever can't be built.</p><form data-source="resume" data-seen="${esc(m.seen)}"><button class="cb" type="submit">Use this profile</button></form></section>`;
+}
+
+const SWITCH_JS = `document.addEventListener('submit', async (e) => {
+  const f = e.target.closest('form[data-source]'); if (!f) return;
+  e.preventDefault(); const b = f.querySelector('button'); b.disabled = true;
+  let r;
+  try { r = await post('/api/profile/source', { source: f.dataset.source, seen: f.dataset.seen || null }); } catch (err) { toast('Not switched: ' + err.message); b.disabled = false; return; }
+  store.set('clearlist.toast', { msg: (r.source === 'resume' ? 'Now using the profile built from your résumé.' : 'Now using your profile file.') + (r.shown != null ? ' Today has ' + r.shown + ' jobs.' : '') + (r.warning ? ' ' + r.warning : '') });
+  location.reload();
+});`;
+
 export function renderProfilePreview({ status, nav, now, nonce, model }) {
   const { built, effect, problem, wants, wantsProblem } = model;
   let body;
@@ -87,7 +110,8 @@ export function renderProfilePreview({ status, nav, now, nonce, model }) {
 <section aria-labelledby="pv-skills"><h2 id="pv-skills">Skills</h2>${skillsTable(built)}${built.unmapped.length ? `<p class="note">Tools in your facts that job matching has no skill for yet: ${esc(built.unmapped.join(', '))}.</p>` : ''}</section>
 <section aria-labelledby="pv-roles"><h2 id="pv-roles">Role types</h2>${fam ? `<ul>${fam}</ul>` : '<p class="note">None of your versions names a title Clearlist collects yet.</p>'}<p class="note">In order: ${esc(p.targetFamilies.map((f) => FAMILY[f] || f).join(' › ') || 'none')}</p></section>
 ${wants ? `<section aria-labelledby="pv-wants"><h2 id="pv-wants">What you want</h2>${wantsSummary(wants)}${lostNote(model.lost)}<p class="note"><a href="/profile/wants">Change what you want</a></p></section>` : `<section aria-labelledby="pv-carried"><h2 id="pv-carried">Carried from your current profile</h2>${carried}<p class="note"><a class="cb" href="/profile/wants">Say what you want</a></p></section>`}
-<section aria-labelledby="pv-effect"><h2 id="pv-effect">What it would do to your jobs</h2>${effectBlock(effect)}</section>`;
+<section aria-labelledby="pv-effect"><h2 id="pv-effect">What it would do to your jobs</h2>${effectBlock(effect)}</section>
+${switchBlock(model)}`;
   }
-  return layout({ title: 'Profile from your résumé', active: '/profile', status, nav, now, body: `<style nonce="${nonce}">${CSS}</style><div class="pv">${body}</div>`, nonce, theme: 'clean' });
+  return layout({ title: 'Profile from your résumé', active: '/profile', status, nav, now, body: `<style nonce="${nonce}">${CSS}</style><div class="pv">${body}</div>`, nonce, theme: 'clean', script: SWITCH_JS });
 }

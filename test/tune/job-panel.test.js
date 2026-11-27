@@ -51,7 +51,7 @@ async function boot({ bank = true } = {}) {
       res.on('end', () => resolve({ status: res.statusCode, text }));
     }).on('error', reject);
   });
-  const ctx = { dir, store, server, get, key };
+  const ctx = { dir, store, server, get, key, app: () => app };
   open.push(ctx);
   return ctx;
 }
@@ -372,4 +372,56 @@ test('What you want: a draft from your versions and profile, a strict save, then
   assert.match(r.text, /<h2 id="pv-wants">What you want<\/h2>[^]*\$55,000 a year[^]*Help Desk/, 'the comparison shows and uses what you want');
   assert.doesNotMatch(r.text, /pv-carried/, 'nothing is carried once you said it');
   assert.match((await C.get('/profile/wants')).text, /Saved 2026-/);
+});
+
+test('switching to the résumé profile: only what you saw, then Profile is read-only and Today follows; switching back restores the file', async () => {
+  const C = await boot();
+  const port = C.server.address().port;
+  const call = (p, body) => new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port, path: p, method: 'POST', headers: { host: `127.0.0.1:${port}`, origin: `http://127.0.0.1:${port}`, 'content-type': 'application/json' } }, (res) => {
+      let text = ''; res.on('data', (c) => { text += c; }); res.on('end', () => resolve({ status: res.statusCode, json: JSON.parse(text || '{}') }));
+    });
+    req.on('error', reject); req.end(JSON.stringify(body));
+  });
+  const W = { targetFamilies: ['app_support', 'qa_test'], eligibleLocations: ['dfw', 'remote_us'], hasClearance: false, maxAgeDays: 60 };
+  let r = await C.get('/profile/from-resume');
+  assert.doesNotMatch(r.text, /data-source="resume"/, 'no switch before What you want is saved');
+  assert.equal((await call('/api/profile/source', { source: 'resume', seen: 'x' })).status, 400, 'nothing to switch to yet');
+  assert.equal((await call('/api/profile/wants', W)).status, 200);
+  r = await C.get('/profile/from-resume');
+  const seen = r.text.match(/data-source="resume" data-seen="([a-f0-9]{64})"/)?.[1];
+  assert.ok(seen, 'the switch carries the fingerprint of the profile shown');
+  assert.equal((await call('/api/profile/source', { source: 'resume', seen: '0'.repeat(64) })).status, 409, 'not a profile you did not see');
+  const sw = await call('/api/profile/source', { source: 'resume', seen });
+  assert.equal(sw.status, 200, JSON.stringify(sw.json));
+  assert.equal(sw.json.source, 'resume');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(C.dir, 'settings.json'), 'utf8')).profileSource, 'resume');
+  r = await C.get('/profile');
+  assert.match(r.text, /Built from your confirmed résumé facts and What you want/);
+  assert.doesNotMatch(r.text, /data-adopt|id="pf"/, 'no file editor while the résumé profile is in use');
+  const save = await call('/api/profile/save', { draft: {} });
+  assert.equal(save.status, 409);
+  assert.match(save.json.error, /change skills in Résumés/);
+  assert.match((await C.get('/profile/from-resume')).text, /<span class="tag new">in use<\/span>/);
+  // Changing what you want rescores Today a moment later, once.
+  assert.equal((await call('/api/profile/wants', { ...W, maxAgeDays: 30 })).status, 200);
+  await C.app().rescorer.flush();
+  const st = C.app().rescorer.state();
+  assert.equal(st.why, 'what you want');
+  assert.equal(st.problem, null);
+  assert.notEqual(st.at, null, 'it rescored');
+  await call('/api/profile/wants', { ...W, maxAgeDays: 30 });
+  await C.app().rescorer.flush();
+  assert.match(C.app().rescorer.state().skipped || '', /nothing that matching uses changed/, 'an unchanged profile is not rescored again');
+  // Back to the file: the editor and adopt return.
+  const back = await call('/api/profile/source', { source: 'file' });
+  assert.equal(back.json.source, 'file');
+  assert.doesNotMatch((await C.get('/profile')).text, /Built from your confirmed résumé facts/);
+});
+
+test('when the résumé profile breaks, the file takes over and Profile says why', async () => {
+  const C = await boot();
+  fs.writeFileSync(path.join(C.dir, 'settings.json'), JSON.stringify({ ...JSON.parse(fs.readFileSync(path.join(C.dir, 'settings.json'), 'utf8')), profileSource: 'resume' }));
+  const r = await C.get('/profile');
+  assert.match(r.text, /Using your profile file for now<\/b>, because: What you want isn&#39;t saved yet|Using your profile file for now<\/b>, because: What you want isn't saved yet/);
 });

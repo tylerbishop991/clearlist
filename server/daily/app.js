@@ -25,7 +25,8 @@ import { renderInsights, renderProfile } from './skills-pages.js';
 import { renderProfilePreview } from './profile-preview-page.js';
 import { profileFromBank } from '../matching/profile-from-bank.js';
 import { loadBank } from '../resume/facts.js';
-import { activeProfile, bankFolder } from '../active-profile.js';
+import { activeProfile, bankFolder, profileSources, profileHash } from '../active-profile.js';
+import { createRescorer } from './rescore.js';
 import { wantsStore } from '../wants-store.js';
 import { applyWants, seedWants } from '../matching/wants.js';
 import { renderWants } from './wants-page.js';
@@ -71,7 +72,7 @@ export function rematch({ store, settings, profile, now }) {
  * its job page opens, at most once an hour per job and within JOB_CHECK_MS.
  * @param {{ store: object, dir: string, port: number, now?: () => string, loadProfile?: (settings: object) => object, checkJob?: (job: object) => Promise<{ state: string, reason: string }> }} opts
  */
-export function createApp({ store, dir, port, now = () => new Date().toISOString(), loadProfile = defaultLoadProfile, checkJob = null, llm = (o) => createLlm(o), propose = proposeFacts, draft = draftTracks }) {
+export function createApp({ store, dir, port, now = () => new Date().toISOString(), loadProfile = defaultLoadProfile, checkJob = null, llm = (o) => createLlm(o), propose = proposeFacts, draft = draftTracks, rescoreDelayMs = 1500 }) {
   const llmFactory = llm;
   const hosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
   const origins = new Set([...hosts].map((h) => `http://${h}`));
@@ -252,7 +253,13 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     if (b.problem) return { built: null, effect: null, problem: b.problem };
     let effect = null;
     if (b.current) { try { effect = compareProfiles(b.current, b.candidate); } catch (err) { effect = { problem: `Could not score your jobs with it: ${String(err.message || err).slice(0, 160)}` }; } }
-    return { built: b.built, candidate: b.candidate, wants: b.saved, lost: b.lost || null, wantsProblem: b.wantsProblem, effect, problem: null };
+    // Whether this exact profile can be switched to, and what is in use now.
+    let settings = {};
+    try { settings = loadSettings({ dir }); } catch { settings = {}; }
+    const active = currentProfile();
+    let seen = null, blocked = null;
+    if (b.saved) { const r = profileSources({ dir, settings, now: new Date(now()), loadFile: loadProfile }).resume(); if (r.profile) seen = profileHash(r.profile); else blocked = r.problem; }
+    return { built: b.built, candidate: b.candidate, wants: b.saved, lost: b.lost || null, wantsProblem: b.wantsProblem, effect, problem: null, want: settings.profileSource === 'resume' ? 'resume' : 'file', inUse: active.source, fallback: active.fallback?.reason || null, acceptedAt: settings.profileAcceptedAt || null, seen, blocked };
   }
   function wantsModel() {
     const b = builtFromResume();
@@ -264,15 +271,42 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
   async function postWants(req, res) {
     const body = await readBody(req);
     const saved = wants.save(body, { at: now() });
+    rescorer.request('what you want');
     return json(res, 200, { ok: true, confirmedAt: saved.confirmedAt });
   }
+  // After your résumé or What you want changes, Today follows (only when your résumé's profile is in use).
+  const rescorer = createRescorer({ compute: () => currentProfile(), rematch: (profile) => rematch({ store, settings: loadSettings({ dir }), profile, now: now() }), delayMs: rescoreDelayMs });
+  /** Switch the profile in use. To your résumé's: only the exact profile you were shown (seen = its fingerprint). */
+  async function postSource(req, res) {
+    const body = await readBody(req);
+    const settings = loadSettings({ dir });
+    if (body.source === 'resume') {
+      const r = profileSources({ dir, settings, now: new Date(now()), loadFile: loadProfile }).resume();
+      if (!r.profile) return json(res, 400, { error: `your résumé's profile can't be used yet: ${r.problem}` });
+      if (body.seen !== profileHash(r.profile)) return json(res, 409, { error: 'your résumé or What you want changed since this page loaded; reload to see the new comparison' });
+      saveSettings({ profileSource: 'resume', profileAcceptedAt: now() }, { dir });
+    } else if (body.source === 'file') {
+      saveSettings({ profileSource: 'file' }, { dir });
+    } else return json(res, 400, { error: 'source is "resume" or "file"' });
+    const active = currentProfile();
+    if (!active.profile) return json(res, 200, { ok: true, source: active.source, shown: null, warning: `Switched, but jobs were not re-checked: ${active.problem}` });
+    try {
+      const r = rematch({ store, settings: loadSettings({ dir }), profile: active.profile, now: now() });
+      rescorer.remember(active.source === 'resume' ? active.profile : null);
+      return json(res, 200, { ok: true, source: active.source, fallback: active.fallback?.reason || null, shown: r.saved ? r.shown : null });
+    } catch (err) {
+      return json(res, 200, { ok: true, source: active.source, shown: null, warning: `Switched, but jobs were not re-checked: ${err.message}` });
+    }
+  }
   function profileModel() {
-    const { profile, problem } = currentProfile();
+    const { profile, problem, source, fallback } = currentProfile();
+    let want = 'file';
+    try { want = loadSettings({ dir }).profileSource === 'resume' ? 'resume' : 'file'; } catch { want = 'file'; }
     let skills = null;
     try { skills = skillsOf(profile).skills; } catch { /* the market view is optional on Profile */ }
     let own = { owned: false, path: null, versions: [] };
     try { const st = profiles.status(); own = { owned: st.owned, path: st.path, versions: st.owned ? profiles.versions() : [] }; } catch { /* settings problems show on Settings */ }
-    return { profile, problem, skills, own };
+    return { profile, problem, skills, own, want, source, fallback: fallback?.reason || null };
   }
   function insightsModel() {
     const { profile } = currentProfile();
@@ -552,6 +586,10 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
   }
   async function postProfile(req, res, action) {
     const body = await readBody(req);
+    // Built from your résumé: the file editor is closed, so there is one place to change each thing.
+    let src = 'file';
+    try { src = loadSettings({ dir }).profileSource; } catch { src = 'file'; }
+    if (src === 'resume') return json(res, 409, { error: 'your profile is built from your résumé: change skills in Résumés, and the rest in What you want' });
     if (action === 'adopt') return json(res, 200, { ok: true, ...profiles.adopt({ at: now() }) });
     if (action === 'preview') return json(res, 200, { ok: true, effect: effectOf(body.draft) });
     let saved;
@@ -709,7 +747,9 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     return json(res, 200, { ok: true, shown: r.shown });
   }
 
-  return async function handler(req, res) {
+  handler.rescorer = rescorer;
+  return handler;
+  async function handler(req, res) {
     try {
       if (!hosts.has(req.headers.host)) return send(res, 403, 'text/plain', 'forbidden');
       const url = new URL(req.url, `http://${req.headers.host}`);
@@ -722,13 +762,14 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         if (url.pathname === '/api/applications/import') return await postImport(req, res);
         if (url.pathname === '/api/applications/new') return await postNewApplication(req, res);
         if (url.pathname === '/api/profile/wants') return await postWants(req, res);
+        if (url.pathname === '/api/profile/source') return await postSource(req, res);
         const pm = url.pathname.match(/^[/]api[/]profile[/](adopt|preview|save|restore)$/);
         if (pm) return await postProfile(req, res, pm[1]);
         if (url.pathname === '/api/learned') return await postLearned(req, res);
         const tm = url.pathname.match(/^[/]api[/]tune(?:[/](save|tailor|pairing|used|brief|claim))?$/);
         if (tm) return await postTune(req, res, tm[1] || 'run');
         const rm = url.pathname.match(/^[/]api[/]resume[/](goals|identity|role|skill|fact|line|reword|page|notes|run|upload|confirm-all)$/);
-        if (rm) return await postResume(req, res, rm[1]);
+        if (rm) { const out = await postResume(req, res, rm[1]); rescorer.request('résumé'); return out; }
         return send(res, 404, 'text/plain', 'not found');
       }
       if (req.method !== 'GET') return send(res, 405, 'text/plain', 'method not allowed');
