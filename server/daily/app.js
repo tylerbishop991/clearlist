@@ -25,6 +25,7 @@ import { renderInsights, renderProfile } from './skills-pages.js';
 import { renderProfilePreview } from './profile-preview-page.js';
 import { profileFromBank } from '../matching/profile-from-bank.js';
 import { loadBank } from '../resume/facts.js';
+import { activeProfile, bankFolder } from '../active-profile.js';
 import { wantsStore } from '../wants-store.js';
 import { applyWants, seedWants } from '../matching/wants.js';
 import { renderWants } from './wants-page.js';
@@ -35,7 +36,7 @@ import { isDate } from '../sourcing/applications.js';
 import { boardQuery, boardModel, renderJobsBoard, renderTodayFocus, listingCheck, checkedWithin, LISTING } from './board.js';
 import { REMOVED } from '../sourcing/liveness.js';
 import { renderTune, renderTuneResult, renderTuneBrief } from './tune-page.js';
-import { tuneService, bankDir } from '../tune/service.js';
+import { tuneService } from '../tune/service.js';
 import { workshop as resumeWorkshop } from '../resume/workshop.js';
 import { proposeFacts } from '../resume/extract.js';
 import { draftTracks } from '../resume/agent.js';
@@ -200,6 +201,11 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     return { ...model, raw };
   }
   function currentProfile() {
+    // The one profile in use (server/active-profile.js): the file, or your résumé and What you want.
+    try { return activeProfile({ dir, settings: loadSettings({ dir }), now: new Date(now()), loadFile: loadProfile }); } catch (err) { return { profile: null, source: 'file', fallback: null, problem: err.message }; }
+  }
+  /** The profile file alone, whatever is in use: what the résumé-built profile is compared against. */
+  function fileProfile() {
     try { return { profile: loadProfile(loadSettings({ dir })), problem: null }; } catch (err) { return { profile: null, problem: err.message }; }
   }
   const profileNames = (profile) => new Set(Object.keys(profile?.skills || {}).map((id) => String(SKILL_NAMES[id] || id).toLowerCase()));
@@ -214,7 +220,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
   function bankWhere() {
     let settings = {};
     try { settings = loadSettings({ dir }); } catch { settings = {}; }
-    return bankDir({ dir, settings }) || (typeof settings.resumeDir === 'string' && settings.resumeDir.trim() ? settings.resumeDir : dir);
+    return bankFolder({ dir, settings });
   }
   // What you want (onboarding spec): its own file in the data folder.
   const wants = wantsStore({ dir });
@@ -222,7 +228,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
   function builtFromResume() {
     let bank;
     try { bank = loadBank(bankWhere()); } catch (err) { return { problem: `Your résumé bank could not be read (${String(err.message || err).slice(0, 160)}).` }; }
-    const { profile: current } = currentProfile();
+    const { profile: current } = fileProfile();
     let saved = null, wantsProblem = null;
     try { saved = wants.load(); } catch (err) { wantsProblem = `What you want could not be read (${String(err.message || err).slice(0, 160)}).`; }
     try {
@@ -500,7 +506,9 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     else filters[trait] = { ...filters[trait], on: action === 'on' };
     const saved = saveSettings({ learnedFilters: { filters, dismissed } }, { dir });
     try {
-      const r = rematch({ store, settings: saved, profile: loadProfile(saved), now: now() });
+      const active = currentProfile();
+      if (!active.profile) throw new Error(active.problem);
+      const r = rematch({ store, settings: saved, profile: active.profile, now: now() });
       return json(res, 200, { ok: true, shown: r.saved ? r.shown : null });
     } catch (err) {
       return json(res, 200, { ok: true, shown: null, warning: `Saved, but jobs were not re-checked: ${err.message}` });
@@ -555,7 +563,9 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     }
     // Saved: rescore today's jobs with it, so Today and the scores follow at once.
     try {
-      const r = rematch({ store, settings: loadSettings({ dir }), profile: saved.profile, now: now() });
+      // Rescore with the profile in use: the saved file, unless your résumé is in use instead.
+      const active = currentProfile();
+      const r = rematch({ store, settings: loadSettings({ dir }), profile: active.profile || saved.profile, now: now() });
       return json(res, 200, { ok: true, version: saved.version, shown: r.saved ? r.shown : null });
     } catch (err) {
       return json(res, 200, { ok: true, version: saved.version, shown: null, warning: `Saved, but jobs were not re-checked: ${err.message}` });
@@ -686,12 +696,9 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     } catch (err) {
       return json(res, 400, { error: err.message.replace(/^.*?settings\.json: /, '') });
     }
-    let profile;
-    try {
-      profile = loadProfile(settings);
-    } catch (err) {
-      return json(res, 200, { ok: true, shown: null, warning: `Saved, but jobs were not re-checked: ${err.message}` });
-    }
+    const active = currentProfile();
+    const profile = active.profile;
+    if (!profile) return json(res, 200, { ok: true, shown: null, warning: `Saved, but jobs were not re-checked: ${active.problem}` });
     let r;
     try {
       r = rematch({ store, settings, profile, now: now() });
@@ -789,7 +796,8 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         let profileProblem = null;
         try {
           settings = loadSettings({ dir });
-          try { loadProfile(settings); } catch (err) { profileProblem = err.message; }
+          const active = currentProfile();
+          profileProblem = active.problem || (active.fallback ? `Using your profile file because: ${active.fallback.reason}` : null);
         } catch (err) {
           settings = settingsFrom({}, {});
           profileProblem = `settings.json could not be read, so defaults are shown and saving is refused until it is fixed or deleted: ${err.message}`;

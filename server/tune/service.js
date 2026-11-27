@@ -32,10 +32,8 @@ export function resumeSentLabel(baseName, sha, swaps) {
  * Where the résumé agent keeps its bank: settings.resumeDir, CLEARLIST_RESUME_DIR, the data folder
  * itself, or a clearlist-resume folder beside it (the agent's usual home). The first with a bank wins.
  */
-export function bankDir({ dir, settings = {}, env = process.env }) {
-  const tries = [settings.resumeDir, env.CLEARLIST_RESUME_DIR, dir, path.join(path.dirname(path.resolve(dir)), 'clearlist-resume')].filter((d) => typeof d === 'string' && d.trim());
-  return tries.find((d) => fs.existsSync(path.join(d, 'resume', 'bank.json'))) || null;
-}
+import { bankDir } from '../active-profile.js';
+export { bankDir };
 
 const list = (xs) => (xs.length > 3 ? `${xs.slice(0, 3).join(', ')} and ${xs.length - 3} more` : xs.join(', '));
 /**

@@ -26,6 +26,9 @@ export const DEFAULT_SETTINGS = Object.freeze({
   matching: Object.freeze({ showAt: 60 }),
   // The candidate profile the daily run matches against (kept outside Clearlist: personal data).
   profilePath: null,
+  // Where the profile in use comes from: 'file' (profilePath) or 'resume' (your résumé facts and
+  // What you want, falling back to the file). See server/active-profile.js.
+  profileSource: 'file',
 });
 
 /** Validate raw settings (as stored) and resolve them over the defaults. Throws on any problem. */
@@ -41,6 +44,7 @@ export function settingsFrom(raw, env = process.env, label = 'settings.json') {
     ...rejectRuleProblems(raw.rejectRules),
     ...matchingProblems(raw.matching, matching),
     ...(profilePath !== null && (typeof profilePath !== 'string' || !profilePath.trim()) ? [`profilePath must be a file path or null (got ${JSON.stringify(profilePath)})`] : []),
+    ...(raw.profileSource !== undefined && !['file', 'resume'].includes(raw.profileSource) ? [`profileSource must be "file" or "resume" (got ${JSON.stringify(raw.profileSource)})`] : []),
   ];
   if (problems.length) throw new Error(`${label}: ${problems.join('; ')}`);
   return { ...raw, backup, matching, profilePath, rejectRules: resolveRejectRules(raw.rejectRules) };
