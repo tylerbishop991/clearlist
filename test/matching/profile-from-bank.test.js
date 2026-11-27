@@ -159,3 +159,21 @@ test('a level word must sit beside the skill; degree titles read both ways (re-r
   for (const t of ['BBA Finance', 'B.Sc. Computing', 'BSc Computing', 'M.Ed.', 'B.S. Information Systems']) assert.equal(deg(t), true, t);
   for (const t of ['Credits toward B.S. Computer Science', 'Bachelor of Science (did not graduate)', 'BS in CS, withdrew', 'Diploma in MS Office', 'Associate Cloud Practitioner prep course']) assert.equal(deg(t), false, t);
 });
+
+test('step-1 gaps: tool-less skills in specific words count, everyday words and excluded tools do not, years stop today', async () => {
+  const { claimedText } = await import('../../server/matching/profile-from-bank.js');
+  assert.match(claimedText('Wrote SQL, not Python'), /SQL/);
+  assert.doesNotMatch(claimedText('Wrote SQL, not Python'), /Python/);
+  const b = bank();
+  b.facts.push(fact('F20', 'R1', 'Reset passwords in Active Directory'));
+  b.facts.push(fact('F21', 'R1', 'Troubleshot DNS and VPN issues'));
+  b.facts.push(fact('F22', 'R1', 'Administered RHEL and Ubuntu servers'));
+  b.facts.push(fact('F23', 'R1', 'Cleaned windows and loaded containers'));
+  b.facts.push(fact('F24', 'R1', 'Ran JMeter scripts'));
+  b.facts.push(fact('F25', null, 'Never used JMeter', ['JMeter'], { kind: 'exclusion' }));
+  const { profile } = profileFromBank(b, { now: NOW });
+  for (const id of ['active-directory', 'networking', 'linux']) assert.ok(profile.skills[id], id);
+  for (const id of ['windows', 'docker', 'performance-testing']) assert.equal(profile.skills[id], undefined, id);
+  const f = bank(); f.roles[0].end = '2030-12';
+  assert.ok(profileFromBank(f, { now: NOW }).profile.totalYears <= 6, 'a job ending in the future is counted only to today');
+});

@@ -10,7 +10,7 @@
 // this builds a preview to compare against the profile in use.
 import { SKILLS, findSkills } from './skills.js';
 import { classifyRole } from '../sourcing/classify.js';
-import { usable, confirmedRoles, excludedTools, excludedPhrases, yearsOfExperience } from '../resume/facts.js';
+import { usable, confirmedRoles, excludedTools, excludedPhrases } from '../resume/facts.js';
 import { namedTools } from '../resume/checks.js';
 import { vocabFor } from '../resume/vocab.js';
 
@@ -21,9 +21,10 @@ const LEVEL_WORDS = [
   ['intermediate', /\b(intermediate|proficient|working knowledge)\b/i],
   ['basic', /\b(basic|basics|familiar|familiarity|exposure|beginner)\b/i],
 ];
-// Skills that are things you do rather than tools, so prose may name them. Everything else needs a
-// tool your words name: "containers" on a loading dock is not Docker, "sales pipelines" not CI/CD.
-const ACTIVITY = new Set(['manual-testing', 'test-automation', 'api-testing', 'performance-testing', 'incident-management', 'customer-support', 'software-development', 'agile']);
+// Everyday words a posting's skill pattern also matches. On their own in your prose they claim
+// nothing: "containers" on a loading dock is not Docker, "sales pipelines" not CI/CD, "cleaned
+// windows" not Windows. A specific name beside them (Windows Server, DNS, OpenShift) still counts.
+const EVERYDAY = new Set(['containers', 'container', 'pipelines', 'pipeline', 'networking', 'windows', 'monitoring', 'observability', 'ticketing', 'end user', 'end users', 'end-user', 'end-users', 'customer facing', 'customer-facing', 'git', 'agile', 'iac', 'elk', 'k6', 'rca']);
 const MAX_EVIDENCE = 300;
 const arr = (v) => (Array.isArray(v) ? v : []);
 
@@ -40,7 +41,8 @@ export function claimedText(text) {
     if (!line.trim()) { deniedHeading = false; continue; }
     if (deniedHeading) continue;
     // A full stop ends a clause only when it isn't inside a word (ASP.NET, Node.js).
-    const clauses = line.split(/[;!?]|\.(?!\w)|,\s*(?:but|yet)\b/);
+    // ", not Python" denies only what follows it: "Wrote SQL, not Python" still claims SQL.
+    const clauses = line.split(/[;!?]|\.(?!\w)|,\s*(?:but|yet)\b|,\s*(?=(?:but )?not\b)/);
     for (const c of clauses) {
       const kept = c.split(CONTRAST)[0];
       if (kept.trim() && !NEGATION.test(kept)) out.push(kept);
@@ -85,7 +87,7 @@ export function levelFor(text, skillId) {
 
 /**
  * The matching skills one fact claims: tools its words name outside any denial, mapped to skills,
- * plus activity skills its claimed words name. Tools you excluded never count.
+ * plus skills its claimed words name in specific terms (not everyday words). Nothing you excluded counts.
  */
 function factSkills(f, vocab, excluded) {
   const said = [claimedText(f.claim), claimedText(f.source?.quote)].join('\n');
@@ -96,7 +98,11 @@ function factSkills(f, vocab, excluded) {
     if (excluded.has(tool) || !has(said, tool) && !arr(vocab.aliases?.[tool]).some((a) => has(said, a))) continue;
     for (const id of findSkills(tool)) ids.add(id);
   }
-  for (const id of findSkills(said)) if (ACTIVITY.has(id)) ids.add(id);
+  const banned = [...excluded].flatMap((t) => [t, ...arr(vocab.aliases?.[t])]).map((x) => String(x).toLowerCase());
+  for (const [id, re] of Object.entries(SKILLS)) {
+    const hits = [...said.matchAll(new RegExp(re.source, 'gi'))].map((m) => m[0].toLowerCase().trim());
+    if (hits.some((h) => !EVERYDAY.has(h) && !banned.some((b) => h.includes(b) || b.includes(h)))) ids.add(id);
+  }
   return [...ids];
 }
 
@@ -196,7 +202,8 @@ export function profileFromBank(bank, { current = null, now = new Date() } = {})
   if (!hasDegree && cur.hasDegree === true) hasDegree = carry('hasDegree', true, 'your current profile says yes; no confirmed finished degree shows it');
 
   let totalYears = 0;
-  try { totalYears = yearsOfExperience(bank, now); } catch { totalYears = 0; }
+  // Whole years across your jobs, overlaps once, nothing counted past today.
+  try { totalYears = Math.floor(spanYears(confirmedRoles(bank).filter((r) => r.kind !== 'education'), now)); } catch { totalYears = 0; }
   if (!Number.isFinite(totalYears)) totalYears = 0;
 
   const profile = {
