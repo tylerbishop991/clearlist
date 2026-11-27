@@ -21,8 +21,8 @@ const LANES = [
   ['Basic', (r) => r.level === 'basic'],
   ['Not on your profile', (r) => !r.level],
 ];
-const FAMILY = { app_support: 'Application support', qa_test: 'QA and testing', tech_support: 'Technical support', it_ops: 'IT operations', sre: 'Site reliability', devops: 'DevOps', sre_devops: 'SRE and DevOps' };
-const PLACE = { dfw: 'Dallas–Fort Worth', remote_us: 'Remote (US)', texas: 'Texas', us_other: 'Elsewhere in the US', remote_other: 'Remote (non-US)', non_us: 'Outside the US' };
+export const FAMILY = { app_support: 'Application support', qa_test: 'QA and testing', tech_support: 'Technical support', it_ops: 'IT operations', sre: 'Site reliability', devops: 'DevOps', sre_devops: 'SRE and DevOps' };
+export const PLACE = { dfw: 'Dallas–Fort Worth', remote_us: 'Remote (US)', texas: 'Texas', us_other: 'Elsewhere in the US', remote_other: 'Remote (non-US)', non_us: 'Outside the US' };
 
 // ---------- the map: one row of dots per strength, demand across, labels placed so they never collide ----------
 function mapSvg(rows, split) {
@@ -120,7 +120,7 @@ ${rows.length ? `<div class="sgrid"><div><section class="scard"><small class="k"
 export function renderProfile({ status, nav, now, nonce, model }) {
   const { profile, problem, skills: m } = model;
   if (!profile) {
-    const body = `<div class="board sk"><div class="bh1"><div><h1>Profile</h1></div></div><p class="err">${esc(problem || 'No profile found.')}</p><p class="note">Set "profilePath" in Settings, or start with the welcome steps: <a href="/welcome">start here</a>.</p></div>`;
+    const body = `<div class="board sk"><div class="bh1"><div><h1>Profile</h1></div></div><p class="err">${esc(problem || 'No profile found.')}</p><p class="note">Set "profilePath" in Settings, or see <a href="/profile/from-resume">the profile your résumé gives you</a>.</p></div>`;
     return layout({ title: 'Profile', active: '/profile', status, nav, now, body: `<style nonce="${nonce}">${CSS}</style>${body}`, nonce, theme: 'clean' });
   }
   const list = (v) => (Array.isArray(v) ? v : []);
@@ -132,7 +132,7 @@ export function renderProfile({ status, nav, now, nonce, model }) {
   const strongN = mine.filter((r) => (LEVEL[r.level] || 0) >= STRONG).length;
   const own = model.own || { owned: false, versions: [] };
   if (own.owned) return renderProfileEditor({ status, nav, now, nonce, model });
-  const body = `<div class="board sk"><div class="bh1"><div><h1>Profile</h1><p class="sub">What matching knows about you. Every score on Today comes from this.</p></div><a class="ob" href="/insights">Skills map</a></div>
+  const body = `<div class="board sk"><div class="bh1"><div><h1>Profile</h1><p class="sub">What matching knows about you. Every score on Today comes from this.</p></div><span class="pbtns"><a class="ob" href="/profile/from-resume">From your résumé</a><a class="ob" href="/insights">Skills map</a></span></div>
 <form class="adopt" data-adopt><p><b>Your profile is read from ${own.path ? `<code>${esc(own.path.split(/[\\/]/).pop())}</code>` : 'a file'} outside Clearlist.</b> Make it Clearlist's own to edit it here. Clearlist keeps its own copy and every version you save; the original file is left as it is.</p><button class="cb" type="submit">Make it Clearlist's own</button></form>
 <div class="stiles">${tile('Experience', `${esc(profile.totalYears ?? '?')} years`, `Degree: ${profile.hasDegree ? 'yes' : 'no'} · Clearance: ${profile.hasClearance ? 'yes' : 'no'}`)}${tile('Skills with evidence', mine.length || Object.keys(profile.skills || {}).length, `${strongN} solid or strong`)}${m ? tile('Market coverage', `${m.covered} of ${m.topN}`, 'of the skills postings ask for most') : ''}${tile('Looking for', plural(list(profile.targetFamilies).length, 'role'), esc(list(profile.eligibleLocations).map((l) => PLACE[l] || l).join(' · ')))}</div>
 <div class="pgrid"><section class="scard"><small class="k">Your skills, most asked-for first</small>
@@ -176,7 +176,7 @@ function renderProfileEditor({ status, nav, now, nonce, model }) {
   const others = Object.entries(SKILL_NAMES).filter(([id]) => !have.has(id)).map(([id, name]) => [id, name]).sort((a, b) => a[1].localeCompare(b[1]));
   const check = (name, value, label, on) => `<label class="tgl"><input type="checkbox" name="${name}" value="${esc(value)}"${on ? ' checked' : ''}><span>${esc(label)}</span></label>`;
   const latest = own.versions[0]?.version;
-  const body = `<div class="board sk pedit"><div class="bh1"><div><h1>Profile</h1><p class="sub">Edit what matching knows about you. Nothing changes until you save, and every saved version is kept.</p></div><a class="ob" href="/insights">Skills map</a></div>
+  const body = `<div class="board sk pedit"><div class="bh1"><div><h1>Profile</h1><p class="sub">Edit what matching knows about you. Nothing changes until you save, and every saved version is kept.</p></div><span class="pbtns"><a class="ob" href="/profile/from-resume">From your résumé</a><a class="ob" href="/insights">Skills map</a></span></div>
 <form id="pf" novalidate><div class="pgrid"><section class="scard"><small class="k">Your skills, most asked-for first</small><div id="skills">${entries.map(([id, s]) => skillRow(id, s, byName.get(String(SKILL_NAMES[id] || id).toLowerCase()))).join('')}</div></section>
 <div><section class="scard add"><small class="k">Add a skill</small><div class="addrow"><label class="vh" for="add-q">Skill to add</label><input id="add-q" list="skill-names" placeholder="Search skills, for example Docker" autocomplete="off"><button type="button" class="ob" data-add-q>Add</button></div>
 <datalist id="skill-names">${others.map(([, name]) => `<option value="${esc(name)}"></option>`).join('')}</datalist>
@@ -385,6 +385,7 @@ root.querySelectorAll('[data-f]').forEach((b) => b.addEventListener('click', () 
 })();`;
 
 const CSS = `
+.sk .pbtns { display:flex; flex-wrap:wrap; gap:8px; }
 .sk .sub { max-width:760px; }
 .sk .k { display:block; font:500 11px var(--mono); letter-spacing:.08em; text-transform:uppercase; color:#5A5F6B; margin:0 0 8px; }
 .sk .note { font-size:13px; color:#5A5F6B; margin:8px 0 0; }

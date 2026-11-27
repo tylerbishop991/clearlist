@@ -331,3 +331,17 @@ test('Résumés tab: each résumé as it reads with a download, the skills you s
   assert.match(r.text, /Copies you sent · 1[^]*<b>Application Support Analyst<\/b> at Acme<small>Nov 21, 2026 · App Support \[[0-9a-f]{6}\][^<]*Amazon Web Services \(added\)[^<]*<\/small><\/div><a class="ob" href="\/tune\/rebuild\/[a-f0-9]{16}">Download<\/a>/);
   assert.match(r.text, /post\('\/api\/tune\/claim', \{ text: b\.dataset\.unclaim, have: false \}\)/, 'Undo sends the take-back');
 });
+
+test('Profile › From your résumé: a preview built from confirmed facts beside the profile in use; nothing is saved', async () => {
+  const before = (await A.get('/profile')).text;
+  const r = await A.get('/profile/from-resume');
+  assert.equal(r.status, 200);
+  assert.doesNotMatch(r.text, /\sstyle="/, 'CSP: no style attributes');
+  assert.match(r.text, /<h1>Built from your résumé<\/h1>/);
+  assert.match(r.text, /<h2 id="pv-skills">Skills<\/h2><table>/, 'skills from the sample facts');
+  assert.match(r.text, /<h2>Would leave Today<\/h2>/, 'compared with the profile in use');
+  assert.match(r.text, /Carried from your current profile[^]*Where you will work is yours to say|where you will work is yours to say/i);
+  assert.match(before, /href="\/profile\/from-resume"/, 'linked from Profile');
+  const plain = (t) => t.replace(/nonce="[^"]+"/g, '');
+  assert.equal(plain((await A.get('/profile')).text), plain(before), 'opening the preview changes nothing');
+});

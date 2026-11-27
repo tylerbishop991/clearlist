@@ -1,0 +1,105 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { profileFromBank, statedLevel } from '../../server/matching/profile-from-bank.js';
+import { validateDraft } from '../../server/profile-store.js';
+
+const NOW = new Date('2026-11-27T12:00:00Z');
+const fact = (id, roleId, quote, tools = [], extra = {}) => ({ id, status: 'confirmed', kind: 'work', roleId, claim: quote, verbCeiling: 2, tools, source: { file: 'r.txt', quote }, ...extra });
+const bank = () => ({
+  version: 1,
+  roles: [
+    { id: 'R1', status: 'confirmed', kind: 'job', employer: 'Northwind', title: 'Support Analyst', start: '2022-06', end: null },
+    { id: 'R2', status: 'confirmed', kind: 'job', employer: 'Contoso', title: 'Help Desk Technician', start: '2020-08', end: '2022-05' },
+    { id: 'R3', status: 'confirmed', kind: 'education', employer: 'Texas State', title: 'B.S. Information Systems', start: null, end: '2020' },
+    { id: 'R4', status: 'proposed', kind: 'job', employer: 'Unconfirmed Co', title: 'Engineer', start: '2019-01', end: '2019-12' },
+  ],
+  facts: [
+    fact('F1', 'R1', 'Wrote SQL queries to find stuck shipments in the Oracle order database'),
+    fact('F2', 'R1', 'Resolved about 40 tickets a week in ServiceNow', ['ServiceNow']),
+    fact('F3', 'R2', 'Wrote SQL reports for the help desk'),
+    fact('F4', null, 'Linux basics', [], { kind: 'skill' }),
+    fact('F5', 'R4', 'Built Kubernetes clusters'), // its job is not confirmed: never used
+    { ...fact('F6', 'R1', 'Python scripts'), status: 'proposed' }, // not confirmed: never used
+    fact('F7', null, 'Never used Selenium', ['Selenium'], { kind: 'exclusion' }),
+  ],
+  tracks: [{ id: 'app', name: 'App Support', targets: ['Application Support Analyst', 'Production Support Analyst'] }],
+});
+
+test('skills come only from confirmed facts under confirmed jobs, with your words as evidence', () => {
+  const { profile, skills } = profileFromBank(bank(), { now: NOW });
+  assert.deepEqual(Object.keys(profile.skills).sort(), ['customer-support', 'itsm', 'linux', 'sql'], 'help desk counts as customer support');
+  assert.equal(profile.skills.sql.evidence, 'Wrote SQL queries to find stuck shipments in the Oracle order database');
+  assert.deepEqual(skills.find((s) => s.id === 'sql').factIds, ['F1', 'F3']);
+  assert.equal(profile.skills.sql.years, 6.5, 'SQL across both jobs: Jun 2022 to Nov 2026 plus Aug 2020 to May 2022');
+  assert.equal(profile.skills.kubernetes, undefined, 'a fact under an unconfirmed job is not used');
+  assert.equal(profile.skills.python, undefined, 'a proposed fact is not used');
+});
+
+test('a level comes from your own words, else from the current profile (and is listed), else basic and says so', () => {
+  assert.equal(statedLevel('Linux basics'), 'basic');
+  assert.equal(statedLevel('Advanced SQL tuning'), 'advanced');
+  assert.equal(statedLevel('Wrote SQL reports'), null);
+  const fresh = profileFromBank(bank(), { now: NOW });
+  assert.equal(fresh.profile.skills.linux.level, 'basic');
+  assert.equal(fresh.skills.find((s) => s.id === 'linux').levelFrom, 'your words');
+  assert.equal(fresh.skills.find((s) => s.id === 'sql').levelFrom, 'not stated');
+  const current = { skills: { sql: { level: 'intermediate', years: 4 }, aws: { level: 'basic' } }, targetFamilies: ['qa_test', 'app_support'], eligibleLocations: ['dfw'], dealBreakers: ['24/7 on-call'], gaps: ['cypress'], hasClearance: false, maxAgeDays: 30 };
+  const r = profileFromBank(bank(), { current, now: NOW });
+  assert.equal(r.profile.skills.sql.level, 'intermediate');
+  assert.ok(r.carried.some((c) => c.field === 'skills.sql.level'));
+  assert.deepEqual(r.dropped, ['aws'], 'a skill only the old profile has is named, not kept');
+});
+
+test('role types come from version titles in your current order; what only you know is carried and listed', () => {
+  const current = { skills: {}, targetFamilies: ['qa_test', 'app_support'], eligibleLocations: ['dfw', 'remote_us'], dealBreakers: ['24/7 on-call'], gaps: ['cypress'], maxAgeDays: 30 };
+  const r = profileFromBank(bank(), { current, now: NOW });
+  assert.equal(r.profile.targetFamilies[0], 'qa_test', 'your current order first');
+  assert.ok(r.profile.targetFamilies.includes('app_support'));
+  assert.ok(r.carried.some((c) => c.field === 'targetFamilies' && c.value === 'qa_test'), 'a type no version aims at is carried and listed');
+  assert.deepEqual(r.profile.eligibleLocations, ['dfw', 'remote_us']);
+  assert.deepEqual(r.profile.dealBreakers, ['24/7 on-call']);
+  assert.equal(r.profile.maxAgeDays, 30);
+  for (const f of ['eligibleLocations', 'dealBreakers', 'maxAgeDays']) assert.ok(r.carried.some((c) => c.field === f), f);
+});
+
+test('never-claim list from your exclusions, years from job dates, degree from a finished school', () => {
+  const { profile } = profileFromBank(bank(), { current: { gaps: ['cypress'] }, now: NOW });
+  assert.deepEqual(profile.gaps, ['cypress', 'selenium']);
+  assert.equal(profile.totalYears, 6);
+  assert.equal(profile.hasDegree, true);
+  const b = bank(); b.roles[2].end = '2027-05';
+  assert.equal(profileFromBank(b, { now: NOW }).profile.hasDegree, false, 'a degree still in progress is not a degree yet');
+});
+
+test('the built profile always passes the profile check, even for a brand-new person', () => {
+  for (const current of [null, { skills: { sql: { level: 'advanced' } }, targetFamilies: ['app_support'], eligibleLocations: ['dfw'] }]) {
+    const { profile } = profileFromBank(bank(), { current, now: NOW });
+    assert.doesNotThrow(() => validateDraft(profile));
+    assert.ok(Array.isArray(profile.gaps), 'gaps is always a list: matching reads it unguarded');
+  }
+  const empty = profileFromBank({ version: 1, roles: [], facts: [], tracks: [] }, { now: NOW });
+  assert.deepEqual(empty.profile.skills, {});
+  assert.deepEqual(empty.profile.gaps, []);
+});
+
+test('a skill you deny or contrast away is not claimed; an excluded tool only blocks that exact skill', async () => {
+  const { claimedText } = await import('../../server/matching/profile-from-bank.js');
+  assert.doesNotMatch(claimedText('Primarily tested XML transactions rather than REST API workflows through Postman.'), /postman|rest/i);
+  assert.doesNotMatch(claimedText('Had not used Jenkins. Wrote SQL.'), /jenkins/i);
+  assert.match(claimedText('**Professional use:** Oracle SQL'), /^Professional use/);
+  const b = bank();
+  b.facts.push(fact('F8', 'R1', 'Primarily tested XML transactions rather than REST API workflows through Postman', ['Postman']));
+  b.facts.push(fact('F9', null, 'Never used Postman', ['Postman'], { kind: 'exclusion' }));
+  const { profile } = profileFromBank(b, { now: NOW });
+  assert.equal(profile.skills['api-testing'], undefined, 'a contrast is not a claim');
+  assert.ok(!profile.gaps.includes('api-testing'), 'excluding Postman does not mean you never did API testing');
+  assert.ok(profile.gaps.includes('selenium'), 'excluding Selenium blocks Selenium');
+});
+
+test('a level word counts only for a fact about that one skill', () => {
+  const b = bank();
+  b.facts.push(fact('F10', null, 'Basic familiarity with SQL and Python', [], { kind: 'skill' }));
+  const { skills } = profileFromBank(b, { now: NOW });
+  assert.equal(skills.find((s) => s.id === 'sql').levelFrom, 'not stated', 'a level word in a multi-skill line is not taken for each skill');
+  assert.equal(skills.find((s) => s.id === 'linux').levelFrom, 'your words');
+});

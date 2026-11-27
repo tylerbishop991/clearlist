@@ -22,6 +22,9 @@ import { annualPay } from './pay.js';
 import { renderApplications } from './applications-page.js';
 import { resultsByVersion } from './results.js';
 import { renderInsights, renderProfile } from './skills-pages.js';
+import { renderProfilePreview } from './profile-preview-page.js';
+import { profileFromBank } from '../matching/profile-from-bank.js';
+import { loadBank } from '../resume/facts.js';
 import { skillsModel } from './skills-model.js';
 import { profileStore } from '../profile-store.js';
 import { copilotApplied, copilotPending, importCopilot } from '../sourcing/copilot-import.js';
@@ -203,6 +206,22 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     let todayKeys = new Set();
     try { todayKeys = new Set(store.matchResults().filter((r) => r.status === 'shown').map((r) => r.dedupe_key)); } catch { /* today is optional here */ }
     return { m, skills: skillsModel({ postings: m.postings, todayKeys, profile }) };
+  }
+  /** The résumé bank's folder, the same one the Résumés tab uses. */
+  function bankWhere() {
+    let settings = {};
+    try { settings = loadSettings({ dir }); } catch { settings = {}; }
+    return bankDir({ dir, settings }) || (typeof settings.resumeDir === 'string' && settings.resumeDir.trim() ? settings.resumeDir : dir);
+  }
+  // Profile › Built from your résumé: a preview beside the profile in use. Nothing is saved.
+  function profilePreviewModel() {
+    let bank;
+    try { bank = loadBank(bankWhere()); } catch (err) { return { built: null, effect: null, problem: `Your résumé bank could not be read (${String(err.message || err).slice(0, 160)}).` }; }
+    const { profile: current } = currentProfile();
+    const built = profileFromBank(bank, { current: current || null, now: new Date(now()) });
+    let effect = null;
+    if (current) { try { effect = compareProfiles(current, built.profile); } catch (err) { effect = { problem: `Could not score your jobs with it: ${String(err.message || err).slice(0, 160)}` }; } }
+    return { built, effect, problem: null };
   }
   function profileModel() {
     const { profile, problem } = currentProfile();
@@ -468,10 +487,14 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
   }
   function effectOf(draft) {
     const edited = profiles.apply(draft); // a mistake in the draft is answered before any scoring
+    return compareProfiles(profiles.current(), edited);
+  }
+  /** What switching from one profile to another would do to your open jobs. */
+  function compareProfiles(from, to) {
     const settings = loadSettings({ dir });
     const jobs = store.openJobs({ locClasses: ALL_LOCATIONS, maxAgeDays: 90 });
-    const before = scoreWith(profiles.current(), settings, jobs);
-    const after = scoreWith(edited, settings, jobs);
+    const before = scoreWith(from, settings, jobs);
+    const after = scoreWith(to, settings, jobs);
     const was = new Map(before.rows.map((r) => [r.dedupeKey, r]));
     const info = new Map(jobs.map((j) => [j.dedupe_key, j]));
     const row = (r) => ({ title: info.get(r.dedupeKey)?.title || '', company: info.get(r.dedupeKey)?.company || '', from: was.get(r.dedupeKey)?.score ?? null, to: r.score });
@@ -509,9 +532,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
   // progress survives between requests. A new bank starts in the data folder (or settings.resumeDir).
   const workshops = new Map();
   function shop() {
-    let settings = {};
-    try { settings = loadSettings({ dir }); } catch { settings = {}; }
-    const where = bankDir({ dir, settings }) || (typeof settings.resumeDir === 'string' && settings.resumeDir.trim() ? settings.resumeDir : dir);
+    const where = bankWhere();
     if (!workshops.has(where)) workshops.set(where, resumeWorkshop({ dir: where, llm: llmFactory, propose, draft, terms: (targets, bank) => postingTerms(store.db, targets, vocabFor(bank)),
       postings: () => store.db.prepare('SELECT title, company, description, dedupe_key FROM sourced_jobs WHERE closed_at IS NULL AND description IS NOT NULL AND length(description) > 200').all(), now: () => new Date(now()) }));
     return workshops.get(where);
@@ -773,6 +794,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         return html(renderCompany({ ...page, model: m }));
       }
       if (url.pathname === '/profile') return html(renderProfile({ ...page, model: profileModel() }));
+      if (url.pathname === '/profile/from-resume') return html(renderProfilePreview({ ...page, model: profilePreviewModel() }));
       if (url.pathname === '/insights') return html(renderInsights({ ...page, model: insightsModel() }));
       if (url.pathname === '/applications') {
         if (!apps) apps = store.applications.list(); // a store problem shows as an error here, not as "no applications"
