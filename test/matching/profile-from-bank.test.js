@@ -148,3 +148,14 @@ test('odd banks and profiles do not throw', () => {
   assert.ok(!r.profile.gaps.includes('e'), 'a text gaps value is not split into letters');
   assert.notEqual(r.skills.find((s) => s.id === 'sql')?.levelFrom, 'current profile', 'an unknown old level is not carried');
 });
+
+test('a level word must sit beside the skill; degree titles read both ways (re-review cases)', async () => {
+  const { levelFor } = await import('../../server/matching/profile-from-bank.js');
+  assert.equal(levelFor('Wrote SQL for the Advanced Analytics team', 'sql'), null);
+  assert.equal(levelFor('Pulled SQL extracts for the expert review board', 'sql'), null);
+  assert.equal(levelFor('SQL (advanced)', 'sql'), 'advanced');
+  assert.equal(levelFor('Working knowledge of Python', 'python'), 'intermediate');
+  const deg = (title) => { const b = bank(); b.roles[2].title = title; return profileFromBank(b, { now: NOW }).profile.hasDegree; };
+  for (const t of ['BBA Finance', 'B.Sc. Computing', 'BSc Computing', 'M.Ed.', 'B.S. Information Systems']) assert.equal(deg(t), true, t);
+  for (const t of ['Credits toward B.S. Computer Science', 'Bachelor of Science (did not graduate)', 'BS in CS, withdrew', 'Diploma in MS Office', 'Associate Cloud Practitioner prep course']) assert.equal(deg(t), false, t);
+});

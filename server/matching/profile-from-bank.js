@@ -60,6 +60,28 @@ export function statedLevel(text) {
   for (const [level, re] of LEVEL_WORDS) if (re.test(String(text || ''))) return level;
   return null;
 }
+/**
+ * The level your words state for this skill: the level word must sit right beside the skill's name
+ * ("Basic SQL", "SQL basics", "SQL (advanced)", "working knowledge of Python"), so "the Advanced
+ * Analytics team" says nothing about SQL.
+ */
+export function levelFor(text, skillId) {
+  const words = String(text || '').replace(/[()[\],]/g, ' ').split(/\s+/).filter(Boolean);
+  for (let i = 0; i < words.length; i++) {
+    // A level phrase can be two words ("working knowledge"): try the pair, then the single word.
+    for (const n of [2, 1]) {
+      const phrase = words.slice(i, i + n).join(' ');
+      const level = LEVEL_WORDS.find(([, re]) => new RegExp(`^(?:${re.source.replace(/^\\b|\\b$/g, '')})$`, 'i').test(phrase))?.[0];
+      if (!level) continue;
+      const before = words[i - 1] || '';
+      let j = i + n;
+      if (/^(of|in|with)$/i.test(words[j] || '')) j += 1;
+      const after = words[j] || '';
+      if ([before, after].some((w) => findSkills(w).includes(skillId))) return level;
+    }
+  }
+  return null;
+}
 
 /**
  * The matching skills one fact claims: tools its words name outside any denial, mapped to skills,
@@ -90,8 +112,8 @@ function spanYears(roles, now) {
   return Math.floor((total / 12) * 2) / 2;
 }
 // A finished degree, by its title: not coursework, a certificate or a bootcamp.
-const DEGREE = /\b(b\.?s\.?|b\.?a\.?|bachelor'?s?|master'?s?|m\.?s\.?|m\.?a\.?|mba|associate'?s?|a\.?a\.?s?\.?|ph\.?d\.?|doctorate|degree)\b/i;
-const NOT_DEGREE = /\b(coursework|no degree|certificate|certification|bootcamp|incomplete|some college|in progress)\b/i;
+const DEGREE = /\b(b\.?s\.?|b\.?sc\.?|b\.?a\.?|bba|b\.?eng\.?|bachelor'?s?|master'?s?|m\.?s\.?|m\.?sc\.?|m\.?a\.?|m\.?ed\.?|m\.?eng\.?|mba|associate'?s? (?:degree|of)|a\.?a\.?s?\.?|ph\.?d\.?|doctorate|degree)(?=\W|$)/i;
+const NOT_DEGREE = /\b(coursework|no degree|certificate|certification|bootcamp|incomplete|some college|in progress|toward|towards|did not|didn't|withdrew|attended|prep|course|diploma in)\b/i;
 
 /**
  * @param {object} bank the résumé bank
@@ -132,7 +154,7 @@ export function profileFromBank(bank, { current = null, now = new Date() } = {})
     if (gapIds.has(id)) { dropped.push({ id, why: 'on your never-claim list' }); continue; }
     // A level word counts only in a fact about this one skill ("Linux basics"), claim and quote alike.
     const one = (f) => [f.claim, f.source?.quote].every((t) => { const s = findSkills(claimedText(t)); return s.length === 1 && s[0] === id; });
-    const stated = row.facts.filter(one).map((f) => statedLevel(claimedText(f.source?.quote))).find(Boolean) || null;
+    const stated = row.facts.filter(one).map((f) => levelFor(claimedText(f.source?.quote), id)).find(Boolean) || null;
     const was = cur.skills && typeof cur.skills === 'object' ? cur.skills[id] : null;
     const wasLevel = LEVELS.includes(was?.level) ? was.level : null;
     const level = stated || wasLevel || 'basic';
