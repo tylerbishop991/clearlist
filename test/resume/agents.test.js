@@ -36,7 +36,9 @@ test('the writer has its own skills, each a real skill file it is told to load; 
   assert.ok(skills.includes('writer-rubric') && skills.includes('writer-templates') && skills.includes('writer-choosing-tracks'));
   assert.ok(readDefinition(path.join(CLAUDE, 'agents', 'clearlist-writer.md')).body.includes('load each of them with the Skill tool'));
   assert.equal(AGENTS.writer.tools, 'Skill');
-  for (const id of ['reader', 'reviewer', 'tailor']) { assert.equal(AGENTS[id].tools, '', `${id} has no tools`); assert.deepEqual(AGENTS[id].skills, []); }
+  for (const id of ['reader', 'tailor']) { assert.equal(AGENTS[id].tools, '', `${id} has no tools`); assert.deepEqual(AGENTS[id].skills, []); }
+  assert.deepEqual(AGENTS.reviewer.skills, ['reviewer-rubric'], 'the reviewer loads its rubric as a skill');
+  assert.equal(AGENTS.reviewer.tools, 'Skill');
 });
 
 test('every agent file and skill keeps to the house style (no em dashes, invented people only) and fits a prompt', () => {
