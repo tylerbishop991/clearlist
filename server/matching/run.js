@@ -13,6 +13,8 @@ const GROUPS = [
   ['role-family', 'Not a target role family', /^role family /],
   ['too-old', 'Posted too long ago', /^posted \d+ days ago$/],
   ['agency', 'Staffing agency', / is a staffing agency$/],
+  ['avoid-title', 'Title you avoid', /a title you avoid$/],
+  ['pay-floor', 'Below your pay floor', /below your pay floor$/],
   ['deal-breaker', 'Deal-breaker', /one of your deal-breakers$/],
   ['learned', 'Learned from your choices', /^learned: | after showing fewer /],
   ['low-score', 'Score below the line', /^score \d+ is below \d+$/],

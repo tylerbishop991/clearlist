@@ -32,3 +32,17 @@ test('profile backup: nothing before the profile is owned; then the profile and 
     assert.equal(fs.existsSync(r.copiedTo), true);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
+
+test('profile backup carries What you want, even before the profile is owned', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'clearlist-pbk-'));
+  try {
+    const data = path.join(root, 'data'), dir = path.join(data, 'backups');
+    fs.mkdirSync(data);
+    fs.writeFileSync(path.join(data, 'wants.json'), JSON.stringify({ version: 1, payFloor: 60000 }));
+    const r = backupProfile(data, { dir, now: new Date('2026-11-27T12:00:00Z') });
+    assert.ok(r, 'backed up');
+    const b = JSON.parse(fs.readFileSync(path.join(dir, fs.readdirSync(dir)[0]), 'utf8'));
+    assert.equal(b.profile, null);
+    assert.equal(b.wants.payFloor, 60000);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});

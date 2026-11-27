@@ -41,7 +41,7 @@ function skillsTable(built) {
   if (!built.skills.length) return '<p class="note">No confirmed fact names a skill that job matching knows yet. Confirm your facts in Résumés first.</p>';
   const rows = built.skills.map((s) => {
     const was = s.was ? `${esc(s.was.level)}${s.was.years != null ? `, ${esc(s.was.years)} yr` : ''}` : '<span class="tag new">new</span>';
-    const level = s.levelFrom === 'your words' ? esc(s.level) : s.levelFrom === 'current profile' ? `${esc(s.level)} <span class="tag warn">from current profile</span>` : `${esc(s.level)} <span class="tag warn">not stated: asked in setup</span>`;
+    const level = s.levelFrom === 'your words' ? esc(s.level) : s.levelFrom === 'you said' ? `${esc(s.level)} <span class="tag">you said</span>` : s.levelFrom === 'current profile' ? `${esc(s.level)} <span class="tag warn">from current profile</span>` : `${esc(s.level)} <span class="tag warn">not stated: asked in setup</span>`;
     return `<tr><td><b>${esc(skillName(s.id))}</b></td><td>${level}</td><td class="num">${s.years != null ? `${esc(s.years)} yr` : '–'}</td><td class="num">${was}</td><td class="ev">“${esc(s.evidence)}” <small>(${esc(s.factIds.join(', '))})</small></td></tr>`;
   }).join('');
   const dropped = built.dropped.length ? `<p class="note"><span class="tag gone">leaving matching</span> ${built.dropped.map((d) => `${esc(skillName(d.id))} <small>(${esc(d.why)})</small>`).join(', ')}. A fact you confirm in Résumés brings a skill back.</p>` : '';
@@ -58,21 +58,26 @@ function effectBlock(effect) {
 <h2>Biggest score changes</h2>${list(effect.biggest, effect.biggest.length, 'None.')}`;
 }
 
+function wantsSummary(w) {
+  const row = (k, v) => `<li><b>${esc(k)}</b>: ${v}</li>`;
+  return `<ul>${row('Role types, in order', esc(w.targetFamilies.map((f) => FAMILY[f] || f).join(' › ')))}${row('Where you will work', esc(w.eligibleLocations.map((p) => PLACE[p] || p).join(', ')))}${row('Pay floor', w.payFloor ? `$${esc(w.payFloor.toLocaleString('en-US'))} a year` : 'none')}${row('Titles to avoid', esc(w.avoidTitles.join(', ') || 'none'))}${row('Deal-breakers', esc(w.dealBreakers.join(', ') || 'none'))}${row('Oldest posting', `${esc(w.maxAgeDays)} days`)}${row('Clearance', w.hasClearance ? 'yes' : 'no')}</ul>`;
+}
+
 export function renderProfilePreview({ status, nav, now, nonce, model }) {
-  const { built, effect, problem } = model;
+  const { built, effect, problem, wants, wantsProblem } = model;
   let body;
   if (!built) {
     body = `<h1>Built from your résumé</h1><p class="err">${esc(problem || 'No résumé bank yet.')}</p><p class="note">Start in <a href="/resumes">Résumés</a>: upload your résumé and confirm what it read.</p>`;
   } else {
-    const p = built.profile;
+    const p = model.candidate || built.profile;
     const carried = built.carried.length ? `<ul>${built.carried.map((c) => `<li><b>${esc(fieldName(c.field))}</b>: ${esc(valueText(c.value))} <small>(${esc(c.why)})</small></li>`).join('')}</ul><p class="note">These come from your current profile because your résumé can't say them. In setup you'll confirm each one under What you want.</p>` : '<p class="note">Nothing carried over.</p>';
     const fam = built.families.length ? built.families.map((f) => `<li>${esc(FAMILY[f.family] || f.family)} <small>from “${esc(f.from)}”</small></li>`).join('') : '';
     body = `<h1>Built from your résumé</h1>
-<p class="lede">The job-matching profile your confirmed résumé facts would give you, next to the one in use. This is a preview: nothing changes until you switch, and switching comes in a later step.</p>
+<p class="lede">The job-matching profile your confirmed résumé facts${wants ? ' and What you want' : ''} would give you, next to the one in use. This is a preview: nothing changes until you switch.</p>${wantsProblem ? `<p class="err">${esc(wantsProblem)}</p>` : ''}
 <div class="tiles"><div class="tile"><b>${Object.keys(p.skills).length}</b><small>skills from your facts</small></div><div class="tile"><b>${p.totalYears}</b><small>years, from job dates</small></div><div class="tile"><b>${p.hasDegree ? 'Yes' : 'No'}</b><small>finished degree</small></div><div class="tile"><b>${p.targetFamilies.length}</b><small>${plural(p.targetFamilies.length, 'role type').replace(/^\d+ /, '')}</small></div></div>
 <section aria-labelledby="pv-skills"><h2 id="pv-skills">Skills</h2>${skillsTable(built)}${built.unmapped.length ? `<p class="note">Tools in your facts that job matching has no skill for yet: ${esc(built.unmapped.join(', '))}.</p>` : ''}</section>
 <section aria-labelledby="pv-roles"><h2 id="pv-roles">Role types</h2>${fam ? `<ul>${fam}</ul>` : '<p class="note">None of your versions names a title Clearlist collects yet.</p>'}<p class="note">In order: ${esc(p.targetFamilies.map((f) => FAMILY[f] || f).join(' › ') || 'none')}</p></section>
-<section aria-labelledby="pv-carried"><h2 id="pv-carried">Carried from your current profile</h2>${carried}</section>
+${wants ? `<section aria-labelledby="pv-wants"><h2 id="pv-wants">What you want</h2>${wantsSummary(wants)}<p class="note"><a href="/profile/wants">Change what you want</a></p></section>` : `<section aria-labelledby="pv-carried"><h2 id="pv-carried">Carried from your current profile</h2>${carried}<p class="note"><a class="cb" href="/profile/wants">Say what you want</a></p></section>`}
 <section aria-labelledby="pv-effect"><h2 id="pv-effect">What it would do to your jobs</h2>${effectBlock(effect)}</section>`;
   }
   return layout({ title: 'Profile from your résumé', active: '/profile', status, nav, now, body: `<style nonce="${nonce}">${CSS}</style><div class="pv">${body}</div>`, nonce, theme: 'clean' });

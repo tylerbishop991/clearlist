@@ -345,3 +345,31 @@ test('Profile › From your résumé: a preview built from confirmed facts besid
   const plain = (t) => t.replace(/nonce="[^"]+"/g, '');
   assert.equal(plain((await A.get('/profile')).text), plain(before), 'opening the preview changes nothing');
 });
+
+test('What you want: a draft from your versions and profile, a strict save, then the comparison uses it', async () => {
+  const C = await boot();
+  const port = C.server.address().port;
+  const call = (p, body) => new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port, path: p, method: 'POST', headers: { host: `127.0.0.1:${port}`, origin: `http://127.0.0.1:${port}`, 'content-type': 'application/json' } }, (res) => {
+      let text = ''; res.on('data', (c) => { text += c; }); res.on('end', () => resolve({ status: res.statusCode, json: JSON.parse(text || '{}') }));
+    });
+    req.on('error', reject); req.end(JSON.stringify(body));
+  });
+  let r = await C.get('/profile/wants');
+  assert.equal(r.status, 200);
+  assert.doesNotMatch(r.text, /\sstyle="/, 'CSP: no style attributes');
+  assert.match(r.text, /<input type="checkbox" name="family" value="app_support" checked>/, 'role types pre-ticked');
+  assert.match(r.text, /Nothing here is used until you save it and switch/);
+  const before = (await C.get('/profile/from-resume')).text;
+  assert.match(before, /<a class="cb" href="\/profile\/wants">Say what you want<\/a>/);
+  const bad = await call('/api/profile/wants', { targetFamilies: [], eligibleLocations: ['dfw'], hasClearance: false, maxAgeDays: 30 });
+  assert.equal(bad.status, 400);
+  assert.match(bad.json.error, /at least one role type/);
+  assert.ok(!fs.existsSync(path.join(C.dir, 'wants.json')), 'a refused save writes nothing');
+  const ok = await call('/api/profile/wants', { targetFamilies: ['app_support'], eligibleLocations: ['dfw'], hasClearance: false, payFloor: '55,000', avoidTitles: ['Help Desk'], dealBreakers: [], maxAgeDays: 30, skillLevels: {} });
+  assert.equal(ok.status, 200, JSON.stringify(ok.json));
+  r = await C.get('/profile/from-resume');
+  assert.match(r.text, /<h2 id="pv-wants">What you want<\/h2>[^]*\$55,000 a year[^]*Help Desk/, 'the comparison shows and uses what you want');
+  assert.doesNotMatch(r.text, /pv-carried/, 'nothing is carried once you said it');
+  assert.match((await C.get('/profile/wants')).text, /Saved 2026-/);
+});

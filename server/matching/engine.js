@@ -12,6 +12,8 @@
 import { extractRequirements } from './requirements.js';
 import { classifyRole } from '../sourcing/classify.js';
 import { rejectReasons, DEFAULT_REJECT_RULES } from './reject-rules.js';
+import { payText } from './summary.js';
+import { annualPayRange } from './pay.js';
 
 // 2: instant-reject rules (reject-rules.js), settings-driven, replace the seniority ceiling.
 export const ENGINE_VERSION = 2;
@@ -39,6 +41,17 @@ export function hardFilterReasons(job, profile, now, { rejectRules = DEFAULT_REJ
   const text = `${job.title}\n${job.description || ''}`.toLowerCase();
   for (const phrase of profile.dealBreakers || []) {
     if (text.includes(phrase.toLowerCase())) reasons.push(`mentions "${phrase}", one of your deal-breakers`);
+  }
+  // What you want (onboarding spec): titles you avoid, matched on the title only, as a whole phrase.
+  for (const phrase of profile.avoidTitles || []) {
+    const re = new RegExp(`(?<![\\w])${String(phrase).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w])`, 'i');
+    if (re.test(job.title || '')) { reasons.push(`title has "${phrase}", a title you avoid`); break; }
+  }
+  // Your pay floor hides only a posting that lists pay, and only when even its top is below it.
+  if (Number.isFinite(profile.payFloor) && profile.payFloor > 0) {
+    const said = payText(job);
+    const pay = annualPayRange(said);
+    if (pay && pay.hi < profile.payFloor) reasons.push(`pays ${said}, below your pay floor`);
   }
   for (const r of rejectReasons(job, requirements, rejectRules)) {
     reasons.push(r.reason);

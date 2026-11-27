@@ -98,17 +98,20 @@ export function backupStore(dbFile, { dir, keep = 14, maxMB = 200, copyTo = null
  * current profile and every saved version, <dir>/profile-YYYYMMDD-HHMMSS.json, kept and rotated
  * like the store's backups (and copied to copyTo when set). Before the profile is owned it lives
  * in its original file outside Clearlist, so there is nothing to do: returns null.
- * Restore: copy "profile" to <data>/profile.json and each of "versions" to
- * <data>/profile-versions/NNNN.json (see docs/DEPLOY.md).
+ * Restore: copy "profile" to <data>/profile.json, each of "versions" to
+ * <data>/profile-versions/NNNN.json, and "wants" to <data>/wants.json (see docs/DEPLOY.md).
  */
 export function backupProfile(dataDir, { dir, keep = 14, copyTo = null, now = new Date() } = {}) {
   const own = path.join(dataDir, 'profile.json');
-  if (!fs.existsSync(own)) return null;
+  // What you want (wants.json) rides in the same bundle: it is the other half of your matching profile.
+  const wantsFile = path.join(dataDir, 'wants.json');
+  const hasOwn = fs.existsSync(own), hasWants = fs.existsSync(wantsFile);
+  if (!hasOwn && !hasWants) return null;
   const vdir = path.join(dataDir, 'profile-versions');
   const versions = fs.existsSync(vdir)
     ? fs.readdirSync(vdir).filter((n) => /^\d{4}\.json$/.test(n)).sort().map((n) => JSON.parse(fs.readFileSync(path.join(vdir, n), 'utf8')))
     : [];
-  const bundle = { kind: 'clearlist-profile-backup', at: now.toISOString(), profile: JSON.parse(fs.readFileSync(own, 'utf8')), versions };
+  const bundle = { kind: 'clearlist-profile-backup', at: now.toISOString(), profile: hasOwn ? JSON.parse(fs.readFileSync(own, 'utf8')) : null, versions, wants: hasWants ? JSON.parse(fs.readFileSync(wantsFile, 'utf8')) : null };
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, `profile-${stamp(now)}.json`);
   if (fs.existsSync(file)) throw new Error(`backup already exists: ${file}`);

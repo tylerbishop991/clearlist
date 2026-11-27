@@ -75,7 +75,7 @@ Once the profile is Clearlist's own (Profile → Make it Clearlist's own), it li
 
 - **Backups:** each backup run also writes `backups\profile-YYYYMMDD-HHMMSS.json`, holding the current profile and every version. These are rotated like the store backups.
 - **Restore a version:** use Profile → Versions → Restore. It adds a new version, so nothing is lost.
-- **Restore from a backup file:** copy its `profile` to `profile.json`, and each of its `versions` to `profile-versions\NNNN.json`.
+- **Restore from a backup file:** copy its `profile` to `profile.json`, each of its `versions` to `profile-versions\NNNN.json`, and its `wants` (What you want) to `wants.json`.
 - **Go back to the original file:** set `profilePath` in `settings.json` to that file's path.
 
 ## One-time cutover from the dev checkout

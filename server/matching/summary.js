@@ -42,6 +42,11 @@ function shorten(line, max = 110) {
  * @returns {{ setup: string|null, pay: string|null, years: number|null, degree: 'required'|'preferred'|null,
  *   skills: string[], mustHave: string[], niceToHave: string[], flags: string[] }}
  */
+/** The pay a posting states, as its own words ("$72,000 - $95,000 a year"), or null. */
+export function payText(job) {
+  return decodeEntities(job?.description || '').match(MONEY)?.[0].replace(/\s+/g, ' ').trim() ?? null;
+}
+
 export function summarize(job) {
   const text = decodeEntities(job.description || '');
   const reqs = extractRequirements(text, { keepOther: true });

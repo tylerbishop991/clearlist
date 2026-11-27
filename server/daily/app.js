@@ -25,6 +25,9 @@ import { renderInsights, renderProfile } from './skills-pages.js';
 import { renderProfilePreview } from './profile-preview-page.js';
 import { profileFromBank } from '../matching/profile-from-bank.js';
 import { loadBank } from '../resume/facts.js';
+import { wantsStore } from '../wants-store.js';
+import { applyWants, seedWants } from '../matching/wants.js';
+import { renderWants } from './wants-page.js';
 import { skillsModel } from './skills-model.js';
 import { profileStore } from '../profile-store.js';
 import { copilotApplied, copilotPending, importCopilot } from '../sourcing/copilot-import.js';
@@ -213,16 +216,47 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     try { settings = loadSettings({ dir }); } catch { settings = {}; }
     return bankDir({ dir, settings }) || (typeof settings.resumeDir === 'string' && settings.resumeDir.trim() ? settings.resumeDir : dir);
   }
+  // What you want (onboarding spec): its own file in the data folder.
+  const wants = wantsStore({ dir });
+  /** Your résumé bank and the profile it builds. With What you want saved, it is built from your résumé alone plus what you want (what would be used); before that, what your current profile would carry. */
+  function builtFromResume() {
+    let bank;
+    try { bank = loadBank(bankWhere()); } catch (err) { return { problem: `Your résumé bank could not be read (${String(err.message || err).slice(0, 160)}).` }; }
+    const { profile: current } = currentProfile();
+    let saved = null, wantsProblem = null;
+    try { saved = wants.load(); } catch (err) { wantsProblem = `What you want could not be read (${String(err.message || err).slice(0, 160)}).`; }
+    try {
+      const at = new Date(now());
+      const seedFrom = profileFromBank(bank, { current: current || null, now: at });
+      if (!saved) return { built: seedFrom, current: current || null, saved: null, candidate: seedFrom.profile, wantsProblem };
+      const own = profileFromBank(bank, { current: null, now: at });
+      const candidate = applyWants(own.profile, own.skills, saved);
+      // Beside the profile in use: what each skill was there, and what leaves (old never-claims and skills no fact backs).
+      const cs = current?.skills && typeof current.skills === 'object' ? current.skills : {};
+      const skills = own.skills.map((r) => ({ ...r, level: candidate.skills[r.id]?.level || r.level, levelFrom: r.levelFrom !== 'your words' && saved.skillLevels?.[r.id] ? 'you said' : r.levelFrom, was: cs[r.id] ? { level: cs[r.id].level ?? null, years: cs[r.id].years ?? null } : null }));
+      const dropped = [...own.dropped, ...Object.keys(cs).filter((id) => !candidate.skills[id] && !own.dropped.some((d) => d.id === id)).map((id) => ({ id, why: candidate.gaps.includes(id) ? 'on your never-claim list' : 'no confirmed fact says so' }))];
+      return { built: { ...own, skills, dropped }, current: current || null, saved, candidate, wantsProblem };
+    } catch (err) { return { problem: `Your résumé facts could not be turned into a profile (${String(err.message || err).slice(0, 160)}).` }; }
+  }
   // Profile › Built from your résumé: a preview beside the profile in use. Nothing is saved.
   function profilePreviewModel() {
-    let bank;
-    try { bank = loadBank(bankWhere()); } catch (err) { return { built: null, effect: null, problem: `Your résumé bank could not be read (${String(err.message || err).slice(0, 160)}).` }; }
-    const { profile: current } = currentProfile();
-    let built;
-    try { built = profileFromBank(bank, { current: current || null, now: new Date(now()) }); } catch (err) { return { built: null, effect: null, problem: `Your résumé facts could not be turned into a profile (${String(err.message || err).slice(0, 160)}).` }; }
+    const b = builtFromResume();
+    if (b.problem) return { built: null, effect: null, problem: b.problem };
     let effect = null;
-    if (current) { try { effect = compareProfiles(current, built.profile); } catch (err) { effect = { problem: `Could not score your jobs with it: ${String(err.message || err).slice(0, 160)}` }; } }
-    return { built, effect, problem: null };
+    if (b.current) { try { effect = compareProfiles(b.current, b.candidate); } catch (err) { effect = { problem: `Could not score your jobs with it: ${String(err.message || err).slice(0, 160)}` }; } }
+    return { built: b.built, candidate: b.candidate, wants: b.saved, wantsProblem: b.wantsProblem, effect, problem: null };
+  }
+  function wantsModel() {
+    const b = builtFromResume();
+    if (b.problem) return { form: null, problem: b.problem };
+    const form = b.saved || seedWants(b.built, b.current);
+    const notStated = b.built.skills.filter((r) => r.levelFrom !== 'your words');
+    return { form, saved: b.saved?.confirmedAt || null, notStated, families: b.built.families, problem: b.wantsProblem };
+  }
+  async function postWants(req, res) {
+    const body = await readBody(req);
+    const saved = wants.save(body, { at: now() });
+    return json(res, 200, { ok: true, confirmedAt: saved.confirmedAt });
   }
   function profileModel() {
     const { profile, problem } = currentProfile();
@@ -678,6 +712,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         if (url.pathname === '/api/application') return await postApplication(req, res);
         if (url.pathname === '/api/applications/import') return await postImport(req, res);
         if (url.pathname === '/api/applications/new') return await postNewApplication(req, res);
+        if (url.pathname === '/api/profile/wants') return await postWants(req, res);
         const pm = url.pathname.match(/^[/]api[/]profile[/](adopt|preview|save|restore)$/);
         if (pm) return await postProfile(req, res, pm[1]);
         if (url.pathname === '/api/learned') return await postLearned(req, res);
@@ -796,6 +831,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
       }
       if (url.pathname === '/profile') return html(renderProfile({ ...page, model: profileModel() }));
       if (url.pathname === '/profile/from-resume') return html(renderProfilePreview({ ...page, model: profilePreviewModel() }));
+      if (url.pathname === '/profile/wants') return html(renderWants({ ...page, model: wantsModel() }));
       if (url.pathname === '/insights') return html(renderInsights({ ...page, model: insightsModel() }));
       if (url.pathname === '/applications') {
         if (!apps) apps = store.applications.list(); // a store problem shows as an error here, not as "no applications"
