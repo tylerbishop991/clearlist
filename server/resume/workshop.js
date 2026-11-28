@@ -379,7 +379,7 @@ export function workshop({ dir, llm, propose, draft, suggest = null, terms = nul
     const words = [];
     for (const raw of list) {
       const whole = findTools(raw, vocab).length === 1 ? findTools(raw, vocab)[0].canon : null;
-      const parts = whole ? [whole] : raw.split(/\s*(?:,|\bor\b)\s*/i).filter(Boolean);
+      const parts = whole ? [whole] : raw.split(/\s*(?:,|\bor\b|\/)\s*/i).filter(Boolean);
       const word = parts.map((p) => findTools(p, vocab)[0]?.canon || p).find((c) => backed.has(key(c)) && !excluded.has(key(c)));
       if (!word) { if (list.length === 1) throw bad(`none of your confirmed facts names ${raw}: add it as a fact first`); continue; }
       if (shown.has(key(word)) || words.some((w) => key(w) === key(word))) { if (list.length === 1) throw bad(`${word} is already on this version's Skills line`); continue; }
@@ -719,6 +719,8 @@ export function workshop({ dir, llm, propose, draft, suggest = null, terms = nul
   }
   /** For tests and the first page load: wait for a grade in progress. */
   const gradeSettled = () => grading || Promise.resolve();
+  /** Whether a grade is being worked out in the background (the one grade() returned may be old). */
+  const regrading = () => Boolean(grading);
 
   /** Drop one suggested version (you don't want it, or it has been written). */
   function dropSuggestion(name) {
@@ -726,5 +728,5 @@ export function workshop({ dir, llm, propose, draft, suggest = null, terms = nul
     change((bank) => { if (bank.suggested?.list) bank.suggested.list = bank.suggested.list.filter((x) => String(x?.name || '').toLowerCase() !== name.trim().toLowerCase()); });
   }
 
-  return { dismissGap, showSkill, showSkills, dropSuggestion, grade, gradeSettled, reviews, state, setIdentity, setRole, addSkill, setGoals, setFact, setLine, confirmAll, reword, approve, addNotes, upload, original, compare, start, get run() { return run; } };
+  return { dismissGap, showSkill, showSkills, dropSuggestion, grade, gradeSettled, regrading, reviews, state, setIdentity, setRole, addSkill, setGoals, setFact, setLine, confirmAll, reword, approve, addNotes, upload, original, compare, start, get run() { return run; } };
 }

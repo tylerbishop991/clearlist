@@ -914,13 +914,15 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         let versions = null, gaps = null, wording = null, problem = null, reading = false;
         try {
           const w = shop(); const st = w.state(); const g = w.grade();
-          reading = !g && st.tracks.length > 0;
+          // A background regrade means the grade in hand may predate your last change.
+          reading = (!g || w.regrading()) && st.tracks.length > 0;
           const bank = loadBank(bankWhere()); const tools = bankTools(bank); const backing = backingOf(bank);
           versions = st.tracks.map((t) => { const gr = g?.tracks?.[t.id] || null; return { id: t.id, name: t.name, final: Boolean(t.ok && t.approved), grade: gr ? { ...gr, leftOut: offerLeftOut(gr.leftOut, tools, backing) } : null }; });
-          gaps = g ? gapQuestions(g, versions, { dismissed: st.dismissedGaps || [], ...tools }).length : null;
+          gaps = g && !reading ? gapQuestions(g, versions, { dismissed: st.dismissedGaps || [], ...tools }).length : null;
         } catch (err) { problem = err.message; }
-        try { const q = tuner.pairingQueue(); wording = q.rows.length + (q.more || 0); } catch { wording = null; }
-        return html(renderMatch({ ...page, model: { versions, gaps, wording, problem, reading } }));
+        let wordingWaits = false;
+        try { const q = tuner.pairingQueue(); wordingWaits = Boolean(q.noVersions); wording = wordingWaits ? null : q.rows.length + (q.more || 0); } catch { wording = null; }
+        return html(renderMatch({ ...page, model: { versions, gaps, wording, wordingWaits, problem, reading } }));
       }
       if (url.pathname === '/resumes/wording') {
         let model = { rows: [], postings: 0, problem: null };

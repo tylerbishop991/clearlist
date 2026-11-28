@@ -459,4 +459,20 @@ test('Posting wording: pending pairings across postings in one table; deciding o
   assert.equal((await call('/api/tune/pairing', { job: first.jobSays, resume: first.youSay, decision: 'approved' })).status, 200);
   assert.ok(!svc.pairingQueue().rows.some((x) => x.jobSays === first.jobSays && x.youSay === first.youSay), 'decided once, gone from the queue');
   assert.match((await C.get('/resumes/match')).text, /href="\/resumes\/wording">Decide them<\/a>/, 'reached from Match your postings');
+  // A re-read posting (same jobs, same ids, new text) is not served from the cache.
+  C.store.db.prepare("UPDATE sourced_jobs SET description = ?, last_seen_at = '2099-01-01T00:00:00Z'").run(`${'You will work with a friendly team on support work every day. '.repeat(6)}`);
+  assert.equal(svc.pairingQueue().rows.length, 0, 'the new text names nothing to pair');
+});
+
+test('Match your postings: no final version yet is not "All decided"; a broken bank is not either', async () => {
+  const C = await boot();
+  const bankFile = path.join(C.dir, 'resume', 'bank.json');
+  const bank = JSON.parse(fs.readFileSync(bankFile, 'utf8'));
+  fs.writeFileSync(bankFile, JSON.stringify({ ...bank, tracks: (bank.tracks || []).map((t) => ({ ...t, page: null })) }));
+  const waits = await C.get('/resumes/match');
+  assert.match(waits.text, /Approve a version as a whole page first/);
+  assert.doesNotMatch(waits.text, /All decided/);
+  fs.writeFileSync(bankFile, '{ not json');
+  const broken = await C.get('/resumes/match');
+  assert.doesNotMatch(broken.text, /All decided|Approve a version as a whole page first/);
 });

@@ -400,7 +400,7 @@ body.clean { --desk:#FFFFFF; --desk-2:#F4F4F1; --desk-ink:#141413; --desk-muted:
 /* Jobs bento, Signal palette: neutral cool-white chrome; mint, sky and apricot appear only where they mean something. */
 body.clean { --desk:#F6F7F9; --desk-2:#EEF0F3; --desk-ink:#101114; --desk-muted:#5A5F6B; --desk-line:#E6E8ED; background:#F6F7F9; }
 /* Signal everywhere: the paper sheets become white cards, one sans family, cool neutrals, meaning-only colour. */
-body.clean { --paper:#FFFFFF; --paper-2:#F6F7F9; --ink:#101114; --muted:#5A5F6B; --rule:#E6E8ED; --green:#0B6A47; --blue:#1D4FB0; --amber:#8A4306; --verm:#B42318; --green-soft:#D9F5E7; --amber-soft:#FFE6D0; --verm-soft:#FDE4E1; --serif:"Geist","Segoe UI Variable Text","Segoe UI",system-ui,sans-serif; --card-shadow:0 1px 2px rgba(16,24,40,.04), 0 18px 40px -28px rgba(16,24,40,.25); --slip-shadow:0 1px 2px rgba(16,24,40,.05); --desk-green:#0B6A47; --desk-blue:#1D4FB0; --desk-amber:#8A4306; --desk-verm:#B42318; --tick-ap:#1FA873; --tick-no:#B4BAC5; }
+body.clean { --paper:#FFFFFF; --paper-2:#F6F7F9; --ink:#101114; --muted:#B4BAC5; --rule:#E6E8ED; --green:#0B6A47; --blue:#1D4FB0; --amber:#8A4306; --verm:#B42318; --green-soft:#D9F5E7; --amber-soft:#FFE6D0; --verm-soft:#FDE4E1; --serif:"Geist","Segoe UI Variable Text","Segoe UI",system-ui,sans-serif; --card-shadow:0 1px 2px rgba(16,24,40,.04), 0 18px 40px -28px rgba(16,24,40,.25); --slip-shadow:0 1px 2px rgba(16,24,40,.05); --desk-green:#0B6A47; --desk-blue:#1D4FB0; --desk-amber:#8A4306; --desk-verm:#B42318; --tick-ap:#1FA873; --tick-no:#B4BAC5; }
 body.clean .paper::after { display:none; }
 body.clean .paper { border:1px solid #E6E8ED; }
 body.clean h1, body.clean h2.title, body.clean h1.title, body.clean .lede { letter-spacing:-.02em; font-weight:700; }

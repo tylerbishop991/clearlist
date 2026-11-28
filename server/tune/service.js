@@ -69,7 +69,7 @@ export function tuneService({ dir, store, now = () => new Date().toISOString(), 
     } catch (err) { return { bank: null, bases: [], problem: err.message }; }
     if (cache?.key === key) return cache.value;
     let bank;
-    try { bank = loadBank(where); } catch (err) { return { bank: null, bases: [], problem: err.message }; }
+    try { bank = loadBank(where); } catch (err) { return { bank: null, bases: [], problem: err.message, broken: true }; }
     const out = [];
     for (const t of bank.tracks || []) {
       let page;
@@ -310,11 +310,15 @@ export function tuneService({ dir, store, now = () => new Date().toISOString(), 
   // The queue reads hundreds of postings: kept until a version, a decision or the job list changes.
   let queueMemo = null;
   function pairingQueue({ limit = 10, postings = 300 } = {}) {
-    const { bases: all } = bases();
-    if (!all.length) return { rows: [], postings: 0 };
+    const l = loaded();
+    // A bank that can't be read is an error, not "nothing to decide"; no final version yet is its own state.
+    if (l.broken) throw new SetupError(l.problem);
+    const all = l.bases;
+    if (!all.length) return { rows: [], postings: 0, noVersions: true };
     const approvals = files.approvals();
-    const latest = store.db.prepare('SELECT COUNT(*) AS n, MAX(id) AS top FROM sourced_jobs WHERE closed_at IS NULL').get();
-    const memoKey = JSON.stringify([all.map((b) => b.sha), approvals.approved?.length, approvals.declined?.length, sha256(Buffer.from(JSON.stringify([approvals.approved, approvals.declined]))), latest.n, latest.top, limit, postings]);
+    // A re-read posting or a job reopened in the same sync moves last_seen_at or the id sum.
+    const latest = store.db.prepare('SELECT COUNT(*) AS n, MAX(id) AS top, SUM(id) AS ids, MAX(last_seen_at) AS seen FROM sourced_jobs WHERE closed_at IS NULL').get();
+    const memoKey = JSON.stringify([all.map((b) => b.sha), sha256(Buffer.from(JSON.stringify([approvals.approved, approvals.declined]))), latest.n, latest.top, latest.ids, latest.seen, limit, postings]);
     if (queueMemo?.key === memoKey) return queueMemo.value;
     const value = computeQueue(all, approvals, { limit, postings });
     queueMemo = { key: memoKey, value };
