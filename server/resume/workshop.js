@@ -183,7 +183,7 @@ export function workshop({ dir, llm, propose, draft, suggest = null, terms = nul
       return { id: t.id, name: t.name, why: t.why || '', targets: t.targets || [], ok: p.ok, approved: p.pageApproved, todo: p.problems, lineIds: lineIdsOf(t), model: p.model, words: pageWords(bank, t.id, now()) };
     });
     return { identity: bank.identity, goals: bank.goals || { targetRoles: [], notes: '' }, roles: bank.roles, facts, lines, tracks,
-      conflicts: conflicts(bank).map((c) => c.problem), notes: knownSources(dir).map((f) => path.basename(f)), run, shape: shapeProblems(bank), suggested: Array.isArray(bank.suggested?.list) ? bank.suggested.list : [] };
+      conflicts: conflicts(bank).map((c) => c.problem), notes: knownSources(dir).map((f) => path.basename(f)), run, shape: shapeProblems(bank), suggested: Array.isArray(bank.suggested?.list) ? bank.suggested.list.filter((x) => typeof x?.name === 'string' && Array.isArray(x.targets)) : [] };
   }
 
   /** Load, change, save: refused while a paid run holds the bank. */
@@ -561,7 +561,7 @@ export function workshop({ dir, llm, propose, draft, suggest = null, terms = nul
             const b2 = loadBank(dir);
             b2.suggested = { at: now().toISOString(), list: out.suggestions };
             saveBank(dir, b2);
-            mine.message = out.suggestions.length ? `${out.suggestions.length} version(s) suggested: pick the ones to write.` : 'No new versions to suggest: your facts are covered by the versions you have.';
+            mine.message = out.suggestions.length ? `${out.suggestions.length} version(s) suggested: pick the ones to write.` : 'No versions to suggest from your facts right now.';
           } else if (kind === 'propose') {
             const out = await propose({ sources: readSources(knownSources(dir)), llm: client, previous: bank });
             saveBank(dir, out.bank);
@@ -569,11 +569,12 @@ export function workshop({ dir, llm, propose, draft, suggest = null, terms = nul
           } else {
             const out = await draft({ bank, llm: client, only, onStep: (s) => { mine.message = only ? `Writing the ${only.name} version…` : `Drafting: ${s}`; } });
             mine.step = steps[2];
+            // A written version takes its suggestion off the list, in the same save.
+            if (only?.name && out.tracks.length && Array.isArray(out.bank.suggested?.list)) out.bank.suggested.list = out.bank.suggested.list.filter((x) => String(x?.name || '').toLowerCase() !== only.name.toLowerCase());
             saveBank(dir, out.bank);
             // How the result prints: the line estimate the version page shows.
             if (out.tracks[0]) { try { const pg = trackPage(out.bank, out.tracks[0], { preview: true, now: now() }); mine.fit = { lines: estimateLines(pg.model), pageLines: PAGE_LINES }; } catch { /* no fit line */ } }
             mine.track = out.tracks[0] || null;
-            if (only?.name && out.tracks.length) { const b3 = loadBank(dir); if (b3.suggested?.list) { b3.suggested.list = b3.suggested.list.filter((x) => x.name.toLowerCase() !== only.name.toLowerCase()); saveBank(dir, b3); } }
             const n = out.added === 1 ? '1 new line' : `${out.added} new lines`;
             mine.message = only ? (out.tracks.length ? `${only.name} is ready: ${n} to review.` : `No ${only.name} version came back: ${out.notes.join('; ') || 'nothing usable'}.`) : `${out.tracks.length} résumé(s) drafted, ${out.added} new line(s) to review.`;
           }
@@ -668,7 +669,7 @@ export function workshop({ dir, llm, propose, draft, suggest = null, terms = nul
   /** Drop one suggested version (you don't want it, or it has been written). */
   function dropSuggestion(name) {
     if (typeof name !== 'string' || !name.trim()) throw bad('which suggestion?');
-    change((bank) => { if (bank.suggested?.list) bank.suggested.list = bank.suggested.list.filter((x) => x.name.toLowerCase() !== name.trim().toLowerCase()); });
+    change((bank) => { if (bank.suggested?.list) bank.suggested.list = bank.suggested.list.filter((x) => String(x?.name || '').toLowerCase() !== name.trim().toLowerCase()); });
   }
 
   return { dropSuggestion, grade, gradeSettled, reviews, state, setIdentity, setRole, addSkill, setGoals, setFact, setLine, confirmAll, reword, approve, addNotes, upload, original, compare, start, get run() { return run; } };

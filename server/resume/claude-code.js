@@ -113,7 +113,7 @@ export function createClaudeCode({ exe = undefined, model = MODEL, capUsd = 2.5,
       const cwd = workRoot || AGENT_HOME;
       try {
         const args = ['-p', '--output-format', 'json', '--json-schema', JSON.stringify(schema), '--agent', name,
-          '--model', useModel, '--effort', agent.effort || effort, '--tools', agent.tools, '--max-budget-usd', left.toFixed(2),
+          '--model', useModel, '--effort', (step === 'suggest' ? effort : null) || agent.effort || effort, '--tools', agent.tools, '--max-budget-usd', left.toFixed(2),
           '--no-session-persistence', '--strict-mcp-config', '--setting-sources', 'project', '--permission-prompts', 'none',
           '--permission-mode', 'dontAsk', '--disallowed-tools', 'Bash,PowerShell,Edit,Write,NotebookEdit,WebFetch,WebSearch,Agent,Skill(plugin-authoring)'];
         // Use the signed-in Claude plan: an API key in the environment would be billed instead.

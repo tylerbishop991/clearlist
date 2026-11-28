@@ -168,6 +168,11 @@ const clip = (v, n) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
  */
 export async function suggestTracks({ bank, llm, now = new Date() }) {
   if (citable(bank, now).size <= 1) throw Object.assign(new Error('no confirmed facts yet: confirm your facts first'), { status: 400 });
+  // Nothing is paid for that could not be written afterwards: room for another version, and a settled bank.
+  const room = Math.max(0, maxTracks(bank) - (bank.tracks || []).length);
+  if (!room) throw Object.assign(new Error(`you already have ${(bank.tracks || []).length} versions, your limit; remove one first`), { status: 400 });
+  const problems = [...shapeProblems(bank), ...conflicts(bank).map((c) => c.problem)];
+  if (problems.length) throw Object.assign(new Error(`settle the fact bank first: ${problems[0]}`), { status: 400 });
   const have = new Set((bank.tracks || []).map((t) => squash(t.name)));
   const user = `Suggest which versions this person should have (use writer-choosing-tracks). Write no résumé lines: only, for each version, its name (short, like "App Support"), the job titles it aims at as postings write them, and in "why" one plain sentence on what it leads with. ${have.size ? `They already have: ${[...have].join(', ')}; suggest only others. ` : ''}Two to four suggestions, only for families the facts genuinely support.`;
   const { value, usage } = await llm.call('suggest', { skill: writerPrompt(), bank: draftContext(bank, now), user, schema: SUGGEST_SCHEMA, effort: 'medium', maxTokens: 2000 });
@@ -176,11 +181,14 @@ export async function suggestTracks({ bank, llm, now = new Date() }) {
   for (const s of value?.suggestions || []) {
     const name = clip(s?.name, 60);
     if (!name || have.has(squash(name)) || seen.has(squash(name))) continue;
-    const targets = [...new Set((Array.isArray(s.targets) ? s.targets : []).map((t) => clip(t, 80)).filter(Boolean))].slice(0, 8);
+    const byKey = new Map();
+    for (const t of (Array.isArray(s.targets) ? s.targets : []).map((x) => clip(x, 80)).filter(Boolean)) if (!byKey.has(squash(t))) byKey.set(squash(t), t);
+    // A version keeps six titles (workshop.start): suggest no more than it will use.
+    const targets = [...byKey.values()].slice(0, 6);
     if (!targets.length) continue;
     seen.add(squash(name));
-    suggestions.push({ name, targets, why: clip(s.why, 300) });
-    if (suggestions.length >= 4) break;
+    suggestions.push({ name, targets, why: clip(s.why, 600) });
+    if (suggestions.length >= Math.min(4, room)) break;
   }
   return { suggestions, usage };
 }

@@ -531,5 +531,7 @@ test('suggestTracks: asks the writer for suggestions only, drops versions you ha
   assert.match(asked.req.user, /Write no résumé lines/);
   assert.deepEqual(out.suggestions.map((s) => s.name), ['App Support', 'A', 'B', 'C']);
   assert.deepEqual(out.suggestions[0].targets, ['Application Support Analyst']);
-  assert.equal(out.suggestions[0].why.length, 300);
+  assert.equal(out.suggestions[0].why.length, 500, 'a why is kept whole up to 600 characters');
+  const full = structuredClone(bank); full.goals = { ...(full.goals || {}), maxTracks: 1 };
+  await assert.rejects(suggestTracks({ bank: full, llm, now: new Date(NOW) }), /your limit/, 'no paid call when no version could be written');
 });
