@@ -61,3 +61,11 @@ test('keywords: a gap must not appear on the page; a backed term should', () => 
   assert.match(checkKeywords('Terraform modules', [{ term: 'Terraform', factId: null }]).errors[0], /gap but appears/);
   assert.match(checkKeywords('nothing here', [{ term: 'Jenkins', factId: 'F2' }]).flags[0], /not on the page/);
 });
+
+test('a fact\'s forbidden phrasing matches whole words only (overclaim kept, false alarm gone)', () => {
+  const withForbid = new Map([...facts].map(([id, f]) => [id, id === 'F3' ? { ...f, forbid: ['production SRE'] } : f]));
+  const run = (text) => checkBullet({ text, factIds: ['F3'] }, withForbid, { excluded }).errors.join(' | ');
+  assert.doesNotMatch(run('QA Analyst with Preproduction SRE coverage on AWS EKS clusters.'), /rules out/, '"Preproduction SRE" is not "production SRE"');
+  assert.match(run('Handled production SRE duties for 3 AWS EKS clusters.'), /uses "production SRE", which F3 rules out/, 'the real phrase is still refused');
+  assert.match(run('Handled Production-SRE duties for 3 AWS EKS clusters.'), /rules out/, 'punctuation and case do not hide it');
+});

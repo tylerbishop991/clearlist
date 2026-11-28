@@ -271,7 +271,9 @@ export function checkBullet(bullet, facts, { excluded = new Set(), excludedPhras
 
   // Phrasing: banned words, this fact's forbidden phrasings, production you didn't run, pipelines you didn't build.
   for (const b of BANNED) if (low.includes(b)) errors.push(`uses "${b}"`);
-  for (const f of cited) for (const p of f.forbid || []) if (low.includes(String(p).toLowerCase())) errors.push(`uses "${p}", which ${f.id} rules out`);
+  // Whole words, as for exclusions above: "production SRE" is not inside "Preproduction SRE".
+  const wordsOf = (s) => ` ${String(s).toLowerCase().replace(/[^a-z0-9#+]+/g, ' ').trim()} `;
+  for (const f of cited) for (const p of f.forbid || []) if (String(p).trim() && wordsOf(text).includes(wordsOf(p))) errors.push(`uses "${p}", which ${f.id} rules out`);
   if (prodClaimIn(text) && !cited.some((f) => prodClaimIn(f.claim) || prodClaimIn(f.source?.quote || ''))) errors.push('says you ran, released to or supported production; the cited facts don\'t');
   else if (/(?<![\w-])production\b/i.test(text.replace(PROD_OK, ' '))) flags.push('mentions production');
   if (PIPELINE.test(text) && !cited.some((f) => PIPELINE.test(f.claim) || PIPELINE.test(f.source?.quote || ''))) errors.push('claims you built or wrote a pipeline; the cited facts don\'t');
