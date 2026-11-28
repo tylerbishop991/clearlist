@@ -306,11 +306,11 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
   }
   /** Where setup stands, from what exists (server/daily/setup.js). Never throws. */
   function setupModel() {
-    let bank = null, saved = null, finalVersions = 0;
-    try { bank = loadBank(bankWhere()); } catch { bank = null; }
+    let bank = null, bankProblem = null, saved = null, finalVersions = 0;
+    try { bank = loadBank(bankWhere()); } catch (err) { bank = null; bankProblem = String(err.message || err).slice(0, 200); }
     try { saved = wants.load(); } catch { saved = null; }
     try { finalVersions = tuner.bases().bases.length; } catch { finalVersions = 0; }
-    return setupState({ bank, wants: saved, active: currentProfile(), finalVersions });
+    return setupState({ bank, bankProblem, wants: saved, active: currentProfile(), want: wantSource(), finalVersions });
   }
   function profileModel() {
     const { profile, problem, source, fallback } = currentProfile();

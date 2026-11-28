@@ -3,22 +3,27 @@
 // the next unfinished step until setup is done; Jobs, Companies and the daily collection are never
 // blocked.
 import { esc } from './render.js';
+import { usable } from '../resume/facts.js';
 
 /**
- * @param {{ bank: object|null, wants: object|null, active: { profile: object|null, source: string, fallback: object|null }, finalVersions: number }} s
+ * @param {{ bank: object|null, bankProblem?: string|null, wants: object|null, active: { profile: object|null, source: string, fallback: object|null }, want?: string, finalVersions: number }} s
  * @returns {{ steps: { id: string, title: string, text: string, href: string, done: boolean, optional?: boolean }[], done: boolean, next: object|null }}
  */
-export function setupState({ bank, wants, active, finalVersions = 0 }) {
-  const facts = (bank?.facts || []).filter((f) => f?.status === 'confirmed' && f.kind !== 'exclusion');
+export function setupState({ bank, bankProblem = null, wants, active, want = 'file', finalVersions = 0 }) {
+  // Usable = confirmed facts under confirmed jobs: what the profile is actually built from.
+  let usableFacts = 0;
+  try { usableFacts = bank ? [...usable(bank).values()].filter((f) => f.kind !== 'exclusion').length : 0; } catch { usableFacts = 0; }
   const roles = (bank?.roles || []).filter((r) => r?.status === 'confirmed');
+  // In résumé mode, matching on the file fallback is not "on": say why instead.
+  const onFallback = want === 'resume' && Boolean(active?.fallback);
   const anyRead = Boolean(bank?.original?.file) || (bank?.facts || []).length > 0;
   // Someone already matching on their own profile file has said what they want there.
   const fileInUse = Boolean(active?.profile) && active.source === 'file' && !active.fallback;
   const steps = [
-    { id: 'resume', title: 'Upload your résumé', text: 'Paste it or drop a Word file. Clearlist reads it into facts, each quoting your words.', href: '/resumes', done: anyRead },
-    { id: 'confirm', title: 'Confirm what was read', text: 'Your jobs and the facts under them. Only what you confirm is ever used.', href: '/resumes/original', done: roles.length > 0 && facts.length > 0 },
+    { id: 'resume', title: bankProblem ? 'Fix your résumé file' : 'Upload your résumé', text: bankProblem ? `Your résumé facts could not be read: ${bankProblem}` : 'Paste it or drop a Word file. Clearlist reads it into facts, each quoting your words.', href: '/resumes', done: !bankProblem && anyRead },
+    { id: 'confirm', title: 'Confirm what was read', text: 'Your jobs and the facts under them. Only what you confirm is ever used.', href: '/resumes/original', done: roles.length > 0 && usableFacts > 0 },
     { id: 'wants', title: 'Say what you want', text: 'Role types, places, pay floor and limits: what only you know.', href: '/profile/wants', done: Boolean(wants) || fileInUse },
-    { id: 'profile', title: 'Turn on job matching', text: 'Check the profile built from your résumé and use it. Today fills from it.', href: '/profile/from-resume', done: Boolean(active?.profile) },
+    { id: 'profile', title: 'Turn on job matching', text: onFallback ? `Your résumé's profile isn't in use yet: ${active.fallback.reason}. Your profile file is used meanwhile.` : 'Check the profile built from your résumé and use it. Today fills from it.', href: '/profile/from-resume', done: Boolean(active?.profile) && !onFallback },
     { id: 'version', title: 'Make your first version', text: 'A résumé for the roles you want, written from your facts, approved line by line.', href: '/resumes', done: finalVersions > 0, optional: true },
   ];
   const required = steps.filter((s) => !s.optional);

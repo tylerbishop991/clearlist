@@ -57,3 +57,15 @@ test('a fresh install: Today leads with the first setup step, and Jobs still ope
     if (saved !== undefined) process.env.CLEARLIST_RESUME_DIR = saved;
   }
 });
+
+test('review cases: a broken bank says so; résumé mode on the fallback is not done; facts under an unconfirmed job do not count', () => {
+  const broken = setupState({ bank: null, bankProblem: 'bank.json is not valid JSON', wants: null, active: { profile: null, source: 'file', fallback: null } });
+  assert.equal(broken.next.title, 'Fix your résumé file');
+  assert.match(broken.next.text, /not valid JSON/);
+  const fb = setupState({ bank: confirmedBank, wants: { version: 1 }, want: 'resume', active: { profile: {}, source: 'file', fallback: { reason: 'no confirmed résumé fact names a skill' } } });
+  assert.equal(fb.done, false);
+  assert.equal(fb.next.id, 'profile');
+  assert.match(fb.next.text, /names a skill/);
+  const orphan = setupState({ bank: { roles: [{ id: 'A', status: 'confirmed' }, { id: 'B', status: 'proposed' }], facts: [{ id: 'F1', status: 'confirmed', kind: 'work', roleId: 'B' }] }, wants: null, active: { profile: null, source: 'file', fallback: null } });
+  assert.equal(orphan.next.id, 'confirm');
+});
