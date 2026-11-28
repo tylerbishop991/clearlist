@@ -58,6 +58,7 @@ test('Résumés tab: upload your original, What we read, and each version beside
   assert.equal(up.status, 200, up.text);
   assert.match(up.json().file, /^original-.*\.txt$/);
   assert.equal(C.bank().original.file, up.json().file);
+  assert.equal(C.bank().identity.name, 'Sam Sample', 'your name is read from the top, on your computer');
   tab = await C.req('GET', '/resumes');
   assert.match(tab.text, new RegExp(`${up.json().file.replace(/[.]/g, '\\.')}, \\d+ lines\\. Every version below is shown beside it\\.`));
   assert.match(tab.text, /href="\/resumes\/original">What we read · 1 to confirm<\/a>/);

@@ -3,6 +3,7 @@
 // approved by you, a changed wording is a new line, and a page is final only when you approve it
 // as a whole. The two AI steps (reading notes into facts, drafting lines) run in the background
 // under the bank lock with a cost cap, and report what they spent.
+import { headerOf } from './header.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadBank, saveBank, setStatus, quoteProblems, metadataProblems, conflicts, shapeProblems, excludedTools, squash } from './facts.js';
@@ -395,7 +396,12 @@ export function workshop({ dir, llm, propose, draft, terms = null, postings = nu
     if (body.length > NOTES_MAX) throw bad(`a résumé is at most ${NOTES_MAX} characters`);
     const before = loadBank(dir).original?.file || null;
     const { file } = addNotes(body, 'original');
-    change((bank) => { bank.original = { file, at: now().toISOString(), replaced: before }; });
+    change((bank) => {
+      bank.original = { file, at: now().toISOString(), replaced: before };
+      // Your name and contact lines, read here on your computer, only when you haven't set them yet.
+      const head = headerOf(body);
+      if (!String(bank.identity?.name || '').trim() && head.name) bank.identity = { ...(bank.identity || {}), name: head.name, contact: bank.identity?.contact?.length ? bank.identity.contact : head.contact };
+    });
     // A replaced original stops being a source: facts quoted only from it can't be confirmed again
     // until "Read it" finds them in the new one, and drafts never mix the two.
     if (before) {

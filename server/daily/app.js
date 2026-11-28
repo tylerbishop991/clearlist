@@ -933,15 +933,15 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         try { library = tuner.library(); } catch (err) { library.problem = err.message; }
         let sent = [];
         try { sent = tuner.sent(); } catch { sent = []; }
-        let original = null, toConfirm = 0, run = null, identity = null, progress = {};
-        try { const w = shop(); original = w.original(); const st = w.state(); identity = st.identity;
+        let original = null, toConfirm = 0, readAny = false, run = null, identity = null, progress = {};
+        try { const w = shop(); original = w.original(); const st = w.state(); identity = st.identity; readAny = st.facts.length + st.roles.length > 0;
           const byId = new Map(st.lines.map((l) => [l.id, l]));
           for (const t of st.tracks) progress[t.id] = { words: t.words, total: t.lineIds.length, todo: t.lineIds.filter((id) => { const l = byId.get(id); return !l || l.status !== 'approved' || l.stale; }).length }; toConfirm = st.facts.filter((f) => f.status === 'proposed').length + st.roles.filter((r) => (r.status || 'proposed') === 'proposed').length; run = w.run ? { ...w.run } : null; } catch { /* shown as no original */ }
         let grade = null, reviews = {}; try { grade = shop().grade(); } catch { grade = null; }
         try { reviews = shop().reviews(); } catch { reviews = {}; }
         let results = null;
         try { results = resultsByVersion(store.applications.list(), library.tracks.map((t) => ({ id: t.id, name: t.name, track: t.track }))); } catch { results = null; }
-        return html(renderResumes({ ...page, model: { library, sent, copilot: resumesModel(), original, toConfirm, run, identity, progress, grade, reviews, results } }));
+        return html(renderResumes({ ...page, model: { library, sent, copilot: resumesModel(), original, toConfirm, readAny, run, identity, progress, grade, reviews, results } }));
       }
       if (url.pathname === '/tune') return html(renderTune({ ...page, model: tuneModel(url.searchParams) }));
       if (url.pathname === '/welcome') return html(renderWelcome({ ...page, model: welcomeModel() }));

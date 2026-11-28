@@ -64,16 +64,17 @@ function newVersionCard(run) {
 function uploadForm(replace) {
   return `<form class="rform" data-upload><label class="rdrop" for="r-file"><span class="ricon">${ICON.up}</span><b data-drop-label>${replace ? 'Choose a new Word file' : 'Choose your Word file'}</b><small>or drop it here (.docx)</small><input id="r-file" name="file" type="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"></label>
 <label for="r-paste">Or paste it</label><textarea id="r-paste" name="text" rows="4" maxlength="60000" placeholder="Paste your résumé here"></textarea>
-<div class="rbtns"><button class="cb" type="submit">${replace ? 'Replace my original' : 'Save my original'}</button>${replace ? '' : `<button class="ob" type="button" data-read>Read it (${aiMode() === 'api' ? 'AI, up to $2.50' : 'résumé agent, on your plan'})</button>`}</div></form>`;
+<p class="rnote">Saving it starts ${esc(aiCallText())} to read it into facts you confirm: the whole text, your contact lines included, goes to the résumé agent. Your name and contact lines are also read here on your computer, for Your details.</p>
+<div class="rbtns"><button class="cb" type="submit">${replace ? 'Replace and read it' : 'Save and read it'}</button></div></form>`;
 }
 
-function originalCard(orig, toConfirm) {
+function originalCard(orig, toConfirm, readAny) {
   if (!orig) {
     return `<section class="card rorig rempty" aria-labelledby="r-orig"><h2 id="r-orig" class="cardh">Your original résumé</h2>
 <p class="rlead">Start here. Upload or paste your résumé once. Each version is written from it, and shown beside it so you can see every change.</p>${uploadForm(false)}</section>`;
   }
-  const lines = orig.lines.filter((o) => !o.heading).length;
-  const steps = [[true, 'Uploaded', plural(lines, 'line')], [!toConfirm, 'What we read', toConfirm ? `${toConfirm} to confirm` : 'all decided']];
+  const lines = orig.lines.length;
+  const steps = [[true, 'Uploaded', plural(lines, 'line')], [readAny && !toConfirm, 'What we read', !readAny ? 'not read yet' : toConfirm ? `${toConfirm} to confirm` : 'all decided']];
   return `<section class="card rorig" aria-labelledby="r-orig"><h2 id="r-orig" class="cardh">Your original résumé</h2>
 <div class="rfile"><span class="ricon">${ICON.doc}</span><div><b>${esc(orig.file)}</b><small>${esc(orig.file)}, ${plural(lines, 'line')}. Every version below is shown beside it.</small></div></div>
 <ol class="rsteps">${steps.map(([ok, t, s]) => `<li class="${ok ? 'ok' : 'todo'}"><span class="rdot">${ok ? ICON.check : ''}</span><span>${t}</span><small>${esc(s)}</small></li>`).join('')}</ol>
@@ -110,9 +111,9 @@ ${sent.length > 50 ? '<p class="rnote">Showing the newest 50.</p>' : ''}${sent.l
   const body = `<style nonce="${nonce}">${CSS}</style><div class="board resumes">
 <div class="rhero"><div><h1>Résumés</h1><p class="sub">Your versions, each one beside your original. Open one to go through it line by line.</p></div><a class="cb" href="#new" data-focus-new>${ICON.plus}New version</a></div>
 <dl class="rstats">${stats.map(([n, l, c]) => `<div class="${c}"><dt>${esc(l)}</dt><dd class="num">${esc(n)}</dd></div>`).join('')}</dl>
-${runCard(model.run, model.run && model.run.state !== 'running' ? costNote(model.run) : '')}
+${model.run && model.run.kind === 'propose' && model.run.state === 'done' && !model.toConfirm ? '' : runCard(model.run, model.run && model.run.state !== 'running' ? costNote(model.run) : '')}
 <div class="rlayout"><div class="rmain"><h2 class="rsech">Your versions</h2>${grid}${claimed}${sentList}${old}${copilot.problem ? `<p class="rnote">Older Resume Copilot copies: ${esc(copilot.problem)}</p>` : ''}</div>
-<aside class="raside" aria-label="Your original and your details">${originalCard(model.original, model.toConfirm || 0)}${detailsCard(model.identity)}</aside></div></div>`;
+<aside class="raside" aria-label="Your original and your details">${originalCard(model.original, model.toConfirm || 0, model.readAny !== false)}${detailsCard(model.identity)}</aside></div></div>`;
   return layout({ title: 'Résumés', active: '/resumes', status, nav, now, body, nonce, theme: 'clean', script: JS });
 }
 
@@ -140,7 +141,9 @@ document.addEventListener('submit', async (e) => {
         body = { docx: btoa(bin) };
       }
       const r = await post('/api/resume/upload', body);
-      store.set('clearlist.toast', { msg: 'Saved your original (' + r.lines + ' lines). Now press Read it.' });
+      // One consent, shown on the form: saving starts the read.
+      try { await post('/api/resume/run', { kind: 'propose' }); store.set('clearlist.toast', { msg: 'Saved your original (' + r.lines + ' lines) and reading it now. This page updates when it is done.' }); }
+      catch (err) { store.set('clearlist.toast', { msg: 'Saved your original, but reading did not start: ' + err.message + '. Press Read it again.' }); }
     }
     location.reload();
   } catch (err) { toast('Not saved: ' + err.message); btn.disabled = false; }
