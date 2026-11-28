@@ -35,6 +35,27 @@ test('the model call is the small one, writes nothing, and a broken plan leaves 
   assert.equal(r.plan, null); assert.equal(r.kept, true);
 });
 
+test('a refused plan downloads your approved page and says why, never "already fits"', async () => {
+  const fs = await import('node:fs'); const os = await import('node:os'); const path = await import('node:path');
+  const { openStore } = await import('../../server/sourcing/store.js');
+  const { makeJob } = await import('../../server/sourcing/normalize.js');
+  const { tuneService } = await import('../../server/tune/service.js');
+  const { writeSampleBank } = await import('./sample-tracks.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cl-tailor-'));
+  writeSampleBank(dir, NOW);
+  const store = openStore(':memory:');
+  const emp = store.upsertEmployer({ slug: 'acme', name: 'Acme' });
+  const iso = NOW.toISOString();
+  store.syncBoardJobs(emp, 'greenhouse', 'acme', [makeJob({ ats: 'greenhouse', boardKey: 'acme', externalId: '1', company: 'Acme', title: 'QA Analyst', location: 'Dallas, TX', url: 'https://jobs.example/1', postedAt: iso, description: job.description })], iso);
+  const key = store.db.prepare('SELECT dedupe_key FROM sourced_jobs').get().dedupe_key;
+  const llm = () => ({ spent: 0.001, call: async () => ({ value: { summary: [], bullets: ['L999'], changes: ['x'] }, usage: {} }) });
+  const svc = tuneService({ dir, store, now: () => iso, env: {}, llm });
+  const r = await svc.tailor({ baseId: svc.bases().bases[0].id, jobKey: key });
+  assert.equal(r.tailored, false);
+  assert.match(r.fallback, /broke a page rule/);
+  store.close(); fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test('a tailored copy is saved as tailored, can be marked sent, and rebuilds exactly', async () => {
   const fs = await import('node:fs'); const os = await import('node:os'); const path = await import('node:path');
   const { openStore } = await import('../../server/sourcing/store.js');
@@ -112,10 +133,42 @@ test('quality rules: ids may carry their text; the opener stays first; a line an
   assert.ok(input.poolBullets.some((l) => l.id === copy) && input.poolSummary.some((l) => l.id === opener), 'both are offered');
   assert.deepEqual(applyPlan(bank, input, { summary: sum, bullets: ['L4 [QA Analyst, Acme]: Logged defects…', 'L3', 'L5'], changes: [] }, NOW)?.bulletIds, ['L4', 'L3', 'L5'], 'an id with its text after it is still that id');
   assert.equal(applyPlan(bank, input, { summary: sum, bullets: ['L3', copy, 'L5'], changes: [] }, NOW), null, 'a bullet beside its longer copy');
-  assert.equal(applyPlan(bank, input, { summary: [opener], bullets: ['L4', 'L3', 'L5'], changes: [] }, NOW), null, 'the opening sentence swapped out');
+  assert.deepEqual(applyPlan(bank, input, { summary: sum, bullets: ['- l4', 'L3', 'L5'], changes: [] }, NOW)?.bulletIds, ['L4', 'L3', 'L5'], 'the row format the agent is shown ("- L8"), any case');
+  // The opening sentence swapped out: your summary is kept as approved, the bullet order still applies.
+  const kept = applyPlan(bank, input, { summary: [opener], bullets: ['L4', 'L3', 'L5'], changes: ['Swapped the summary for L7', 'Jira first'] }, NOW);
+  assert.deepEqual(kept?.summaryIds, sum);
+  assert.deepEqual(kept?.bulletIds, ['L4', 'L3', 'L5']);
+  assert.deepEqual(kept?.changes, ['Jira first'], 'no note about a summary change that did not happen');
   const call = (value) => tailorForJob({ bank, trackId: 'qa', job, llm: { call: async () => ({ value, usage: {} }) }, now: NOW });
   assert.equal((await call({ summary: sum, bullets: ['L3', copy, 'L5'], changes: ['x'] })).refused, true, 'a refused plan says so');
   assert.equal((await call({ summary: sum, bullets: ['L3', 'L4', 'L5'], changes: [] })).refused, false, 'an unchanged page is not a refusal');
+});
+
+test('summary rules: reordering sentences counts as a change; a swapped-in sentence repeating three tools is refused unless your page already does', async () => {
+  const { addLine, setLineStatus } = await import('../../server/resume/lines.js');
+  const bank = bankWithFinalTrack(NOW);
+  const add = (spec) => { const { line } = addLine(bank, spec, NOW); setLineStatus(bank, line.id, 'approved', { now: NOW }); return line.id; };
+  const { approvePage } = await import('../../server/resume/tracks.js');
+  const t = bank.tracks.find((x) => x.id === 'qa');
+  const cites = ['F1', 'F3', 'F5']; // Jenkins, Kibana, Jira
+  const first = add({ kind: 'summary', factIds: cites, text: 'QA analyst running Jenkins regressions, tracking defects in Jira and reading logs in Kibana.' });
+  const second = add({ kind: 'summary', factIds: ['F5'], text: 'Logged defects in Jira and tracked them to closure.' });
+  const echo = add({ kind: 'summary', factIds: cites, text: 'Uses Jenkins, Jira and Kibana to find release problems early.' });
+  const plain = add({ kind: 'summary', factIds: ['F4'], text: 'Verified that each deployment request was approved before release.' });
+  const page = (ids) => { t.summaryIds = ids; t.page = null; approvePage(bank, 'qa', NOW); return tailorInput(bank, 'qa', NOW); };
+  let input = page([first, second]);
+  const bul = input.bullets.map((l) => l.id);
+  assert.ok(input.poolSummary.some((l) => l.id === echo), 'the echoing line is offered');
+  assert.equal(applyPlan(bank, input, { summary: [first, echo], bullets: bul, changes: [] }, NOW), null, 'two sentences naming Jenkins, Jira and Kibana');
+  assert.deepEqual(applyPlan(bank, input, { summary: [first, plain], bullets: bul, changes: [] }, NOW)?.summaryIds, [first, plain], 'a sentence that adds something new is fine');
+  // Reordering only the summary (opener kept first) is a change, not "already fits".
+  input = page([first, second, plain]);
+  const re = applyPlan(bank, input, { summary: [first, plain, second], bullets: bul, changes: ['x'] }, NOW);
+  assert.deepEqual(re?.summaryIds, [first, plain, second]);
+  assert.equal(re.moved, 2);
+  // Your own approved page already pairs two tool-heavy sentences: that style is allowed.
+  input = page([first, echo]);
+  assert.deepEqual(applyPlan(bank, input, { summary: [first, echo], bullets: [...bul].reverse(), changes: [] }, NOW)?.summaryIds, [first, echo]);
 });
 
 test('a line approved earlier but voided since is never offered or used', () => {

@@ -30,15 +30,19 @@ export const TAILOR_SCHEMA = {
 const byId = (bank) => new Map((bank.lines || []).map((l) => [l.id, l]));
 const slot = (l) => `${l.roleId || ''}/${l.sectionId || ''}`;
 // The model sometimes answers "L8 [QA Analyst…]: Investigated…": the id is the leading token.
-const idOf = (x) => String(x).match(/^\s*(L\d+)\b/)?.[1] ?? String(x).trim();
+const idOf = (x) => String(x).match(/^\s*[-*•]?\s*(L\d+)\b/i)?.[1]?.toUpperCase() ?? String(x).trim();
 
 // Two lines that say the same thing. Measured on real pages: a bullet and its longer edited copy share
-// 93% of the shorter one's words; different bullets of the same job share under 30%.
+// 93% of the shorter one's words; different bullets of the same job share under 30%. Only lines of the
+// same kind are compared (a summary naturally echoes the bullets), and a line under six content words
+// is too short to call a copy.
 const SAME_WORDS = 0.7;
-const wordSet = (t) => new Set((String(t).toLowerCase().match(/[a-z0-9#+]+/g) || []).filter((w) => w.length > 2));
+const MIN_WORDS = 6;
+const STOP = new Set(['and', 'the', 'with', 'for', 'from', 'into', 'across', 'using', 'that', 'this', 'their', 'other', 'about', 'after', 'over']);
+const wordSet = (t) => new Set((String(t).toLowerCase().match(/[a-z0-9#+]+/g) || []).filter((w) => w.length > 2 && !STOP.has(w)));
 function overlap(a, b) {
   const A = wordSet(a), B = wordSet(b);
-  if (!A.size || !B.size) return 0;
+  if (A.size < MIN_WORDS || B.size < MIN_WORDS) return 0;
   let n = 0;
   for (const w of A) if (B.has(w)) n += 1;
   return n / Math.min(A.size, B.size);
@@ -52,9 +56,14 @@ function repeats(bank, t, s, b) {
   const vocab = vocabFor(bank);
   const fresh = (x, y) => !was.has(x) || !was.has(y);
   const pairs = (ids, test) => ids.some((x, i) => ids.slice(i + 1).some((y) => fresh(x, y) && test(lines.get(x)?.text || '', lines.get(y)?.text || '')));
-  if (pairs([...s, ...b], (x, y) => overlap(x, y) >= SAME_WORDS)) return true;
+  const copyOf = (x, y) => overlap(x, y) >= SAME_WORDS;
+  if (pairs(s, copyOf) || pairs(b, copyOf)) return true;
   const tools = (txt) => new Set(findTools(txt, vocab).map((m) => m.canon.toLowerCase()));
-  return pairs(s, (x, y) => { const X = tools(x); return [...tools(y)].filter((w) => X.has(w)).length >= SAME_TOOLS; });
+  const sameTools = (x, y) => { const X = tools(x); return [...tools(y)].filter((w) => X.has(w)).length >= SAME_TOOLS; };
+  // A page you approved with two summary sentences sharing tools: that style is yours, so it isn't checked.
+  const approvedS = t.summaryIds || [];
+  if (approvedS.some((x, i) => approvedS.slice(i + 1).some((y) => sameTools(lines.get(x)?.text || '', lines.get(y)?.text || '')))) return false;
+  return pairs(s, sameTools);
 }
 
 /** What the model sees: the page's lines and the other approved lines it may swap in, by id. */
@@ -101,14 +110,19 @@ export function applyPlan(bank, input, plan, now = new Date()) {
   const allowedB = new Set([...bullets, ...poolBullets].map((l) => l.id));
   const allowedS = new Set([...summary, ...poolSummary].map((l) => l.id));
   const b = Array.isArray(plan?.bullets) ? plan.bullets.map(idOf) : [];
-  const s = Array.isArray(plan?.summary) ? plan.summary.map(idOf) : [];
+  let s = Array.isArray(plan?.summary) ? plan.summary.map(idOf) : [];
   if (b.length !== bullets.length || new Set(b).size !== b.length || !b.every((id) => allowedB.has(id))) return null;
   if (s.length !== summary.length || new Set(s).size !== s.length || !s.every((id) => allowedS.has(id))) return null;
   // Same number of bullets in every job and section.
   const count = (ids) => { const m = new Map(); for (const id of ids) { const k = slot(lines.get(id)); m.set(k, (m.get(k) || 0) + 1); } return [...m].sort().join(';'); };
   if (count(b) !== count(bullets.map((l) => l.id))) return null;
   // The opening summary sentence says who you are: it stays first (a swapped-in opener can have no subject).
-  if (summary.length && s[0] !== summary[0].id) return null;
+  // A plan that moves it keeps your approved summary as it is, and its bullet order still counts.
+  let notes = Array.isArray(plan.changes) ? plan.changes : [];
+  if (summary.length && s[0] !== summary[0].id) {
+    s = summary.map((l) => l.id);
+    notes = notes.filter((c) => !/summary/i.test(String(c)));
+  }
   if (repeats(bank, t, s, b)) return null;
   const copy = { ...bank, tracks: (bank.tracks || []).map((x) => (x.id === t.id ? { ...x, summaryIds: s, bulletIds: b } : x)) };
   let before, after, check;
@@ -118,9 +132,10 @@ export function applyPlan(bank, input, plan, now = new Date()) {
   if (estimateLines(after) > Math.max(PAGE_LINES, estimateLines(before))) return null; // never runs over a page it fit on
   const was = new Set([...t.summaryIds || [], ...t.bulletIds || []]);
   const swapped = [...s, ...b].filter((id) => !was.has(id)).map((id) => lines.get(id).text);
-  const moved = b.filter((id, i) => was.has(id) && (t.bulletIds || [])[i] !== id).length;
+  // Summary sentences that changed place count as moves too.
+  const moved = b.filter((id, i) => was.has(id) && (t.bulletIds || [])[i] !== id).length + s.filter((id, i) => was.has(id) && (t.summaryIds || [])[i] !== id).length;
   if (!moved && !swapped.length) return null; // nothing changed: the approved page as it is
-  return { summaryIds: s, bulletIds: b, model: after, changes: (Array.isArray(plan.changes) ? plan.changes : []).map((c) => String(c).slice(0, 240)).slice(0, 12), moved, swapped };
+  return { summaryIds: s, bulletIds: b, model: after, changes: notes.map((c) => String(c).slice(0, 240)).slice(0, 12), moved, swapped };
 }
 
 /** Run it: one Haiku call, then the checks above. Throws only on setup or call errors. */
