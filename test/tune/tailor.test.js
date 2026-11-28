@@ -178,6 +178,15 @@ test('same claim by facts: a rewording in other words is caught, marked for the 
   assert.deepEqual(r.plan?.bulletIds, ['L4', 'L3', 'L5']);
   assert.equal(r.refused, false);
   assert.match(asks[1], /previous answer was refused because .*same claim/);
+  // A rewording of the SRE-section bullet L5 filed under the job itself can never be used: not offered.
+  const l5 = L.get('L5');
+  const stranded = add({ kind: 'bullet', roleId: 'qa', factIds: l5.factIds, text: 'Restarted pods on 3 pre-production AWS EKS clusters and read their Kibana and Splunk logs.' });
+  const input3 = tailorInput(bank, 'qa', NOW);
+  assert.ok(!input3.poolBullets.some((l) => l.id === stranded), 'a twin in another section is left out of the pool');
+  assert.ok(input3.poolBullets.some((l) => l.id === reworded), 'a same-section twin is still offered');
+  // A runaway answer is cut short in the reason.
+  const { checkPlan } = await import('../../server/tune/tailor.js');
+  assert.ok(checkPlan(bank, input, { summary: sum, bullets: ['x'.repeat(3000), 'L4', 'L5'], changes: [] }, NOW).why.length < 120);
   // Two refusals in a row: the page stays, with the reason.
   const twice = await tailorForJob({ bank, trackId: 'qa', job, llm: { call: async () => ({ value: { summary: sum, bullets: [reworded, 'L4', 'L5'], changes: [] }, usage: {} }) }, now: NOW });
   assert.equal(twice.plan, null); assert.equal(twice.refused, true); assert.match(twice.why, /same claim/);

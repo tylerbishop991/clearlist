@@ -69,7 +69,7 @@ function repeats(bank, t, s, b) {
   const fresh = (x, y) => !was.has(x) || !was.has(y);
   const find = (ids, test) => { for (const [i, x] of ids.entries()) for (const y of ids.slice(i + 1)) if (fresh(x, y) && test(lines.get(x), lines.get(y))) return [x, y]; return null; };
   const twin = find([...s, ...b], sameClaim);
-  if (twin) return `${twin[0]} and ${twin[1]} make the same claim (they cite the same facts)`;
+  if (twin) return `${twin[0]} and ${twin[1]} make the same claim (one rewords the other)`;
   // A net for lines without fact links: near-identical wording.
   const copy = find(s, (x, y) => overlap(x?.text, y?.text) >= SAME_WORDS) || find(b, (x, y) => overlap(x?.text, y?.text) >= SAME_WORDS);
   if (copy) return `${copy[0]} and ${copy[1]} say nearly the same words`;
@@ -91,7 +91,10 @@ export function tailorInput(bank, trackId, now = new Date()) {
   const onPage = new Set([...t.summaryIds || [], ...t.bulletIds || []]);
   // Only lines that are approved and still pass today (no fact since rejected, no edit since approval).
   const approved = (l) => l.status === 'approved' && !onPage.has(l.id) && !approvalProblem(bank, l, now);
-  const poolBullets = (bank.lines || []).filter((l) => l.kind === 'bullet' && approved(l) && slots.has(slot(l)));
+  // A rewording of a page bullet that sits under another job or section can never be used: swapping it
+  // for its twin changes that section's count, and adding it beside the twin repeats the claim.
+  const strandedTwin = (l) => bullets.some((x) => sameClaim(x, l) && slot(x) !== slot(l));
+  const poolBullets = (bank.lines || []).filter((l) => l.kind === 'bullet' && approved(l) && slots.has(slot(l)) && !strandedTwin(l));
   // A summary line may only draw on jobs this page shows (or on no job, like years or skills).
   const roles = new Set(bullets.map((l) => l.roleId).filter(Boolean));
   const factRole = new Map((bank.facts || []).map((f) => [f.id, f.roleId || null]));
@@ -134,7 +137,7 @@ export function checkPlan(bank, input, plan, now = new Date()) {
   const b = Array.isArray(plan?.bullets) ? plan.bullets.map(idOf) : [];
   let s = Array.isArray(plan?.summary) ? plan.summary.map(idOf) : [];
   const unknown = [...b.filter((id) => !allowedB.has(id)), ...s.filter((id) => !allowedS.has(id))];
-  if (unknown.length) return { why: `${unknown.slice(0, 3).join(', ')} ${unknown.length > 1 ? 'are' : 'is'} not a line you may use there` };
+  if (unknown.length) return { why: `${unknown.slice(0, 3).map((id) => String(id).slice(0, 20)).join(', ')} ${unknown.length > 1 ? 'are' : 'is'} not one of the lines allowed there` };
   if (b.length !== bullets.length || s.length !== summary.length) return { why: `the page needs exactly ${bullets.length} bullets and ${summary.length} summary sentences` };
   if (new Set(b).size !== b.length || new Set(s).size !== s.length) return { why: 'a line is listed twice' };
   // Same number of bullets in every job and section.
