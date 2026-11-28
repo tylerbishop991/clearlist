@@ -27,7 +27,7 @@ const LEVEL_WORDS = [
 const EVERYDAY = new Set(['containers', 'container', 'pipelines', 'pipeline', 'networking', 'windows', 'monitoring', 'observability', 'ticketing', 'git', 'iac', 'elk', 'k6', 'rca', 'node', 'remedy', '.net', 'bash', 'confluence', 'jira service']);
 const MAX_EVIDENCE = 300;
 // Résumé tools job matching has no skill for, mapped to the skill they are (never the other way round).
-const TOOL_SKILL = { clickhouse: 'sql', 'oracle sql': 'sql', postgres: 'sql', ssh: 'linux', putty: 'linux', bash: 'bash', zsh: 'bash', kibana: 'monitoring', splunk: 'monitoring', grafana: 'monitoring', servicenow: 'itsm', remedy: 'itsm', gitlab: 'git', bitbucket: 'git', 'aws eks': 'kubernetes', eks: 'kubernetes' };
+const TOOL_SKILL = { clickhouse: 'sql' };
 // A skill you said you used only occasionally or a few times shows that you have it, not years of it.
 const SELDOM = /\((?:occasionally|a few times)\)\.?\s*$/i;
 const arr = (v) => (Array.isArray(v) ? v : []);

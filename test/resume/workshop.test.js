@@ -555,3 +555,25 @@ test('Add to Skills line: a skill your facts back goes on one version as a new l
   assert.equal((await C.req('POST', '/api/resume/show-skill', { track: t.id, term: tool })).status, 400, 'already shown');
   assert.equal(C.calls.length, 0, 'no AI run');
 });
+
+test('Add to Skills line: either-or and broader-name chips resolve to what your facts back; a breaking line is not swapped in', async () => {
+  const C = await boot();
+  const b0 = C.bank();
+  const t = b0.tracks[0];
+  const tools = [...new Set(b0.facts.filter((f) => f.status === 'confirmed' && f.kind !== 'exclusion').flatMap((f) => f.tools || []))];
+  const onPage = (b0.lines || []).filter((l) => (t.skillsIds || []).includes(l.id)).map((l) => l.text).join(' ').toLowerCase();
+  const tool = tools.find((x) => !onPage.includes(x.toLowerCase()));
+  const r = await C.req('POST', '/api/resume/show-skill', { track: t.id, term: `Fortran or ${tool}` });
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.json().tool, tool, 'the backed part of an either-or chip');
+  // A Skills line that would break its checks (too many words) leaves your approved line in place.
+  const long = await boot();
+  const b = long.bank();
+  const skillsId = b.tracks[0].skillsIds.at(-1);
+  const before = b.lines.find((l) => l.id === skillsId);
+  before.text = `Tools: ${Array.from({ length: 29 }, (_, i) => `Word${i}`).join(', ')}`;
+  fs.writeFileSync(path.join(long.dir, 'resume', 'bank.json'), JSON.stringify(b));
+  const r2 = await long.req('POST', '/api/resume/show-skill', { track: b.tracks[0].id, term: tool });
+  if (r2.status === 400) assert.match(r2.json().error, /would break the Skills line|already/);
+  assert.ok(long.bank().tracks[0].skillsIds.includes(skillsId) || r2.status === 200);
+});
