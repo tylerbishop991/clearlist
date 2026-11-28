@@ -33,6 +33,7 @@ import { applyWants, seedWants } from '../matching/wants.js';
 import { renderWants } from './wants-page.js';
 import { renderAddSkill, backPath } from './add-skill-page.js';
 import { renderGaps } from './gaps-page.js';
+import { renderWording } from './wording-page.js';
 import { gapQuestions, bankTools } from '../resume/gaps.js';
 import { skillsModel } from './skills-model.js';
 import { profileStore } from '../profile-store.js';
@@ -906,6 +907,11 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
       if (url.pathname === '/profile') return html(renderProfile({ ...page, model: profileModel() }));
       if (url.pathname === '/profile/from-resume') return html(renderProfilePreview({ ...page, model: profilePreviewModel() }));
       if (url.pathname === '/profile/wants') return html(renderWants({ ...page, model: wantsModel() }));
+      if (url.pathname === '/resumes/wording') {
+        let model = { rows: [], postings: 0, problem: null };
+        try { model = { ...tuner.pairingQueue(), problem: null }; } catch (err) { model.problem = err.message; }
+        return html(renderWording({ ...page, model }));
+      }
       if (url.pathname === '/resumes/gaps') {
         let questions = [], roles = [], versions = [], problem = null, dismissedAny = false;
         try {

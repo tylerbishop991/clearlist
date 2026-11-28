@@ -27,6 +27,23 @@ export function pairStatus(job, mine, approvals) {
   return 'pending';
 }
 
+/** A base résumé's visible text, for reading pairings without making a copy. */
+export function baseText(base) {
+  const parts = partsOf(unzip(base));
+  if (!parts['word/document.xml']) throw new Error('not a Word document (no word/document.xml)');
+  return paragraphs(parts['word/document.xml'], parts['word/styles.xml']).map((p) => p.text).join('\n');
+}
+
+/**
+ * The pairings one posting would use with this résumé text (its wording beside yours), each with
+ * its status. Nothing is changed: this only reads, so pairings can be decided ahead of time.
+ */
+export function pairingsFor(text, jdText, approvals) {
+  const an = analyze(jdText, text);
+  return an.items.filter((it) => it.status !== 'matched' && it.status !== 'missing' && it.resumeForms?.length)
+    .map((it) => { const jobSays = longest(it.jdForms), youSay = it.resumeForms[0]; return { term: it.term, jobSays, youSay, kind: it.status, status: pairStatus(jobSays, youSay, approvals) }; });
+}
+
 /** Body paragraphs tagged with the section they sit in (null before the first heading). */
 function withSections(documentXml, stylesXml) {
   let sec = null;

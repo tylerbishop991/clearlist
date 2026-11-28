@@ -112,7 +112,7 @@ export function renderResumes({ status, nav, now, nonce, model }) {
   const todo = tracks.reduce((n, t) => n + (progress[t.id]?.todo || 0), 0);
   const stats = [[`${finals}/${tracks.length}`, 'versions final', finals === tracks.length && tracks.length ? 'ok' : ''], [String(todo), 'lines to decide', todo ? 'warn' : 'ok'],
     [String(sent.length), 'copies sent', '']];
-  const gapsLink = tracks.length ? `<p class="rnote"><a class="ob" href="/resumes/gaps">Fill the gaps</a> The skills your target postings ask for most that your facts don't show yet: answer the ones you've really used.</p>` : '';
+  const gapsLink = tracks.length ? `<p class="rnote"><a class="ob" href="/resumes/gaps">Fill the gaps</a> <a class="ob" href="/resumes/wording">Posting wording</a> Answer the skills postings ask for that your facts don't show yet, and decide once how postings' wording sits beside yours.</p>` : '';
   const grid = `<div class="rgrid">${tracks.map((t) => versionCard(t, progress[t.id], model.grade?.tracks?.[t.id], model.reviews?.[t.id], model.results?.byVersion?.[t.id])).join('')}${newVersionCard(model.run, model.suggested || [], Boolean(model.canSuggest))}</div>${library.problem && !tracks.length ? `<p class="rnote">${esc(library.problem)}</p>` : ''}`;
   // Old "I have this" claims: no longer added to copies. Each becomes a fact in your own words, or goes.
   const claimed = library.claimed.length ? `<section class="card" aria-labelledby="r-claims"><h2 id="r-claims" class="cardh">Skills you said you have, to settle · ${library.claimed.length}</h2>

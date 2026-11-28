@@ -432,3 +432,28 @@ test('an old claim that is a whole posting line offers no Add: only a skill it n
   const r = await C.get('/resumes');
   assert.match(r.text, /<span>Experience planning tests[^<]*<\/span><small>[^<]*<\/small><small>a posting line, not a skill: drop it, or add the skill it names<\/small><button type="button" class="ob" data-unclaim=/);
 });
+
+test('Posting wording: pending pairings across postings in one table; deciding one removes it everywhere', async () => {
+  const C = await boot();
+  const port = C.server.address().port;
+  const call = (p, body) => new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port, path: p, method: 'POST', headers: { host: `127.0.0.1:${port}`, origin: `http://127.0.0.1:${port}`, 'content-type': 'application/json' } }, (res) => {
+      let text = ''; res.on('data', (c) => { text += c; }); res.on('end', () => resolve({ status: res.statusCode, json: JSON.parse(text || '{}') }));
+    });
+    req.on('error', reject); req.end(JSON.stringify(body));
+  });
+  const svc = tuneService({ dir: C.dir, store: C.store, now: () => NOW, env: {} });
+  const q = svc.pairingQueue();
+  const r = await C.get('/resumes/wording');
+  assert.equal(r.status, 200);
+  assert.doesNotMatch(r.text, /\sstyle="/);
+  if (q.rows.length) {
+    const first = q.rows[0];
+    assert.ok(r.text.includes(`data-job="${first.jobSays}"`));
+    assert.equal((await call('/api/tune/pairing', { job: first.jobSays, resume: first.youSay, decision: 'approved' })).status, 200);
+    assert.ok(!svc.pairingQueue().rows.some((x) => x.jobSays === first.jobSays && x.youSay === first.youSay), 'decided once, gone from the queue');
+  } else {
+    assert.match(r.text, /Nothing to decide/);
+  }
+  assert.match((await C.get('/resumes')).text, /href="\/resumes\/wording">Posting wording<\/a>/);
+});

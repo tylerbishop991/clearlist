@@ -5,7 +5,7 @@ import path from 'node:path';
 import { loadBank } from '../resume/facts.js';
 import { trackPage, matchJob } from '../resume/tracks.js';
 import { buildDocx } from './build.js';
-import { tune } from './tuner.js';
+import { tune, baseText, pairingsFor } from './tuner.js';
 import { tailorForJob, TAILOR_MODEL } from './tailor.js';
 import { tuneFiles, sha256 } from './store.js';
 import { SetupError } from '../resume/claude.js';
@@ -302,5 +302,36 @@ export function tuneService({ dir, store, now = () => new Date().toISOString(), 
     } catch { return []; }
   }
 
-  return { setClaim, library, versions, bases, recommend, recommendMany, job, run, save, tailor, markUsed, markUsedFor, rebuild, sent, temp: files.temp, setPairing: files.setPairing, approvals: files.approvals, cleanup: files.cleanup };
+  /**
+   * Posting wording beside yours that real postings would use with your final versions and that you
+   * haven't decided yet, most used first: decide them once, and tailoring uses them on every job.
+   * Reads the newest open postings with a description; nothing is changed.
+   */
+  function pairingQueue({ limit = 10, postings = 300 } = {}) {
+    const { bases: all } = bases();
+    if (!all.length) return { rows: [], postings: 0 };
+    const approvals = files.approvals();
+    const jobs = store.db.prepare(`SELECT description FROM sourced_jobs WHERE closed_at IS NULL AND description IS NOT NULL AND length(description) > 200 ORDER BY COALESCE(posted_at, first_seen_at) DESC LIMIT ?`).all(postings);
+    const texts = all.map((b) => { try { return { name: b.name, text: baseText(b.bytes) }; } catch { return null; } }).filter(Boolean);
+    const byKey = new Map();
+    for (const j of jobs) {
+      let jd; try { jd = textOf(j.description); } catch { continue; }
+      for (const b of texts) {
+        const seen = new Set();
+        for (const p of pairingsFor(b.text, jd, approvals)) {
+          if (p.status !== 'pending') continue;
+          const k = `${p.jobSays.toLowerCase()}|${p.youSay.toLowerCase()}`;
+          if (seen.has(k)) continue;
+          seen.add(k);
+          const row = byKey.get(k) || { jobSays: p.jobSays, youSay: p.youSay, postings: 0, versions: new Set() };
+          row.postings += 1; row.versions.add(b.name);
+          byKey.set(k, row);
+        }
+      }
+    }
+    const rows = [...byKey.values()].map((r) => ({ ...r, versions: [...r.versions] })).sort((a, b) => b.postings - a.postings || a.jobSays.localeCompare(b.jobSays)).slice(0, limit);
+    return { rows, postings: jobs.length };
+  }
+
+  return { pairingQueue, setClaim, library, versions, bases, recommend, recommendMany, job, run, save, tailor, markUsed, markUsedFor, rebuild, sent, temp: files.temp, setPairing: files.setPairing, approvals: files.approvals, cleanup: files.cleanup };
 }
