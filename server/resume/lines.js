@@ -160,7 +160,7 @@ export function setLineStatus(bank, id, status, { force = false, now = new Date(
     line.checks = c;
     // Nothing you excluded goes on a page, forced or not.
     if (c.errors.some((e) => /excluded|exclusions rule out/.test(e))) throw err(`${id} names something you excluded: ${c.errors.find((e) => /exclu/.test(e))}`);
-    if (!c.ok && !force) throw err(`${id} has problems: ${c.errors.join('; ')}: change the line, or the fact that rules it out, if it is true as written`);
+    if (!c.ok && !force) throw err(`${id} has problems: ${c.errors.join('; ')}. If it is true as written, change the line or the fact that rules it out.`);
     line.approval = { hash: lineHash(bank, line, now), at: now.toISOString(), accepted: c.errors };
   } else line.approval = null;
   line.status = status;

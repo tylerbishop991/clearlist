@@ -69,3 +69,13 @@ test('a fact\'s forbidden phrasing matches whole words only (overclaim kept, fal
   assert.match(run('Handled production SRE duties for 3 AWS EKS clusters.'), /uses "production SRE", which F3 rules out/, 'the real phrase is still refused');
   assert.match(run('Handled Production-SRE duties for 3 AWS EKS clusters.'), /rules out/, 'punctuation and case do not hide it');
 });
+
+test('ruled-out phrases: start of a word required, any ending still refused (review cases)', async () => {
+  const { phraseIn } = await import('../../server/resume/checks.js');
+  for (const [text, p] of [['Covered for production SREs on 3 clusters', 'production SRE'], ['Managed the release', 'manage'], ['Leading a team of testers', 'lead'], ['Architected the suite', 'architect'], ['Wrote C++17 code', 'C++'], ['SRE+DevOps duties', 'SRE'], ['#SRE duties', 'SRE'], ['Used C#/.NET daily', 'C#'], ['Handled Production-SRE duties', 'production SRE'], ['on call weekly', 'on-call'], ['Shipped → prod', '→']]) {
+    assert.equal(phraseIn(text, p), true, `${p} in "${text}"`);
+  }
+  for (const [text, p] of [['QA Analyst with Preproduction SRE coverage', 'production SRE'], ['Supported pre-production SRE work', 'production SRE'], ['Ran non-production SRE checks', 'production SRE']]) {
+    assert.equal(phraseIn(text, p), false, `${p} not in "${text}"`);
+  }
+});

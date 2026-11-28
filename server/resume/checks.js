@@ -18,6 +18,31 @@ export function namedTools(f, vocab) {
   }
   return out;
 }
+/**
+ * Whether a ruled-out phrase is in a line. It must start a word (so "production SRE" is not inside
+ * "Preproduction SRE", "pre-production SRE" or "non-production SRE"), but may run on at the end
+ * ("production SREs", "managed", "C++17" all still count). Spacing, case and punctuation are ignored;
+ * a phrase that is only punctuation is matched as written.
+ */
+export function phraseIn(text, phrase) {
+  const p = String(phrase ?? '').trim();
+  if (!p) return false;
+  const norm = (s) => String(s).toLowerCase().replace(/[^a-z0-9#+]+/g, ' ').trim();
+  const needle = norm(p);
+  if (!needle) return String(text).includes(p);
+  // # and + stand alone, so "#SRE" and "SRE+DevOps" still name SRE, and "C#" and "C++" still match.
+  const split = (v) => v.replace(/[#+]/g, (c) => ` ${c} `).replace(/\s+/g, ' ').trim();
+  const hay = ` ${split(norm(text))} `;
+  const want = split(needle);
+  let at = hay.indexOf(` ${want}`);
+  while (at >= 0) {
+    // "pre production" / "non production": the safe forms, not the ruled-out phrase.
+    const before = hay.slice(0, at).trim().split(' ').pop();
+    if (!/^(pre|non)$/.test(before) || /^(pre|non)\b/.test(want)) return true;
+    at = hay.indexOf(` ${want}`, at + 1);
+  }
+  return false;
+}
 const words = (s) => String(s).trim().split(/\s+/).filter(Boolean);
 const bare = (w) => String(w).toLowerCase().replace(/[^a-z0-9#+-]/g, '');
 const flat = (s) => String(s).toLowerCase().replace(/[^a-z0-9#+]/g, '');
@@ -215,10 +240,7 @@ export function checkBullet(bullet, facts, { excluded = new Set(), excludedPhras
   }
   for (const p of excludedPhrases) {
     if (!p || flat(p).length < 3) continue;
-    // Whole words, with spacing and punctuation ignored: "production SRE" is not inside "preproduction SRE".
-    const words = (s) => ` ${String(s).toLowerCase().replace(/[^a-z0-9#+]+/g, ' ').trim()} `;
-    const hit = words(text).includes(words(p));
-    if (hit) errors.push(`uses "${p}", which your exclusions rule out`);
+    if (phraseIn(text, p)) errors.push(`uses "${p}", which your exclusions rule out`);
   }
   for (const g of gapTerms) if (new RegExp(`(?<![\\w#+])${esc(g)}(?![\\w#+])`, 'i').test(text)) errors.push(`"${g}" is a gap: no fact backs it`);
   // Names: a capitalised word mid-sentence (a product, a tool, an employer) must come from a cited fact.
@@ -271,9 +293,7 @@ export function checkBullet(bullet, facts, { excluded = new Set(), excludedPhras
 
   // Phrasing: banned words, this fact's forbidden phrasings, production you didn't run, pipelines you didn't build.
   for (const b of BANNED) if (low.includes(b)) errors.push(`uses "${b}"`);
-  // Whole words, as for exclusions above: "production SRE" is not inside "Preproduction SRE".
-  const wordsOf = (s) => ` ${String(s).toLowerCase().replace(/[^a-z0-9#+]+/g, ' ').trim()} `;
-  for (const f of cited) for (const p of f.forbid || []) if (String(p).trim() && wordsOf(text).includes(wordsOf(p))) errors.push(`uses "${p}", which ${f.id} rules out`);
+  for (const f of cited) for (const p of f.forbid || []) if (phraseIn(text, p)) errors.push(`uses "${p}", which ${f.id} rules out`);
   if (prodClaimIn(text) && !cited.some((f) => prodClaimIn(f.claim) || prodClaimIn(f.source?.quote || ''))) errors.push('says you ran, released to or supported production; the cited facts don\'t');
   else if (/(?<![\w-])production\b/i.test(text.replace(PROD_OK, ' '))) flags.push('mentions production');
   if (PIPELINE.test(text) && !cited.some((f) => PIPELINE.test(f.claim) || PIPELINE.test(f.source?.quote || ''))) errors.push('claims you built or wrote a pipeline; the cited facts don\'t');
