@@ -442,18 +442,21 @@ test('Posting wording: pending pairings across postings in one table; deciding o
     });
     req.on('error', reject); req.end(JSON.stringify(body));
   });
+  // Postings long enough to be read, naming things the sample résumé shows by other words, and a different product.
+  const long = `We need someone for monitoring and observability of production systems, ticketing in our service desk, CI/CD pipelines and test plans. ${'You will work with a friendly team on support work every day. '.repeat(4)}Experience with GitLab is a plus.`;
+  C.store.db.prepare('UPDATE sourced_jobs SET description = ?').run(long);
   const svc = tuneService({ dir: C.dir, store: C.store, now: () => NOW, env: {} });
   const q = svc.pairingQueue();
+  assert.ok(q.rows.length > 0, JSON.stringify(q));
+  assert.ok(q.rows.every((x) => x.postings <= q.postings), 'a posting counts once, however many versions use it');
+  assert.ok(!q.rows.some((x) => /gitlab/i.test(x.jobSays) && !/gitlab/i.test(x.youSay)), 'never a different product');
+  assert.ok(q.rows.every((x) => x.preview && x.preview.includes(`(${x.youSay})`) || x.preview.toLowerCase().includes(x.youSay.toLowerCase())), 'only pairs tailoring can actually place, with what it writes');
   const r = await C.get('/resumes/wording');
   assert.equal(r.status, 200);
   assert.doesNotMatch(r.text, /\sstyle="/);
-  if (q.rows.length) {
-    const first = q.rows[0];
-    assert.ok(r.text.includes(`data-job="${first.jobSays}"`));
-    assert.equal((await call('/api/tune/pairing', { job: first.jobSays, resume: first.youSay, decision: 'approved' })).status, 200);
-    assert.ok(!svc.pairingQueue().rows.some((x) => x.jobSays === first.jobSays && x.youSay === first.youSay), 'decided once, gone from the queue');
-  } else {
-    assert.match(r.text, /Nothing to decide/);
-  }
+  const first = q.rows[0];
+  assert.ok(r.text.includes(`data-job="${first.jobSays}"`));
+  assert.equal((await call('/api/tune/pairing', { job: first.jobSays, resume: first.youSay, decision: 'approved' })).status, 200);
+  assert.ok(!svc.pairingQueue().rows.some((x) => x.jobSays === first.jobSays && x.youSay === first.youSay), 'decided once, gone from the queue');
   assert.match((await C.get('/resumes')).text, /href="\/resumes\/wording">Posting wording<\/a>/);
 });

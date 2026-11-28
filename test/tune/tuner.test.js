@@ -200,3 +200,9 @@ test('tune: a claim adds only the job wording it names; a line naming several ad
   assert.equal(line.report.applied[line.report.applied.length - 1], add, 'added after the pairings');
   assert.ok(line.report.checks.ok);
 });
+
+test('a different product is never written beside yours; a plain word, category or the same tool by another name is', async () => {
+  const { honestPair } = await import('../../server/tune/tuner.js');
+  for (const [j, m] of [['GitLab', 'GitHub'], ['JMeter', 'load testing'], ['PagerDuty', 'on-call'], ['RHEL', 'Ubuntu'], ['PostgreSQL', 'MySQL']]) assert.equal(honestPair(j, m), false, `${j} (${m})`);
+  for (const [j, m] of [['CI/CD', 'Jenkins'], ['monitoring', 'Splunk'], ['Observability', 'Splunk'], ['Kubernetes', 'AWS EKS'], ['Amazon Web Services', 'AWS'], ['ITSM', 'ServiceNow'], ['REST APIs', 'REST API']]) assert.equal(honestPair(j, m), true, `${j} (${m})`);
+});

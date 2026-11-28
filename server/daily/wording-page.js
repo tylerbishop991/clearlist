@@ -17,13 +17,22 @@ const CSS = `
 @media (max-width:600px) { .pw td.v { display:none; } }
 `;
 
+/** The words around the change, so a long line shows the part that changes. */
+function around(text, mark) {
+  const s = String(text || ''), i = s.indexOf(mark);
+  if (i < 0 || s.length <= 120) return s.slice(0, 120);
+  const a = Math.max(0, i - 60), b = Math.min(s.length, i + mark.length + 40);
+  return `${a ? '…' : ''}${s.slice(a, b)}${b < s.length ? '…' : ''}`;
+}
+
 export function renderWording({ status, nav, now, nonce, model }) {
-  const { rows, postings, problem } = model;
-  const table = rows.length ? `<table><thead><tr><th>Postings say</th><th>You say</th><th>Postings</th><th class="v">Versions</th><th>Decide</th></tr></thead><tbody>${rows.map((r) => `<tr><td><b>${esc(r.jobSays)}</b><span class="eg">on your page: ${esc(r.jobSays)} (${esc(r.youSay)})</span></td><td>${esc(r.youSay)}</td><td class="n">${r.postings}</td><td class="v">${esc(r.versions.join(', '))}</td><td><div class="btns"><button type="button" class="cb sm" data-pair="approved" data-job="${esc(r.jobSays)}" data-resume="${esc(r.youSay)}">Use</button><button type="button" class="ob sm" data-pair="declined" data-job="${esc(r.jobSays)}" data-resume="${esc(r.youSay)}">Never use</button></div></td></tr>`).join('')}</tbody></table>`
+  const { rows, postings, problem, more = 0 } = model;
+  const KIND = { reworded: 'the posting\'s name for it', implied: 'a broader term for it' };
+  const table = rows.length ? `<table><thead><tr><th>Postings say</th><th>You say</th><th>Postings</th><th class="v">Versions</th><th>Decide</th></tr></thead><tbody>${rows.map((r) => `<tr><td><b>${esc(r.jobSays)}</b> <small>${esc(KIND[r.kind] || '')}</small><span class="eg">on your page: “${esc(around(r.preview, `(${r.youSay})`))}”</span></td><td>${esc(r.youSay)}</td><td class="n">${r.postings}</td><td class="v">${esc(r.versions.join(', '))}</td><td><div class="btns"><button type="button" class="cb sm" data-pair="approved" data-job="${esc(r.jobSays)}" data-resume="${esc(r.youSay)}">Use</button><button type="button" class="ob sm" data-pair="declined" data-job="${esc(r.jobSays)}" data-resume="${esc(r.youSay)}">Never use</button></div></td></tr>`).join('')}</tbody></table>`
     : `<p class="lede">${problem ? esc(problem) : 'Nothing to decide: every posting wording that fits what you show has a decision already.'}</p>`;
   const body = `<div class="pw"><h1>Posting wording</h1>
-<p class="lede">How job postings name things you already show. <b>Use</b> writes their wording beside yours on every tailored copy, in plain sight, like "ITSM (ServiceNow)". It never adds a skill you don't show. <b>Never use</b> stops a wording for good.</p>
-${table}<p class="note">From the ${plural(postings || 0, 'newest open posting')} in your job list, read against your final versions. You can still decide on a job's page too.</p></div>`;
+<p class="lede">How job postings name things you already show. <b>Use</b> writes their wording beside yours on every tailored copy, in plain sight, like "ITSM (ServiceNow)". Only plain words, categories and broader names for what you show are offered here, never a different product. <b>Never use</b> stops a wording for good.</p>
+${table}${more ? `<p class="note">${more} more after these: reload when you've decided these.</p>` : ''}<p class="note">From the ${plural(postings || 0, 'newest open posting')} in your job list, read against your final versions. You can still decide on a job's page too.</p></div>`;
   return layout({ title: 'Posting wording', active: '/resumes', status, nav, now, body: `<style nonce="${nonce}">${CSS}</style>${body}`, nonce, theme: 'clean', script: JS });
 }
 

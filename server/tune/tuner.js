@@ -11,6 +11,29 @@
 //   * the base is never changed: the copy is new bytes, checked against the base before it is offered.
 import { analyze, wordPattern } from './jd.js';
 import { unzip, zip, partsOf, paragraphs, replaceRunText, skeleton } from './docx.js';
+import { findTools } from '../resume/checks.js';
+import { BROADER } from '../resume/vocab.js';
+
+// Category words a posting uses for what your tool is: "CI/CD (Jenkins)" is honest, "GitLab (GitHub)" is not.
+const CATEGORIES = new Set(['ci/cd', 'itsm', 'iac', 'rest api', 'rest apis', 'api', 'apis', 'sql', 'etl', 'sdlc', 'stlc', 'qa', 'devops', 'sre', 'aws', 'cloud']);
+/**
+ * Whether writing the posting's wording beside yours is honest: a plain word or a category for your
+ * tool ("monitoring (Splunk)", "CI/CD (Jenkins)"), the same name spelled out, or a broader name your
+ * tool belongs to ("Kubernetes (AWS EKS)"). A different product ("GitLab (GitHub)", "JMeter (load
+ * testing)") is not: that would add a tool you don't show.
+ */
+export function honestPair(jobSays, youSay) {
+  const j = String(jobSays || '').trim(), m = String(youSay || '').trim();
+  if (!j || !m) return false;
+  const jl = j.toLowerCase(), ml = m.toLowerCase();
+  if (ml.includes(jl) || jl.includes(ml) || CATEGORIES.has(jl)) return true;
+  const cj = findTools(j)[0]?.canon, cm = findTools(m)[0]?.canon;
+  // A name the vocabulary doesn't know but that is shaped like a product (PagerDuty, JMeter, RHEL, k8s 1.2): not yours.
+  if (!cj) return !(/[a-z][A-Z]|^[A-Z]{2}[a-z]|^[A-Z0-9]{2,}$|\d/.test(j.replace(/\s+/g, '')));
+  // Otherwise a plain word for what you show ("Observability", "tickets") passed above.
+  // A product: only the same one by another name ("Amazon Web Services" for AWS), or a broader name it belongs to.
+  return Boolean(cm && (cm === cj || (BROADER[cm] || []).includes(cj)));
+}
 
 const SECTION_RE = /^\s*(summary|profile|skills|technical skills|experience|work experience|professional experience|education|certifications|projects)\s*:?\s*$/i;
 const PRIORITY = { skills: 0, 'technical skills': 0, summary: 1, profile: 1, experience: 2, 'work experience': 2, 'professional experience': 2, projects: 3 };
@@ -41,7 +64,15 @@ export function baseText(base) {
 export function pairingsFor(text, jdText, approvals) {
   const an = analyze(jdText, text);
   return an.items.filter((it) => it.status !== 'matched' && it.status !== 'missing' && it.resumeForms?.length)
-    .map((it) => { const jobSays = longest(it.jdForms), youSay = it.resumeForms[0]; return { term: it.term, jobSays, youSay, kind: it.status, status: pairStatus(jobSays, youSay, approvals) }; });
+    .map((it) => { const jobSays = longest(it.jdForms), youSay = it.resumeForms[0]; return { term: it.term, jobSays, youSay, kind: it.status, status: pairStatus(jobSays, youSay, approvals) }; })
+    .filter((p) => honestPair(p.jobSays, p.youSay));
+}
+
+/** What a pairing would write on this base, or null when tune() could not place it (it would need a hand edit). */
+export function previewPair(base, jobSays, youSay) {
+  const parts = partsOf(unzip(base));
+  const res = applyOne(parts['word/document.xml'], parts['word/styles.xml'], jobSays, [youSay], new Set());
+  return res ? res.after : null;
 }
 
 /** Body paragraphs tagged with the section they sit in (null before the first heading). */
@@ -166,6 +197,8 @@ export function tune({ base, jdText, approvals = { approved: [], declined: [] },
       continue;
     }
     const rec = { term: it.term, importance: it.importance, jobSays, youSay: it.resumeForms[0], kind: it.status };
+    // A different product is not your wording for it: it stays a gap, never wrapped (rebuilds keep what was sent).
+    if (!fixed && !honestPair(jobSays, rec.youSay)) { report.gaps.push({ term: it.term, importance: it.importance, jobSays }); continue; }
     const st = fixed ? (pairStatus(jobSays, rec.youSay, fixed) === 'approved' ? 'approved' : 'declined') : pairStatus(jobSays, rec.youSay, approvals);
     if (st === 'pending') { report.pending.push(rec); continue; }
     if (st === 'declined') { if (!fixed) report.declined.push(rec); continue; }

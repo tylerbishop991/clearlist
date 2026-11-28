@@ -5,7 +5,7 @@ import path from 'node:path';
 import { loadBank } from '../resume/facts.js';
 import { trackPage, matchJob } from '../resume/tracks.js';
 import { buildDocx } from './build.js';
-import { tune, baseText, pairingsFor } from './tuner.js';
+import { tune, baseText, pairingsFor, previewPair } from './tuner.js';
 import { tailorForJob, TAILOR_MODEL } from './tailor.js';
 import { tuneFiles, sha256 } from './store.js';
 import { SetupError } from '../resume/claude.js';
@@ -312,25 +312,30 @@ export function tuneService({ dir, store, now = () => new Date().toISOString(), 
     if (!all.length) return { rows: [], postings: 0 };
     const approvals = files.approvals();
     const jobs = store.db.prepare(`SELECT description FROM sourced_jobs WHERE closed_at IS NULL AND description IS NOT NULL AND length(description) > 200 ORDER BY COALESCE(posted_at, first_seen_at) DESC LIMIT ?`).all(postings);
-    const texts = all.map((b) => { try { return { name: b.name, text: baseText(b.bytes) }; } catch { return null; } }).filter(Boolean);
+    const texts = all.map((b) => { try { return { name: b.name, bytes: b.bytes, text: baseText(b.bytes) }; } catch { return null; } }).filter(Boolean);
     const byKey = new Map();
+    const previews = new Map(); // base|pair -> what tune() would write there, or null
+    let read = 0;
     for (const j of jobs) {
       let jd; try { jd = textOf(j.description); } catch { continue; }
+      read += 1;
+      const seen = new Set(); // once per posting, however many versions use the pair
       for (const b of texts) {
-        const seen = new Set();
         for (const p of pairingsFor(b.text, jd, approvals)) {
           if (p.status !== 'pending') continue;
           const k = `${p.jobSays.toLowerCase()}|${p.youSay.toLowerCase()}`;
-          if (seen.has(k)) continue;
-          seen.add(k);
-          const row = byKey.get(k) || { jobSays: p.jobSays, youSay: p.youSay, postings: 0, versions: new Set() };
-          row.postings += 1; row.versions.add(b.name);
+          const pk = `${b.name}|${k}`;
+          if (!previews.has(pk)) { let after = null; try { after = previewPair(b.bytes, p.jobSays, p.youSay); } catch { after = null; } previews.set(pk, after); }
+          if (!previews.get(pk)) continue; // tune() could not place it on this version: not worth deciding here
+          const row = byKey.get(k) || { jobSays: p.jobSays, youSay: p.youSay, kind: p.kind, postings: 0, versions: new Set(), preview: previews.get(pk) };
+          row.versions.add(b.name);
+          if (!seen.has(k)) { seen.add(k); row.postings += 1; }
           byKey.set(k, row);
         }
       }
     }
-    const rows = [...byKey.values()].map((r) => ({ ...r, versions: [...r.versions] })).sort((a, b) => b.postings - a.postings || a.jobSays.localeCompare(b.jobSays)).slice(0, limit);
-    return { rows, postings: jobs.length };
+    const rows = [...byKey.values()].map((r) => ({ ...r, versions: [...r.versions] })).sort((a, b) => b.postings - a.postings || a.jobSays.localeCompare(b.jobSays));
+    return { rows: rows.slice(0, limit), more: Math.max(0, rows.length - limit), postings: read };
   }
 
   return { pairingQueue, setClaim, library, versions, bases, recommend, recommendMany, job, run, save, tailor, markUsed, markUsedFor, rebuild, sent, temp: files.temp, setPairing: files.setPairing, approvals: files.approvals, cleanup: files.cleanup };
