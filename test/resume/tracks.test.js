@@ -28,7 +28,7 @@ test('lines: added as proposed with code checks; approving binds the text and ci
   const { line } = addLine(b, { kind: 'bullet', roleId: 'qa', factIds: ['F1'], text: 'Led validation of about 1,000 network features migrated from C# to Java.' }, NOW);
   assert.equal(line.status, 'proposed');
   assert.match(line.checks.errors.join(), /claims more ownership/);
-  assert.throws(() => setLineStatus(b, line.id, 'approved', { now: NOW }), /has problems/, 'a line the checks refuse can't be approved as it is');
+  assert.throws(() => setLineStatus(b, line.id, 'approved', { now: NOW }), /has problems/, 'a line the checks refuse is not approved as it is');
   const ok = addLine(b, { kind: 'bullet', roleId: 'qa', factIds: ['F1'], text: b.facts[0].variants[0] }, NOW).line;
   setLineStatus(b, ok.id, 'approved', { now: NOW });
   assert.equal(approvalProblem(b, ok, NOW), null);
