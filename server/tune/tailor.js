@@ -34,18 +34,20 @@ const idOf = (x) => String(x).match(/^\s*[-*•]?\s*(L\d+)\b/i)?.[1]?.toUpperCas
 
 // Two lines that say the same thing. Measured on real pages: a bullet and its longer edited copy share
 // 93% of the shorter one's words; different bullets of the same job share under 30%. Only lines of the
-// same kind are compared (a summary naturally echoes the bullets), and a line under six content words
-// is too short to call a copy.
+// same kind are compared (a summary naturally echoes the bullets). A short line (under six content
+// words) counts as a copy only when every one of its words is in the other line.
 const SAME_WORDS = 0.7;
 const MIN_WORDS = 6;
 const STOP = new Set(['and', 'the', 'with', 'for', 'from', 'into', 'across', 'using', 'that', 'this', 'their', 'other', 'about', 'after', 'over']);
 const wordSet = (t) => new Set((String(t).toLowerCase().match(/[a-z0-9#+]+/g) || []).filter((w) => w.length > 2 && !STOP.has(w)));
 function overlap(a, b) {
   const A = wordSet(a), B = wordSet(b);
-  if (A.size < MIN_WORDS || B.size < MIN_WORDS) return 0;
+  const small = Math.min(A.size, B.size);
+  if (small < 3) return 0;
   let n = 0;
   for (const w of A) if (B.has(w)) n += 1;
-  return n / Math.min(A.size, B.size);
+  if (small < MIN_WORDS) return n === small ? 1 : 0;
+  return n / small;
 }
 // Two summary sentences naming three or more of the same tools read as one sentence said twice.
 const SAME_TOOLS = 3;
@@ -60,10 +62,9 @@ function repeats(bank, t, s, b) {
   if (pairs(s, copyOf) || pairs(b, copyOf)) return true;
   const tools = (txt) => new Set(findTools(txt, vocab).map((m) => m.canon.toLowerCase()));
   const sameTools = (x, y) => { const X = tools(x); return [...tools(y)].filter((w) => X.has(w)).length >= SAME_TOOLS; };
-  // A page you approved with two summary sentences sharing tools: that style is yours, so it isn't checked.
-  const approvedS = t.summaryIds || [];
-  if (approvedS.some((x, i) => approvedS.slice(i + 1).some((y) => sameTools(lines.get(x)?.text || '', lines.get(y)?.text || '')))) return false;
-  return pairs(s, sameTools);
+  // Tool-sharing summary pairs you approved are your style; the plan may not add more of them.
+  const count = (ids) => ids.reduce((n, x, i) => n + ids.slice(i + 1).filter((y) => sameTools(lines.get(x)?.text || '', lines.get(y)?.text || '')).length, 0);
+  return count(s) > count(t.summaryIds || []);
 }
 
 /** What the model sees: the page's lines and the other approved lines it may swap in, by id. */
@@ -118,10 +119,12 @@ export function applyPlan(bank, input, plan, now = new Date()) {
   if (count(b) !== count(bullets.map((l) => l.id))) return null;
   // The opening summary sentence says who you are: it stays first (a swapped-in opener can have no subject).
   // A plan that moves it keeps your approved summary as it is, and its bullet order still counts.
-  let notes = Array.isArray(plan.changes) ? plan.changes : [];
+  let notes = Array.isArray(plan?.changes) ? plan.changes : [];
   if (summary.length && s[0] !== summary[0].id) {
     s = summary.map((l) => l.id);
-    notes = notes.filter((c) => !/summary/i.test(String(c)));
+    // Keep only notes about bullets on the page: any other note may describe the summary change not made.
+    const onPage = new Set(b);
+    notes = notes.filter((c) => { const ids = String(c).match(/\bL\d+\b/g) || []; return ids.length && ids.every((id) => onPage.has(id)) && !/summary|opening|opener/i.test(String(c)); });
   }
   if (repeats(bank, t, s, b)) return null;
   const copy = { ...bank, tracks: (bank.tracks || []).map((x) => (x.id === t.id ? { ...x, summaryIds: s, bulletIds: b } : x)) };

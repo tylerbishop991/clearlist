@@ -135,10 +135,16 @@ test('quality rules: ids may carry their text; the opener stays first; a line an
   assert.equal(applyPlan(bank, input, { summary: sum, bullets: ['L3', copy, 'L5'], changes: [] }, NOW), null, 'a bullet beside its longer copy');
   assert.deepEqual(applyPlan(bank, input, { summary: sum, bullets: ['- l4', 'L3', 'L5'], changes: [] }, NOW)?.bulletIds, ['L4', 'L3', 'L5'], 'the row format the agent is shown ("- L8"), any case');
   // The opening sentence swapped out: your summary is kept as approved, the bullet order still applies.
-  const kept = applyPlan(bank, input, { summary: [opener], bullets: ['L4', 'L3', 'L5'], changes: ['Swapped the summary for L7', 'Jira first'] }, NOW);
+  const kept = applyPlan(bank, input, { summary: [opener], bullets: ['L4', 'L3', 'L5'], changes: ['Swapped the summary for L7', `Swapped ${opener} in for the Jira requirement`, 'Opening sentence now leads with Jira', 'Moved L4 up for Jira tracking'] }, NOW);
   assert.deepEqual(kept?.summaryIds, sum);
   assert.deepEqual(kept?.bulletIds, ['L4', 'L3', 'L5']);
-  assert.deepEqual(kept?.changes, ['Jira first'], 'no note about a summary change that did not happen');
+  assert.deepEqual(kept?.changes, ['Moved L4 up for Jira tracking'], 'only notes about bullets on the page; none describing the summary change not made');
+  // A short bullet beside its longer copy is still a copy.
+  // A short bullet beside its longer copy (L4: "Logged defects in Jira and tracked them to closure, …").
+  const shortCopy = add({ kind: 'bullet', roleId: 'qa', factIds: ['F5'], text: 'Logged defects in Jira.' });
+  const input2 = tailorInput(bank, 'qa', NOW);
+  assert.ok(input2.poolBullets.some((l) => l.id === shortCopy), 'the short line is offered');
+  assert.equal(applyPlan(bank, input2, { summary: sum, bullets: [shortCopy, 'L4', 'L5'], changes: [] }, NOW), null, 'a short bullet beside its longer copy');
   const call = (value) => tailorForJob({ bank, trackId: 'qa', job, llm: { call: async () => ({ value, usage: {} }) }, now: NOW });
   assert.equal((await call({ summary: sum, bullets: ['L3', copy, 'L5'], changes: ['x'] })).refused, true, 'a refused plan says so');
   assert.equal((await call({ summary: sum, bullets: ['L3', 'L4', 'L5'], changes: [] })).refused, false, 'an unchanged page is not a refusal');
@@ -167,10 +173,13 @@ test('summary rules: reordering sentences counts as a change; a swapped-in sente
   assert.deepEqual(re?.summaryIds, [first, plain, second]);
   assert.equal(re.moved, 2);
   // Your own approved page already pairs two tool-heavy sentences: that style is allowed.
-  input = page([first, echo]);
-  assert.deepEqual(applyPlan(bank, input, { summary: [first, echo], bullets: [...bul].reverse(), changes: [] }, NOW)?.summaryIds, [first, echo]);
+  input = page([first, echo, plain]);
+  assert.deepEqual(applyPlan(bank, input, { summary: [first, echo, plain], bullets: [...bul].reverse(), changes: [] }, NOW)?.summaryIds, [first, echo, plain]);
+  // ...but the plan may not add another such pair.
+  const third = add({ kind: 'summary', factIds: cites, text: 'Daily Jenkins, Jira and Kibana work across releases.' });
+  input = page([first, echo, plain]);
+  assert.equal(applyPlan(bank, input, { summary: [first, echo, third], bullets: bul, changes: [] }, NOW), null, 'a third sentence naming the same tools');
 });
-
 test('a line approved earlier but voided since is never offered or used', () => {
   const bank = bankWithFinalTrack(NOW);
   const extra = { ...bank.lines.find((l) => l.id === 'L3'), id: 'L90', text: 'Logged defects in Jira and fixed them.', status: 'approved', approval: { hash: 'stale' } };
