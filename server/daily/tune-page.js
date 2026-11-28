@@ -29,7 +29,7 @@ export function renderTuneBrief({ base, report }) {
     ? `<ul class="rhchg">${report.applied.map((a) => `<li><span>${esc(SECTION[a.section] || a.section)}</span>${a.kind === 'claimed' ? `Added <b>${esc(a.jobSays)}</b>: you said you have it` : `${esc(a.youSay)} → <b>${esc(a.jobSays)} (${esc(a.youSay)})</b>`}</li>`).join('')}</ul>`
     : '<p class="rhnote">No wording changes: the copy is your base résumé as it is.</p>';
   const pending = report.pending.length ? `<p class="rhnote">${plural(report.pending.length, 'pairing')} waiting for your one-time approval on the job page.</p>` : '';
-  const gaps = report.gaps.length ? `<p class="rhk">Gaps, not added · ${report.gaps.length}</p><p class="rhnote">Have one? Add it in Résumés as a fact, in your own words: then every version can use it.</p><div class="rhgaps">${report.gaps.map((g) => `<a class="tgap ${esc(g.importance)}" href="/resumes/add-skill?term=${encodeURIComponent(g.jobSays)}" title="I have this">${esc(g.jobSays)} +</a>`).join('')}</div>` : '';
+  const gaps = report.gaps.length ? `<p class="rhk">Gaps, not added · ${report.gaps.length}</p><p class="rhnote">Have one? Add it in Résumés as a fact, in your own words: then every version can use it.</p><div class="rhgaps">${report.gaps.map((g) => `<a class="tgap ${esc(g.importance)}" href="/resumes/add-skill?term=${encodeURIComponent(g.jobSays)}&amp;back=%2F" title="I have this">${esc(g.jobSays)} +</a>`).join('')}</div>` : '';
   return `<p class="rhk">Tuned ${esc(base.name)} · ${plural(report.applied.length, 'change')}</p>${changes}${check}${pending}${gaps}`;
 }
 
@@ -51,7 +51,7 @@ export function renderTuneResult({ base, report, job }) {
   const declined = report.declined.length ? `<section class="card tcard" aria-labelledby="t-dec"><h2 id="t-dec" class="cardh">Never used · ${report.declined.length}</h2>
 <ul class="tlist">${report.declined.map((p) => `<li><div>${says(p)}</div><div class="tbtns"><button class="ob sm" type="button" data-pair="approved" data-job="${esc(p.jobSays)}" data-resume="${esc(p.youSay)}">Approve instead</button></div></li>`).join('')}</ul></section>` : '';
   const gaps = `<section class="card tcard" aria-labelledby="t-gaps"><h2 id="t-gaps" class="cardh">Gaps · not added · ${report.gaps.length}</h2>
-${report.gaps.length ? `<p class="tnote">Nothing on this résumé supports these, so they stay off it. If you do have one, click it: it goes on your Skills line, for every job that asks.</p><div class="tchips">${report.gaps.map((g) => `<button type="button" class="tgap ${esc(g.importance)}" data-claim="${esc(g.jobSays)}" title="I have this">${esc(g.jobSays)}<small>${esc(IMPORTANCE[g.importance])} · I have this</small></button>`).join('')}</div>` : '<p class="tnote">None: the résumé supports every skill this job names.</p>'}
+${report.gaps.length ? `<p class="tnote">Nothing on this résumé supports these, so they stay off it. If you do have one, add it in Résumés as a fact in your own words: then every version can use it.</p><div class="tchips">${report.gaps.map((g) => `<a class="tgap ${esc(g.importance)}" href="/resumes/add-skill?term=${encodeURIComponent(g.jobSays)}${job ? `&amp;back=${encodeURIComponent(`/job/${encodeURIComponent(job.key)}`)}` : ''}" title="I have this">${esc(g.jobSays)}<small>${esc(IMPORTANCE[g.importance])} · I have this</small></a>`).join('')}</div>` : '<p class="tnote">None: the résumé supports every skill this job names.</p>'}
 ${report.already.length ? `<p class="tnote">Already in the job's words: ${esc(report.already.join(', '))}.</p>` : ''}</section>`;
   const app = job?.application;
   const usedNote = !job ? 'Pasted text: Mark as used keeps the record; copy its Résumé sent line into the application yourself.'
@@ -130,14 +130,6 @@ if (tform && tform.dataset.auto != null) tform.base.addEventListener('change', (
   retune('Tuned with ' + tform.base.selectedOptions[0].dataset.name);
 });
 if (out) out.addEventListener('click', async (e) => {
-  const claim = e.target.closest('[data-claim]');
-  if (claim) {
-    const have = claim.dataset.have !== 'no';
-    claim.disabled = true;
-    try { await post('/api/tune/claim', { text: claim.dataset.claim, have }); }
-    catch (err) { toast('Not saved: ' + err.message); claim.disabled = false; return; }
-    return retune(have ? 'Added: on your Skills line for every job that asks' : 'Taken off');
-  }
   const pair = e.target.closest('[data-pair]');
   if (pair) {
     pair.disabled = true;

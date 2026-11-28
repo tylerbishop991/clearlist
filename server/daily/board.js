@@ -4,6 +4,10 @@
 import { SETUP_CSS } from './setup.js';
 import { esc, safeUrl, monogram, pageLayout as layout, daysAgo, places, plural, shorten, SVG, evidence, reasonText, LEARN_JS } from './render.js';
 import { localDate } from '../matching/run.js';
+import { findTools } from '../resume/checks.js';
+
+/** The skill a requirement names that you could add as a fact (a known tool), or null: a degree or "good communication" isn't one. */
+const skillIn = (text) => findTools(String(text || ''))[0]?.canon || null;
 
 export const WHY = [
   ['experience', 'Experience asked', 'They want more years or a more senior title than you set.', (r) => /^(Years asked|Seniority):/i.test(r)],
@@ -236,7 +240,7 @@ function pane(r, i, now, ctx, { compact = false, part = 'main' } = {}) {
   const match = `<div class="tile matcht"><small>Match</small><div class="sm"><b class="f-${b.cls}">${n}</b>${rank ? `<span>#${rank} of ${ctx.shownN} today</span>` : ''}</div>${compact ? '' : '<p class="cap">How much of what this posting asks for your profile backs up, plus place and recency.</p>'}</div>`;
   const evid = reqs.length ? `<div class="tile s4 evid"><div class="eh"><small>What they ask, and your evidence</small><div class="tally"><span class="t sup">${count('sup')} supported</span>${count('part') ? `<span class="t part">${count('part')} partial</span>` : ''}${count('none') ? `<span class="t none">${count('none')} not evidenced</span>` : ''}</div></div>
 <div class="bar" aria-hidden="true">${reqs.map((q) => `<i class="${q.st}"></i>`).join('')}</div>
-<ol class="rq">${reqs.map((q) => `<li class="${q.st}"><span class="st">${{ sup: 'Supported', part: 'Partial', none: 'Not evidenced' }[q.st]}</span><div><b>${esc(shorten(q.text, 150))}</b><p>${q.quote ? `“${esc(shorten(q.note, 120))}”` : esc(q.note)}</p>${ctx.claimable && q.st === 'none' ? `<div class="rqclaim"><a class="ob" href="/resumes/add-skill?term=${encodeURIComponent(shorten(q.text, 80))}&amp;back=${encodeURIComponent(`/job/${r.dedupe_key ? encodeURIComponent(r.dedupe_key) : ''}`)}">I have this</a></div>` : ''}</div></li>`).slice(0, compact ? RQ_COMPACT : Infinity).join('')}</ol>
+<ol class="rq">${reqs.map((q) => `<li class="${q.st}"><span class="st">${{ sup: 'Supported', part: 'Partial', none: 'Not evidenced' }[q.st]}</span><div><b>${esc(shorten(q.text, 150))}</b><p>${q.quote ? `“${esc(shorten(q.note, 120))}”` : esc(q.note)}</p>${ctx.claimable && q.st === 'none' && skillIn(q.text) ? `<div class="rqclaim"><a class="ob" href="/resumes/add-skill?term=${encodeURIComponent(skillIn(q.text))}&amp;back=%2F">I have this</a></div>` : ''}</div></li>`).slice(0, compact ? RQ_COMPACT : Infinity).join('')}</ol>
 ${compact && reqs.length > RQ_COMPACT ? `<p class="cap rqmore"><a href="/job/${key}">${reqs.length - RQ_COMPACT} more on the full posting</a></p>` : ''}
 ${compact ? '' : '<p class="cap">“Not evidenced” means your profile doesn\'t show it yet, not that you can\'t do it.</p>'}</div>` : '';
   const prep = shown && (sup[0] || gap) ? `<div class="tile s2 prep"><small>For your application</small><div class="pp">${sup[0] ? `<div><b>Lead with</b><p>“${esc(shorten(sup[0].note, 110))}”, the evidence that covers the most of what they ask.</p></div>` : ''}${gap ? `<div><b>Address</b><p>${esc(shorten(gap.text, 80))}: ${esc(gap.note.charAt(0).toLowerCase() + gap.note.slice(1))}.</p></div>` : ''}</div></div>` : '';
@@ -484,31 +488,6 @@ async function hub(i, force) {
   } finally { if (hubDone[i] === base || hubDone[i] === undefined) out.removeAttribute('aria-busy'); }
 }
 root.addEventListener('change', (e) => { const s = e.target.closest('select[data-res-base]'); if (s) hub(cur, true); });
-// "I have this" on a requirement or a gap: kept for every job, added to the résumé's Skills line by
-// the tuner, and taken back with Undo. Rows that say the same thing on other cards follow.
-function claimRows(text, have) {
-  root.querySelectorAll('.rq button[data-claim]').forEach((b) => {
-    if (b.dataset.claim.toLowerCase() !== text.toLowerCase()) return;
-    const li = b.closest('li');
-    li.className = have ? 'sup' : 'none';
-    li.querySelector('.st').textContent = have ? 'Supported' : 'Not evidenced';
-    li.querySelector('div > p').textContent = have ? 'You said you have this' : 'Nothing on your profile mentions this yet';
-    b.textContent = have ? 'Undo' : 'I have this';
-    if (have) b.dataset.have = 'no'; else delete b.dataset.have;
-  });
-}
-root.addEventListener('click', async (e) => {
-  const b = e.target.closest('button[data-claim]'); if (!b || b.disabled) return;
-  const have = b.dataset.have !== 'no', text = b.dataset.claim;
-  b.disabled = true;
-  try { await post('/api/tune/claim', { text, have }); }
-  catch (err) { toast('Not saved: ' + err.message); b.disabled = false; return; }
-  b.disabled = false;
-  claimRows(text, have);
-  for (const k in hubDone) delete hubDone[k]; // every hub's tuned copy may change
-  hub(cur, true);
-  toast(have ? 'Added: it goes on your Skills line for every job that asks.' : 'Taken back.');
-});
 show(cur, 1);
 root.addEventListener('click', (e) => {
   const m = e.target.closest('[data-move]'); if (m) return show(cur + +m.dataset.move, +m.dataset.move);

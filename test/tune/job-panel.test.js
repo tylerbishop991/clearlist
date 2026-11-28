@@ -271,10 +271,10 @@ test('I have this: Today and the hub link to Résumés › Add a skill; claims n
   const AWS = 'Amazon Web Services';
   const key = C.key('Application Support Analyst');
   const today = (await C.get('/')).text;
-  assert.ok(today.includes(`<li class="none"><span class="st">Not evidenced</span><div><b>${AWS}</b><p>Nothing on your profile mentions this yet</p><div class="rqclaim"><a class="ob" href="/resumes/add-skill?term=Amazon%20Web%20Services&amp;back=`), 'a link, not a change in place');
+  assert.match(today, /<li class="none"><span class="st">Not evidenced<\/span><div><b>Amazon Web Services<\/b><p>Nothing on your profile mentions this yet<\/p><div class="rqclaim"><a class="ob" href="\/resumes\/add-skill\?term=[^"&]+&amp;back=%2F">I have this<\/a>/, 'a link to Add a skill, named as the tool, back to Today');
   assert.doesNotMatch(today, /data-claim=/, 'no claim button on Today');
   const brief = await call('/api/tune/brief', { base: 'support', job: key });
-  assert.match(brief.json.html, /<a class="tgap [a-z]+" href="\/resumes\/add-skill\?term=Amazon%20Web%20Services" title="I have this">Amazon Web Services \+<\/a>/);
+  assert.match(brief.json.html, /<a class="tgap [a-z]+" href="\/resumes\/add-skill\?term=Amazon%20Web%20Services&amp;back=%2F" title="I have this">Amazon Web Services \+<\/a>/);
   assert.equal((await call('/api/tune/claim', { text: AWS, have: true })).status, 410, 'adding a claim is gone: add a fact instead');
   // An old claim left in the store is not added to a copy any more.
   const svc = tuneService({ dir: C.dir, store: C.store, now: () => NOW, env: {} });
@@ -317,7 +317,7 @@ test('Résumés tab: each résumé as it reads with a download, the skills you s
   const saved = (await call('/api/tune/save', { base: 'support', job: C.key('Application Support Analyst') })).json;
   tuneService({ dir: C.dir, store: C.store, now: () => NOW, env: {} }).markUsed(saved.id);
   r = await C.get('/resumes');
-  assert.match(r.text, /Skills you said you have, to settle · 1[^]*<span>Amazon Web Services<\/span><small>2026-11-21<\/small><a class="cb sm" href="\/resumes\/add-skill\?term=Amazon%20Web%20Services">Add as a fact<\/a><button type="button" class="ob" data-unclaim="Amazon Web Services">Drop<\/button>/);
+  assert.match(r.text, /Skills you said you have, to settle · 1[^]*<span>Amazon Web Services<\/span><small>2026-11-21<\/small><a class="cb sm" href="\/resumes\/add-skill\?term=Amazon%20Web%20Services&amp;claim=1">Add as a fact<\/a><button type="button" class="ob" data-unclaim="Amazon Web Services">Drop<\/button>/);
   assert.match(r.text, /Copies you sent · 1[^]*<b>Application Support Analyst<\/b> at Acme<small>Nov 21, 2026 · App Support \[[0-9a-f]{6}\][^<]*<\/small><\/div><a class="ob" href="\/tune\/rebuild\/[a-f0-9]{16}">Download<\/a>/);
   assert.match(r.text, /post\('\/api\/tune\/claim', \{ text: b\.dataset\.unclaim, have: false \}\)/, 'Undo sends the take-back');
 });
