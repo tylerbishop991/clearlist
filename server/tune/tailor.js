@@ -51,20 +51,33 @@ function overlap(a, b) {
 }
 // Two summary sentences naming three or more of the same tools read as one sentence said twice.
 const SAME_TOOLS = 3;
-/** Whether the new layout repeats itself in a pair that wasn't already on the approved page. */
+// The exact test: two lines of the same kind make the same claim when every fact one cites is cited by
+// the other (a line and its rewording for another version). On a real bank this finds every duplicate
+// pair and none on any page you approved. YEARS is a shared stand-in, not a claim.
+const claims = (l) => (l?.factIds || []).filter((f) => f !== 'YEARS');
+export function sameClaim(x, y) {
+  if (!x || !y || x.kind !== y.kind) return false;
+  const a = claims(x), c = claims(y);
+  const within = (p, q) => p.length > 0 && p.every((f) => q.includes(f));
+  return within(a, c) || within(c, a);
+}
+/** Why the new layout repeats itself (in a pair that wasn't already on the approved page), or null. */
 function repeats(bank, t, s, b) {
   const lines = byId(bank);
   const was = new Set([...t.summaryIds || [], ...t.bulletIds || []]);
   const vocab = vocabFor(bank);
   const fresh = (x, y) => !was.has(x) || !was.has(y);
-  const pairs = (ids, test) => ids.some((x, i) => ids.slice(i + 1).some((y) => fresh(x, y) && test(lines.get(x)?.text || '', lines.get(y)?.text || '')));
-  const copyOf = (x, y) => overlap(x, y) >= SAME_WORDS;
-  if (pairs(s, copyOf) || pairs(b, copyOf)) return true;
-  const tools = (txt) => new Set(findTools(txt, vocab).map((m) => m.canon.toLowerCase()));
-  const sameTools = (x, y) => { const X = tools(x); return [...tools(y)].filter((w) => X.has(w)).length >= SAME_TOOLS; };
+  const find = (ids, test) => { for (const [i, x] of ids.entries()) for (const y of ids.slice(i + 1)) if (fresh(x, y) && test(lines.get(x), lines.get(y))) return [x, y]; return null; };
+  const twin = find([...s, ...b], sameClaim);
+  if (twin) return `${twin[0]} and ${twin[1]} make the same claim (they cite the same facts)`;
+  // A net for lines without fact links: near-identical wording.
+  const copy = find(s, (x, y) => overlap(x?.text, y?.text) >= SAME_WORDS) || find(b, (x, y) => overlap(x?.text, y?.text) >= SAME_WORDS);
+  if (copy) return `${copy[0]} and ${copy[1]} say nearly the same words`;
+  const tools = (txt) => new Set(findTools(txt || '', vocab).map((m) => m.canon.toLowerCase()));
+  const sameTools = (x, y) => { const X = tools(x?.text); return [...tools(y?.text)].filter((w) => X.has(w)).length >= SAME_TOOLS; };
   // Tool-sharing summary pairs you approved are your style; the plan may not add more of them.
-  const count = (ids) => ids.reduce((n, x, i) => n + ids.slice(i + 1).filter((y) => sameTools(lines.get(x)?.text || '', lines.get(y)?.text || '')).length, 0);
-  return count(s) > count(t.summaryIds || []);
+  const count = (ids) => ids.reduce((n, x, i) => n + ids.slice(i + 1).filter((y) => sameTools(lines.get(x), lines.get(y))).length, 0);
+  return count(s) > count(t.summaryIds || []) ? 'two summary sentences list the same three tools' : null;
 }
 
 /** What the model sees: the page's lines and the other approved lines it may swap in, by id. */
@@ -91,11 +104,14 @@ export function tailorInput(bank, trackId, now = new Date()) {
 /** The user message for the model. */
 export function tailorAsk(input, job) {
   const { summary, bullets, poolBullets, poolSummary, roleName } = input;
-  const row = (l) => `- ${l.id} [${roleName(l)}]: ${l.text}`;
+  // A pool line that rewords one on the page is marked, so the model swaps it rather than adding it.
+  const onPage = [...summary, ...bullets];
+  const twin = (l) => { const p = onPage.find((x) => sameClaim(x, l)); return p ? ` (same claim as ${p.id}: only as a swap for it)` : ''; };
+  const row = (l) => `- ${l.id} [${roleName(l)}]: ${l.text}${poolBullets.includes(l) ? twin(l) : ''}`;
   const posting = String(job.description || '').replace(/\s+\n/g, '\n').slice(0, 7000);
   return [`Job posting: ${job.title || ''}${job.company ? ` at ${job.company}` : ''}`, '---', posting, '---', '',
     'Summary sentences on the page now, in order:', ...summary.map((l) => `- ${l.id}: ${l.text}`),
-    poolSummary.length ? 'Other approved summary lines you may swap in:' : 'No other approved summary lines.', ...poolSummary.map((l) => `- ${l.id}: ${l.text}`), '',
+    poolSummary.length ? 'Other approved summary lines you may swap in:' : 'No other approved summary lines.', ...poolSummary.map((l) => `- ${l.id}: ${l.text}${twin(l)}`), '',
     'Bullets on the page now, in order:', ...bullets.map(row),
     poolBullets.length ? 'Other approved bullets you may swap in (same job and section only):' : 'No other approved bullets.', ...poolBullets.map(row)].join('\n');
 }
@@ -106,17 +122,24 @@ export function tailorAsk(input, job) {
  * and the page stays as it was. Returns { summaryIds, bulletIds, changes, moved, swapped } or null.
  */
 export function applyPlan(bank, input, plan, now = new Date()) {
+  return checkPlan(bank, input, plan, now).plan || null;
+}
+
+/** The same check, with the reason a plan was refused: { plan } | { why } | { unchanged: true }. */
+export function checkPlan(bank, input, plan, now = new Date()) {
   const { t, summary, bullets, poolBullets, poolSummary } = input;
   const lines = byId(bank);
   const allowedB = new Set([...bullets, ...poolBullets].map((l) => l.id));
   const allowedS = new Set([...summary, ...poolSummary].map((l) => l.id));
   const b = Array.isArray(plan?.bullets) ? plan.bullets.map(idOf) : [];
   let s = Array.isArray(plan?.summary) ? plan.summary.map(idOf) : [];
-  if (b.length !== bullets.length || new Set(b).size !== b.length || !b.every((id) => allowedB.has(id))) return null;
-  if (s.length !== summary.length || new Set(s).size !== s.length || !s.every((id) => allowedS.has(id))) return null;
+  const unknown = [...b.filter((id) => !allowedB.has(id)), ...s.filter((id) => !allowedS.has(id))];
+  if (unknown.length) return { why: `${unknown.slice(0, 3).join(', ')} ${unknown.length > 1 ? 'are' : 'is'} not a line you may use there` };
+  if (b.length !== bullets.length || s.length !== summary.length) return { why: `the page needs exactly ${bullets.length} bullets and ${summary.length} summary sentences` };
+  if (new Set(b).size !== b.length || new Set(s).size !== s.length) return { why: 'a line is listed twice' };
   // Same number of bullets in every job and section.
   const count = (ids) => { const m = new Map(); for (const id of ids) { const k = slot(lines.get(id)); m.set(k, (m.get(k) || 0) + 1); } return [...m].sort().join(';'); };
-  if (count(b) !== count(bullets.map((l) => l.id))) return null;
+  if (count(b) !== count(bullets.map((l) => l.id))) return { why: 'each job and section must keep its own number of bullets' };
   // The opening summary sentence says who you are: it stays first (a swapped-in opener can have no subject).
   // A plan that moves it keeps your approved summary as it is, and its bullet order still counts.
   let notes = Array.isArray(plan?.changes) ? plan.changes : [];
@@ -126,29 +149,36 @@ export function applyPlan(bank, input, plan, now = new Date()) {
     const onPage = new Set(b);
     notes = notes.filter((c) => { const ids = String(c).match(/\bL\d+\b/g) || []; return ids.length && ids.every((id) => onPage.has(id)) && !/summary|opening|opener/i.test(String(c)); });
   }
-  if (repeats(bank, t, s, b)) return null;
+  const twice = repeats(bank, t, s, b);
+  if (twice) return { why: twice };
   const copy = { ...bank, tracks: (bank.tracks || []).map((x) => (x.id === t.id ? { ...x, summaryIds: s, bulletIds: b } : x)) };
   let before, after, check;
-  try { before = trackPage(bank, t.id, { preview: true, now }).model; check = trackPage(copy, t.id, { preview: true, now }); after = check.model; } catch { return null; }
+  try { before = trackPage(bank, t.id, { preview: true, now }).model; check = trackPage(copy, t.id, { preview: true, now }); after = check.model; } catch (err) { return { why: `the page could not be built (${String(err.message).slice(0, 120)})` }; }
   // The new layout must pass every page rule (no voided line, no broken "only true next to" pair, no draft text).
-  if ((check.problems || []).length || /\[DRAFT /.test(pageText(after))) return null;
-  if (estimateLines(after) > Math.max(PAGE_LINES, estimateLines(before))) return null; // never runs over a page it fit on
+  if ((check.problems || []).length || /\[DRAFT /.test(pageText(after))) return { why: `the page breaks a rule: ${String((check.problems || [])[0] || 'a draft line').slice(0, 160)}` };
+  if (estimateLines(after) > Math.max(PAGE_LINES, estimateLines(before))) return { why: 'the page would run longer than it is now' }; // never runs over a page it fit on
   const was = new Set([...t.summaryIds || [], ...t.bulletIds || []]);
   const swapped = [...s, ...b].filter((id) => !was.has(id)).map((id) => lines.get(id).text);
   // Summary sentences that changed place count as moves too.
   const moved = b.filter((id, i) => was.has(id) && (t.bulletIds || [])[i] !== id).length + s.filter((id, i) => was.has(id) && (t.summaryIds || [])[i] !== id).length;
-  if (!moved && !swapped.length) return null; // nothing changed: the approved page as it is
-  return { summaryIds: s, bulletIds: b, model: after, changes: notes.map((c) => String(c).slice(0, 240)).slice(0, 12), moved, swapped };
+  if (!moved && !swapped.length) return { unchanged: true }; // nothing changed: the approved page as it is
+  return { plan: { summaryIds: s, bulletIds: b, model: after, changes: notes.map((c) => String(c).slice(0, 240)).slice(0, 12), moved, swapped } };
 }
 
 /** Run it: one Haiku call, then the checks above. Throws only on setup or call errors. */
 export async function tailorForJob({ bank, trackId, job, llm, now = new Date() }) {
   const input = tailorInput(bank, trackId, now);
-  const user = tailorAsk(input, job);
-  const { value, usage } = await llm.call('tailor', { skill: tailorPrompt(), bank: 'You are re-ranking an approved résumé for one job. The page and the posting are in the message below.', user, schema: TAILOR_SCHEMA, effort: AGENTS.tailor.effort, maxTokens: 2000, timeoutMs: 90 * 1000 });
-  const plan = applyPlan(bank, input, value, now);
+  const ask = tailorAsk(input, job);
+  const call = (user) => llm.call('tailor', { skill: tailorPrompt(), bank: 'You are re-ranking an approved résumé for one job. The page and the posting are in the message below.', user, schema: TAILOR_SCHEMA, effort: AGENTS.tailor.effort, maxTokens: 2000, timeoutMs: 90 * 1000 });
+  let { value, usage } = await call(ask);
+  let out = checkPlan(bank, input, value, now);
+  // A refused plan gets one more try, told exactly what broke; the code checks the second answer the same way.
+  let tries = 1;
+  if (out.why) {
+    tries = 2;
+    ({ value, usage } = await call(`${ask}\n\nYour previous answer was refused because ${out.why}. Answer again with the same rules.`));
+    out = checkPlan(bank, input, value, now);
+  }
   // No plan because it broke a rule is not the same as "the page already fits": say which.
-  const same = (got, want) => Array.isArray(got) && got.map(idOf).join() === want.map((l) => l.id).join();
-  const refused = !plan && !(same(value?.summary, input.summary) && same(value?.bullets, input.bullets));
-  return { plan, usage, kept: !plan, refused };
+  return { plan: out.plan || null, usage, kept: !out.plan, refused: Boolean(out.why), why: out.why || null, tries };
 }

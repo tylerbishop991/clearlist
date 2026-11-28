@@ -198,9 +198,9 @@ export function tuneService({ dir, store, now = () => new Date().toISOString(), 
     if (!fallback) {
       try {
         client = llm({ model: TAILOR_MODEL, capUsd: 0.5 });
-        let refused = false;
-        ({ plan, refused } = await tailorForJob({ bank: l.bank, trackId: base.id, job: j, llm: client, now: new Date(now()) }));
-        if (refused) fallback = 'the order the tailoring agent suggested broke a page rule, so your approved order is kept';
+        let refused = false, why = null;
+        ({ plan, refused, why } = await tailorForJob({ bank: l.bank, trackId: base.id, job: j, llm: client, now: new Date(now()) }));
+        if (refused) fallback = `the tailoring agent's order broke a page rule twice (${why}), so your approved order is kept`;
       } catch (err) {
         // Not signed in or not installed is something to fix, not a reason to send an untailored copy.
         if (err instanceof SetupError) throw bad(String(err.message), 503);

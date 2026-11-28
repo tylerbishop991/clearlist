@@ -150,6 +150,39 @@ test('quality rules: ids may carry their text; the opener stays first; a line an
   assert.equal((await call({ summary: sum, bullets: ['L3', 'L4', 'L5'], changes: [] })).refused, false, 'an unchanged page is not a refusal');
 });
 
+test('same claim by facts: a rewording in other words is caught, marked for the agent, and a refused plan is retried once with the reason', async () => {
+  const { addLine, setLineStatus } = await import('../../server/resume/lines.js');
+  const { sameClaim } = await import('../../server/tune/tailor.js');
+  const bank = bankWithFinalTrack(NOW);
+  const add = (spec) => { const { line } = addLine(bank, spec, NOW); setLineStatus(bank, line.id, 'approved', { now: NOW }); return line.id; };
+  const l4 = bank.lines.find((l) => l.id === 'L4');
+  // Same fact, different words: word overlap alone would let it through.
+  const reworded = add({ kind: 'bullet', roleId: 'qa', factIds: l4.factIds, text: 'Tracked Jira tickets until each one was resolved.' });
+  const other = add({ kind: 'bullet', roleId: 'qa', factIds: ['F6'], text: 'Wrote SQL in Oracle SQL Developer to compare output tables between runs.' });
+  const L = new Map(bank.lines.map((l) => [l.id, l]));
+  assert.equal(sameClaim(L.get('L4'), L.get(reworded)), true);
+  assert.equal(sameClaim(L.get('L4'), L.get(other)), false);
+  assert.equal(sameClaim(L.get('L2'), L.get('L3')), false, 'a summary and a bullet are never compared');
+  const input = tailorInput(bank, 'qa', NOW);
+  const sum = input.summary.map((l) => l.id);
+  assert.equal(applyPlan(bank, input, { summary: sum, bullets: [reworded, 'L4', 'L5'], changes: [] }, NOW), null, 'the same claim twice');
+  assert.deepEqual(applyPlan(bank, input, { summary: sum, bullets: ['L3', reworded, 'L5'], changes: [] }, NOW)?.bulletIds, ['L3', reworded, 'L5'], 'as a swap for its twin it is fine');
+  const ask = tailorAsk(input, job);
+  assert.ok(ask.includes(`${reworded} [`) && ask.includes('(same claim as L4: only as a swap for it)'), 'the agent is told which lines are twins');
+  assert.ok(!new RegExp(`${other} \\[[^\\n]*same claim`).test(ask));
+  // First answer breaks a rule, the retry is told why and is checked the same way.
+  const asks = [];
+  const answers = [{ summary: sum, bullets: [reworded, 'L4', 'L5'], changes: [] }, { summary: sum, bullets: ['L4', 'L3', 'L5'], changes: ['Jira first: L4'] }];
+  const r = await tailorForJob({ bank, trackId: 'qa', job, llm: { call: async (step, req) => { asks.push(req.user); return { value: answers.shift(), usage: {} }; } }, now: NOW });
+  assert.equal(r.tries, 2);
+  assert.deepEqual(r.plan?.bulletIds, ['L4', 'L3', 'L5']);
+  assert.equal(r.refused, false);
+  assert.match(asks[1], /previous answer was refused because .*same claim/);
+  // Two refusals in a row: the page stays, with the reason.
+  const twice = await tailorForJob({ bank, trackId: 'qa', job, llm: { call: async () => ({ value: { summary: sum, bullets: [reworded, 'L4', 'L5'], changes: [] }, usage: {} }) }, now: NOW });
+  assert.equal(twice.plan, null); assert.equal(twice.refused, true); assert.match(twice.why, /same claim/);
+});
+
 test('summary rules: reordering sentences counts as a change; a swapped-in sentence repeating three tools is refused unless your page already does', async () => {
   const { addLine, setLineStatus } = await import('../../server/resume/lines.js');
   const bank = bankWithFinalTrack(NOW);
