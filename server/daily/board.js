@@ -1,6 +1,7 @@
 // Jobs, the clean board: a calm list of every open job (Wellfound-like rows) beside a personal
 // panel that explains, for this person, why jobs did not reach Today: experience, place, age or
 // ghost signs, role, score. Each reason is a filter on the list.
+import { SETUP_CSS } from './setup.js';
 import { esc, safeUrl, monogram, pageLayout as layout, daysAgo, places, plural, shorten, SVG, evidence, reasonText, LEARN_JS } from './render.js';
 import { localDate } from '../matching/run.js';
 
@@ -404,14 +405,16 @@ ${p.today != null ? `<p>${p.today ? `${p.today} of today's jobs ${p.today === 1 
 }
 const undoLine = (r) => (r ? `<p class="lnundo" role="status">${r.mode === 'hide' ? 'Hiding' : 'Showing fewer'} ${esc(r.label)} now. <button type="button" class="ob quiet" data-learn="undo" data-trait="${esc(r.id)}">Undo</button> <a href="/settings#lh">Change in Settings</a></p>` : '');
 
-export function renderTodayFocus({ status, nav, now, nonce, rows, ctx, counts, due = [], learn = {} }) {
+export function renderTodayFocus({ status, nav, now, nonce, rows, ctx, counts, due = [], learn = {}, setup = '' }) {
+  // Until setup is done, the next step sits at the top of Today (server/daily/setup.js).
+  const setupBlock = setup ? `<style nonce="${nonce}">${SETUP_CSS}</style>${setup}` : '';
   const pattern = learn.pattern || null;
   const learnJs = pattern || learn.recent ? `\n${LEARN_JS}` : '';
   if (!rows.length) {
     const msg = !counts ? 'No results yet. The daily run fills this page each morning.'
       : `Nothing left to decide today. ${counts.hidden} jobs were filtered out; Done has what you decided.`;
     const body = `<div class="board today2"><header class="tdhead"><div><h1>Today</h1><p>${esc(dayName(now))}</p></div></header>
-${undoLine(learn.recent)}${noticed(pattern, 'top')}${followUps(due, now)}<div class="tdempty"><p>${esc(msg)}</p><p><a href="/done">See Done</a> · <a href="/jobs">Browse all jobs</a></p></div></div>`;
+${setupBlock}${undoLine(learn.recent)}${noticed(pattern, 'top')}${followUps(due, now)}<div class="tdempty"><p>${esc(msg)}</p><p><a href="/done">See Done</a> · <a href="/jobs">Browse all jobs</a></p></div></div>`;
     const script = `${due.length ? FOLLOW_UP_JS : ''}${learnJs}`;
     return layout({ title: 'Today', active: '/', status, nav, now, body, nonce, theme: 'clean', script });
   }
@@ -423,7 +426,7 @@ ${undoLine(learn.recent)}${noticed(pattern, 'top')}${followUps(due, now)}<div cl
   const body = `<div class="board today2" data-start="${start}">
 <header class="tdhead"><div><h1>Today</h1><p><span>${esc(dayName(now))}</span> · <b class="num" data-left>${left}</b> to decide · <a href="/done">Done</a> · <a href="/filtered">Filtered out</a></p></div>
 <div class="prog" role="group" aria-label="Today's jobs">${dash}</div><div class="prog2" aria-hidden="true">${rows.map((r, i) => `<i class="b-${bandOf(r.score).cls}${r.action ? ` ${DASH[r.action] || ''}` : ''}${i === start ? ' on' : ''}"></i>`).join('')}</div></header>
-${undoLine(learn.recent)}${noticed(pattern, 'top')}<div class="tdwrap">${followUps(due, now)}<div class="tdcard">${panes}</div>
+${setupBlock}${undoLine(learn.recent)}${noticed(pattern, 'top')}<div class="tdwrap">${followUps(due, now)}<div class="tdcard">${panes}</div>
 <div class="tdrail">${noticed(pattern, 'rail')}${rows.map((r, i) => pane(r, i, now, ctx, { compact: true, part: 'side' })).join('')}
 <aside class="tdnext" aria-label="Up next"><small>Up next</small><ol>${next}</ol><p class="cap tdend" hidden>That's the last one today.</p></aside></div></div>
 <nav class="tdnav" aria-label="Move between jobs"><button type="button" class="ob" data-move="-1">← Previous</button><span class="kb">j / k move · a applied · s save · n not for me · u undo</span><button type="button" class="ob" data-move="1">Next job →</button></nav>

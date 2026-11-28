@@ -61,7 +61,7 @@ export function tuneService({ dir, store, now = () => new Date().toISOString(), 
   function loaded() {
     let where;
     try { where = bankDir({ dir, settings: settings(), env }); } catch { where = null; }
-    if (!where) return { bank: null, bases: [], problem: 'No résumé bank found. Clearlist looks for the résumé agent\'s resume/bank.json in settings.resumeDir, CLEARLIST_RESUME_DIR, the data folder, or clearlist-resume beside it.' };
+    if (!where) return { bank: null, bases: [], problem: 'No résumé yet. Start in Résumés: upload yours, and confirm what Clearlist reads from it.' };
     let key;
     try {
       const st = fs.statSync(path.join(where, 'resume', 'bank.json'));

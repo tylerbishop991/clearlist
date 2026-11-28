@@ -27,6 +27,7 @@ import { profileFromBank } from '../matching/profile-from-bank.js';
 import { loadBank } from '../resume/facts.js';
 import { activeProfile, bankFolder, profileSources, profileHash } from '../active-profile.js';
 import { createRescorer } from './rescore.js';
+import { setupState, setupCard } from './setup.js';
 import { wantsStore } from '../wants-store.js';
 import { applyWants, seedWants } from '../matching/wants.js';
 import { renderWants } from './wants-page.js';
@@ -303,6 +304,14 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
       return json(res, 200, { ok: true, source: active.source, shown: null, warning: `Switched, but jobs were not re-checked: ${err.message}` });
     }
   }
+  /** Where setup stands, from what exists (server/daily/setup.js). Never throws. */
+  function setupModel() {
+    let bank = null, saved = null, finalVersions = 0;
+    try { bank = loadBank(bankWhere()); } catch { bank = null; }
+    try { saved = wants.load(); } catch { saved = null; }
+    try { finalVersions = tuner.bases().bases.length; } catch { finalVersions = 0; }
+    return setupState({ bank, wants: saved, active: currentProfile(), finalVersions });
+  }
   function profileModel() {
     const { profile, problem, source, fallback } = currentProfile();
     let want = 'file';
@@ -346,7 +355,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     const jobs = store.db.prepare('SELECT COUNT(*) AS n FROM sourced_jobs').get().n;
     const runs = store.db.prepare('SELECT COUNT(*) AS n FROM sourcing_runs').get().n;
     const shown = store.matchResults().filter((r) => r.status === 'shown').length;
-    return { profileOk: !!profile, profileProblem: problem, jobs, runs, shown };
+    return { profileOk: !!profile, profileProblem: problem, jobs, runs, shown, setup: setupModel() };
   }
   // Facts read from each posting itself (so nothing on the page is guessed): summary, degree wording, deadline.
   function postingFacts(rows, texts) {
@@ -833,7 +842,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
           const recs = tuner.recommendMany(rows.slice(0, 40), { nearest: true });
           for (const r of rows) r.pick = recs.get(r.dedupe_key) || null;
         } catch { bases = []; }
-        return html(renderTodayFocus({ ...page, rows, ctx: { ...paneCtx(rows), bases, claims, claimable: true }, counts: today.counts, due, learn: learnModel() }));
+        return html(renderTodayFocus({ ...page, rows, ctx: { ...paneCtx(rows), bases, claims, claimable: true }, counts: today.counts, due, learn: learnModel(), setup: setupCard(setupModel()) }));
       }
       if (url.pathname === '/done') return html(renderDone({ ...page, done: today.done, saved: today.shown.filter((r) => r.action?.action === 'saved'), decidedEarlier: today.decidedEarlier }));
       if (url.pathname === '/filtered') return html(renderFiltered({ ...page, ...filteredModel() }));

@@ -1,0 +1,49 @@
+// Setting up (onboarding spec, step 3): where a person stands, worked out from what exists, so it
+// is right for a brand-new install and for someone whose data skipped onboarding alike. Today shows
+// the next unfinished step until setup is done; Jobs, Companies and the daily collection are never
+// blocked.
+import { esc } from './render.js';
+
+/**
+ * @param {{ bank: object|null, wants: object|null, active: { profile: object|null, source: string, fallback: object|null }, finalVersions: number }} s
+ * @returns {{ steps: { id: string, title: string, text: string, href: string, done: boolean, optional?: boolean }[], done: boolean, next: object|null }}
+ */
+export function setupState({ bank, wants, active, finalVersions = 0 }) {
+  const facts = (bank?.facts || []).filter((f) => f?.status === 'confirmed' && f.kind !== 'exclusion');
+  const roles = (bank?.roles || []).filter((r) => r?.status === 'confirmed');
+  const anyRead = Boolean(bank?.original?.file) || (bank?.facts || []).length > 0;
+  // Someone already matching on their own profile file has said what they want there.
+  const fileInUse = Boolean(active?.profile) && active.source === 'file' && !active.fallback;
+  const steps = [
+    { id: 'resume', title: 'Upload your résumé', text: 'Paste it or drop a Word file. Clearlist reads it into facts, each quoting your words.', href: '/resumes', done: anyRead },
+    { id: 'confirm', title: 'Confirm what was read', text: 'Your jobs and the facts under them. Only what you confirm is ever used.', href: '/resumes/original', done: roles.length > 0 && facts.length > 0 },
+    { id: 'wants', title: 'Say what you want', text: 'Role types, places, pay floor and limits: what only you know.', href: '/profile/wants', done: Boolean(wants) || fileInUse },
+    { id: 'profile', title: 'Turn on job matching', text: 'Check the profile built from your résumé and use it. Today fills from it.', href: '/profile/from-resume', done: Boolean(active?.profile) },
+    { id: 'version', title: 'Make your first version', text: 'A résumé for the roles you want, written from your facts, approved line by line.', href: '/resumes', done: finalVersions > 0, optional: true },
+  ];
+  const required = steps.filter((s) => !s.optional);
+  const done = required.every((s) => s.done);
+  return { steps, done, next: steps.find((s) => !s.done) || null };
+}
+
+/** The setup card for the top of Today, or '' once setup is done. */
+export function setupCard(state) {
+  if (!state || state.done) return '';
+  const items = state.steps.map((s) => `<li class="su${s.done ? ' done' : ''}${s === state.next ? ' next' : ''}"><span class="sun" aria-hidden="true">${s.done ? '✓' : ''}</span><div><b>${esc(s.title)}</b>${s.optional ? ' <small>(optional)</small>' : ''}${s === state.next ? `<p>${esc(s.text)}</p><a class="cb" href="${esc(s.href)}">${esc(s.title)}</a>` : ''}</div>${s.done ? '<span class="vh">done</span>' : ''}</li>`).join('');
+  return `<section class="setup" aria-labelledby="su-h"><h2 id="su-h">Finish setting up</h2><p>A few steps, all in Résumés and Profile. Jobs and Companies work already.</p><ol>${items}</ol></section>`;
+}
+
+export const SETUP_CSS = `
+.setup { background:#FFFFFF; border:1px solid #E4E6EB; border-radius:14px; padding:16px 18px; margin:0 0 16px; color:#101114; }
+.setup h2 { margin:0 0 4px; font:700 20px/1.25 var(--sans); text-wrap:balance; }
+.setup > p { margin:0 0 10px; color:#4A4F5C; font-size:14px; text-wrap:pretty; }
+.setup ol { list-style:none; margin:0; padding:0; display:grid; gap:6px; }
+.setup .su { display:flex; gap:10px; align-items:flex-start; padding:8px 10px; border-radius:10px; font-size:14px; }
+.setup .su.next { background:#F4F5F7; }
+.setup .su.done b { color:#5A5F6B; text-decoration:line-through; text-decoration-color:#B8BCC6; }
+.setup .sun { flex:none; width:22px; height:22px; border-radius:999px; border:1.5px solid #B8BCC6; display:inline-flex; align-items:center; justify-content:center; font-size:12px; color:#FFFFFF; }
+.setup .su.done .sun { background:#0F6B47; border-color:#0F6B47; }
+.setup .su.next .sun { border-color:#101114; }
+.setup .su p { margin:4px 0 8px; color:#4A4F5C; text-wrap:pretty; }
+.setup .su small { color:#5A5F6B; }
+`;

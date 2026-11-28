@@ -150,13 +150,13 @@ ${closed.length ? `<section class="sec"><div class="label">Closed</div><ul class
 
 // ---------- Welcome ----------
 export function renderWelcome({ status, nav, now, nonce, model }) {
-  const { profileOk, profileProblem, jobs, runs, shown } = model;
+  const { jobs, runs, shown, setup } = model;
   const step = (n, done, title, text, link) => `<li class="step paper${done ? ' done' : ''}"><span class="stepn">${n}</span><div><h2>${title}</h2><p>${text}</p>${link || ''}</div>${done ? '<span class="status ap">Done</span>' : '<span class="status sv">To do</span>'}</li>`;
-  const body = `<div class="page-h"><p class="lede">Welcome to your desk.</p><p>Three things make Clearlist work. Here is where each one stands.</p></div>
+  const body = `<div class="page-h"><p class="lede">Welcome to your desk.</p><p>Set up in order: each step is in Résumés or Profile, and each one says where it stands.</p></div>
 <ol class="steps">
-${step(1, profileOk, 'Your profile', profileOk ? 'Found and readable: matching scores every posting against it.' : esc(profileProblem || 'Not found yet.'), '<a href="/profile">Open your profile</a>')}
-${step(2, jobs > 0, 'Jobs collected', jobs > 0 ? `<span class="num">${jobs}</span> postings stored from DFW employers' own job boards.` : 'The daily run has not collected any jobs yet.', '<a href="/companies">See the employers</a>')}
-${step(3, shown > 0, 'Your first desk', shown > 0 ? `<span class="num">${shown}</span> jobs are waiting on today's desk.` : `No desk yet. ${runs ? 'The next daily run fills it.' : 'It fills after the first daily run.'}`, '<a href="/">Go to today\'s desk</a>')}
+${(setup?.steps || []).map((s, i) => step(i + 1, s.done, esc(s.title) + (s.optional ? ' <small>(optional)</small>' : ''), esc(s.text), `<a href="${esc(s.href)}">${esc(s.title)}</a>`)).join('\n')}
+${step((setup?.steps.length || 0) + 1, jobs > 0, 'Jobs collected', jobs > 0 ? `<span class="num">${jobs}</span> postings stored from DFW employers' own job boards.` : 'The daily run has not collected any jobs yet.', '<a href="/companies">See the employers</a>')}
+${step((setup?.steps.length || 0) + 2, shown > 0, 'Your first desk', shown > 0 ? `<span class="num">${shown}</span> jobs are waiting on today's desk.` : `No desk yet. ${runs ? 'The next daily run fills it.' : 'It fills after the first daily run.'}`, '<a href="/">Go to today\'s desk</a>')}
 </ol>`;
   return layout({ title: 'Welcome', active: '/welcome', status, nav, now, body, nonce, theme: 'clean' });
 }

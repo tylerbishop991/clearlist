@@ -216,7 +216,7 @@ test('no résumé bank: the job page and Today still work, and say where résum�
   const B = await boot({ bank: false });
   const j = await B.get(`/job/${encodeURIComponent(B.key('QA Analyst'))}`);
   assert.equal(j.status, 200);
-  assert.match(j.text, /id="resume"[\s\S]*No résumé bank found/);
+  assert.match(j.text, /id="resume"[\s\S]*No résumé yet/);
   assert.doesNotMatch(j.text, /data-tune/);
   const t = await B.get('/');
   assert.equal(t.status, 200);

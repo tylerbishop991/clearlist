@@ -46,7 +46,7 @@ test('bases: only the résumé agent\'s final pages, found next to the data or b
   assert.equal(bankDir({ dir: path.join(dir, 'nope'), settings: { resumeDir: dir }, env: {} }), dir);
   assert.equal(bankDir({ dir: path.join(dir, 'nope'), settings: {}, env: {} }), null);
   const empty = tuneService({ dir: path.join(dir, 'nope'), store, now: () => NOW, env: {} }).bases();
-  assert.match(empty.problem, /No résumé bank found/);
+  assert.match(empty.problem, /No résumé yet/);
 });
 
 test('save, mark used, rebuild: a small record, Résumé sent filled, the copy deleted, the exact file rebuilt', () => {
