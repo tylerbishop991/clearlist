@@ -590,6 +590,5 @@ test('Fill the gaps: the page opens from Résumés; Not really is remembered and
   assert.deepEqual(b.dismissedGaps, ['splunk']);
   assert.ok(!b.facts.some((f) => f.kind === 'exclusion' && (f.tools || []).includes('Splunk')), 'no exclusion: no score penalty');
   assert.equal((await C.req('POST', '/api/resume/dismiss-gap', { term: '' })).status, 400);
-  const added = await C.req('GET', '/resumes/gaps?added=Splunk');
-  assert.match(added.text, /<b>Added Splunk\.<\/b>/);
+  assert.doesNotMatch((await C.req('GET', '/resumes/gaps?added=Kubernetes')).text, /Added Kubernetes/, 'nothing claims an add from the address bar');
 });

@@ -33,7 +33,7 @@ import { applyWants, seedWants } from '../matching/wants.js';
 import { renderWants } from './wants-page.js';
 import { renderAddSkill, backPath } from './add-skill-page.js';
 import { renderGaps } from './gaps-page.js';
-import { gapQuestions } from '../resume/gaps.js';
+import { gapQuestions, bankTools } from '../resume/gaps.js';
 import { skillsModel } from './skills-model.js';
 import { profileStore } from '../profile-store.js';
 import { copilotApplied, copilotPending, importCopilot } from '../sourcing/copilot-import.js';
@@ -907,17 +907,17 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
       if (url.pathname === '/profile/from-resume') return html(renderProfilePreview({ ...page, model: profilePreviewModel() }));
       if (url.pathname === '/profile/wants') return html(renderWants({ ...page, model: wantsModel() }));
       if (url.pathname === '/resumes/gaps') {
-        let questions = [], roles = [], versions = [], problem = null;
+        let questions = [], roles = [], versions = [], problem = null, dismissedAny = false;
         try {
           const w = shop(); const st = w.state();
           roles = st.roles.filter((r) => r.status === 'confirmed');
           versions = st.tracks.map((t) => ({ id: t.id, name: t.name }));
           const g = w.grade();
-          if (!g && versions.length) problem = 'Still reading your job postings: reload in a few seconds.';
-          questions = gapQuestions(g, versions, { dismissed: st.dismissedGaps || [] });
+          if (!g && versions.length) problem = 'Still reading your job postings: reload in a few seconds. If this stays, your job list has no postings for these versions yet.';
+          questions = gapQuestions(g, versions, { dismissed: st.dismissedGaps || [], ...bankTools(loadBank(bankWhere())) });
+          dismissedAny = (st.dismissedGaps || []).length > 0;
         } catch (err) { problem = err.message; }
-        const added = String(url.searchParams.get('added') || '').split('|').map((s) => s.trim()).filter(Boolean).slice(0, 8);
-        return html(renderGaps({ ...page, model: { questions, roles, added, versions, problem } }));
+        return html(renderGaps({ ...page, model: { questions, roles, problem, dismissedAny } }));
       }
       if (url.pathname === '/resumes/add-skill') {
         let roles = [], problem = null;

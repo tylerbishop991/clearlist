@@ -4,6 +4,7 @@
 // as a whole. The two AI steps (reading notes into facts, drafting lines) run in the background
 // under the bank lock with a cost cap, and report what they spent.
 import { headerOf } from './header.js';
+import { gapKey } from './gaps.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadBank, saveBank, setStatus, quoteProblems, metadataProblems, conflicts, shapeProblems, excludedTools, squash, usable } from './facts.js';
@@ -394,9 +395,9 @@ export function workshop({ dir, llm, propose, draft, suggest = null, terms = nul
 
   /** "Not really" on a gap question: never asked again. Not an exclusion, so it costs nothing in matching. */
   const dismissGap = (term) => change((bank) => {
-    const t = typeof term === 'string' ? term.replace(/\s+/g, ' ').trim().slice(0, 80) : '';
-    if (!t) throw bad('which skill?');
-    bank.dismissedGaps = [...new Set([...(Array.isArray(bank.dismissedGaps) ? bank.dismissedGaps : []), t.toLowerCase()])];
+    const t = typeof term === 'string' ? term.replace(/\s+/g, ' ').trim() : '';
+    if (!t || t.length > 300) throw bad('which skill?');
+    bank.dismissedGaps = [...new Set([...(Array.isArray(bank.dismissedGaps) ? bank.dismissedGaps : []), gapKey(t)])];
   });
 
   const approve = (trackId) => change((bank) => {

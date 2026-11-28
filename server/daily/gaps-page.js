@@ -23,17 +23,16 @@ const CSS = `
 `;
 
 export function renderGaps({ status, nav, now, nonce, model }) {
-  const { questions, roles, added, versions, problem } = model;
+  const { questions, roles, problem, dismissedAny } = model;
   const roleOpts = roles.map((r) => `<option value="${esc(r.id)}">${esc(r.title)}, ${esc(r.employer)}</option>`).join('');
-  const items = questions.map((q, i) => `<li data-term="${esc(q.term)}"><h2>${esc(q.term)}</h2><p class="why">Required in ${plural(q.postings, 'posting')} for ${esc(q.versions.join(', '))}.</p>
-<form data-gap><label for="g-t${i}">What did you do with it? In your own words, as you'd say it in an interview.</label><textarea id="g-t${i}" name="text" maxlength="300" placeholder="For example: Used it to … on …"></textarea>
-<div class="row"><label>Where<select name="roleId">${roleOpts}</select></label><label>How often<select name="often"><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="occasionally" selected>Occasionally</option><option value="a few times">A few times</option></select></label></div>
+  const items = questions.map((q, i) => `<li data-term="${esc(q.term)}" data-versions="${esc(q.versions.map((v) => v.name).join(', '))}"><h2>${esc(q.term)}</h2><p class="why">Required in ${plural(q.postings, 'posting')} for ${esc(q.versions.map((v) => v.name).join(', '))}.</p>
+<form data-gap><label for="g-t${i}">What did you do with it? In your own words, as you'd say it in an interview.</label><textarea id="g-t${i}" name="text" maxlength="300" placeholder="For example: Used ${esc(q.term.split(/\s+or\s+/i)[0])} to … on …"></textarea>
+<div class="row"><label>Where<select name="roleId">${roleOpts || '<option value="">Confirm a job or school in What we read first</option>'}</select></label><label>How often<select name="often"><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="occasionally" selected>Occasionally</option><option value="a few times">A few times</option></select></label></div>
 <div class="btns"><button class="cb sm" type="submit"${roles.length ? '' : ' disabled'}>I've used it: add it</button><button class="ob sm" type="button" data-notreally>Not really</button></div></form></li>`).join('');
-  const after = added.length ? `<div class="done"><b>Added ${esc(added.join(', '))}.</b> These versions could use ${added.length === 1 ? 'it' : 'them'}: ${versions.map((v) => `<a href="/resumes/version/${esc(encodeURIComponent(v.id))}#postings">${esc(v.name)}</a>`).join(', ')}. Add a skill to a version's Skills line there in one click, or rewrite the version.</div>` : '';
   const body = `<div class="fg"><h1>Fill the gaps</h1>
 <p class="lede">The skills your target postings require most that none of your confirmed facts shows yet. Only answer the ones you've really used; <b>Not really</b> hides a question for good and never lowers your scores.</p>
-${problem ? `<p class="note">${esc(problem)}</p>` : ''}${questions.length ? `<ol>${items}</ol>` : problem ? '' : '<p class="lede">No gaps to ask about right now: your facts cover what your target postings require, or there aren\'t enough postings yet.</p>'}${after}
-<p class="note">Questions come from real postings in your job list (five or more per version), counted in code. At most eight at a time.</p></div>`;
+${problem ? `<p class="note">${esc(problem)}</p>` : ''}${questions.length ? `<ol>${items}</ol>` : problem ? '' : `<p class="lede">${dismissedAny ? 'No more questions right now: the rest are ones you said Not really to, or your facts already cover them.' : 'No gaps to ask about right now: your facts cover the skills your target postings require most.'}</p>`}
+<p class="note">Questions come from real postings in your job list that match each version, counted in code. At most eight at a time.</p></div>`;
   return layout({ title: 'Fill the gaps', active: '/resumes', status, nav, now, body: `<style nonce="${nonce}">${CSS}</style>${body}`, nonce, theme: 'clean', script: JS });
 }
 
@@ -42,10 +41,11 @@ document.addEventListener('submit', async (e) => {
   const f = e.target.closest('form[data-gap]'); if (!f) return;
   e.preventDefault();
   const li = f.closest('li'), b = f.querySelector('button[type=submit]'); b.disabled = true;
-  try { await post('/api/resume/skill', { term: li.dataset.term, text: f.elements.text.value, roleId: f.elements.roleId.value, often: f.elements.often.value }); }
+  let r;
+  try { r = await post('/api/resume/skill', { term: li.dataset.term, text: f.elements.text.value, roleId: f.elements.roleId.value, often: f.elements.often.value }); }
   catch (err) { toast('Not added: ' + err.message); b.disabled = false; return; }
-  const u = new URL(location.href); const a = (u.searchParams.get('added') || '').split('|').filter(Boolean); a.push(li.dataset.term); u.searchParams.set('added', a.join('|'));
-  location.href = u.pathname + u.search;
+  store.set('clearlist.toast', { msg: (r.existed ? r.tool + ' was already in your confirmed facts.' : 'Added ' + r.tool + ' to your confirmed facts.') + ' Open ' + li.dataset.versions + ' to put it on the Skills line.' });
+  location.reload();
 });
 document.addEventListener('click', async (e) => {
   const n = e.target.closest('button[data-notreally]'); if (!n) return;

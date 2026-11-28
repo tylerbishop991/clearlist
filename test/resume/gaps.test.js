@@ -10,9 +10,18 @@ test('gap questions: summed across versions, ranked by postings × versions, dis
   const versions = [{ id: 'qa', name: 'Backend QA' }, { id: 'app', name: 'App Support' }];
   const q = gapQuestions(grade, versions, { dismissed: ['itil'] });
   assert.deepEqual(q.map((x) => x.term), ['Splunk', 'Selenium', 'Docker'], 'Splunk helps two versions (18 × 2) before Selenium (12 × 1)');
-  assert.deepEqual(q[0].versions, ['Backend QA', 'App Support']);
+  assert.deepEqual(q[0].versions.map((v) => v.name), ['Backend QA', 'App Support']);
   assert.equal(q[0].postings, 18);
   const many = { tracks: { qa: { gaps: Array.from({ length: 20 }, (_, i) => ({ term: `T${i}`, postings: 20 - i })) } } };
   assert.equal(gapQuestions(many, [{ id: 'qa', name: 'QA' }]).length, MAX_QUESTIONS);
   assert.deepEqual(gapQuestions(null, versions), []);
+});
+
+test('either-or in any order is one question; answered and excluded ones are not asked', () => {
+  const grade = { tracks: { qa: { gaps: [{ term: 'Oracle SQL or MySQL', postings: 5 }, { term: 'MySQL or Oracle SQL', postings: 4 }, { term: 'Splunk', postings: 9 }, { term: 'Kubernetes', postings: 3 }] } } };
+  const v = [{ id: 'qa', name: 'QA' }];
+  const q = gapQuestions(grade, v, { have: new Set(['splunk']), excluded: new Set(['kubernetes']) });
+  assert.deepEqual(q.map((x) => x.postings), [9]);
+  assert.equal(q.length, 1, 'one either-or question, Splunk answered, Kubernetes excluded');
+  assert.deepEqual(gapQuestions(grade, v, { dismissed: ['mysql or oracle sql'], have: new Set(['splunk']), excluded: new Set(['kubernetes']) }), [], 'a dismissal holds whatever the order');
 });
