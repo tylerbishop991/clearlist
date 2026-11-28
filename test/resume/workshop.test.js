@@ -577,3 +577,19 @@ test('Add to Skills line: either-or and broader-name chips resolve to what your 
   if (r2.status === 400) assert.match(r2.json().error, /would break the Skills line|already/);
   assert.ok(long.bank().tracks[0].skillsIds.includes(skillsId) || r2.status === 200);
 });
+
+test('Fill the gaps: the page opens from Résumés; Not really is remembered and is not an exclusion', async () => {
+  const C = await boot();
+  const tab = (await C.req('GET', '/resumes')).text;
+  assert.match(tab, /<a class="ob" href="\/resumes\/gaps">Fill the gaps<\/a>/);
+  const page = await C.req('GET', '/resumes/gaps');
+  assert.equal(page.status, 200);
+  assert.doesNotMatch(page.text, /\sstyle="/);
+  assert.equal((await C.req('POST', '/api/resume/dismiss-gap', { term: 'Splunk' })).status, 200);
+  const b = C.bank();
+  assert.deepEqual(b.dismissedGaps, ['splunk']);
+  assert.ok(!b.facts.some((f) => f.kind === 'exclusion' && (f.tools || []).includes('Splunk')), 'no exclusion: no score penalty');
+  assert.equal((await C.req('POST', '/api/resume/dismiss-gap', { term: '' })).status, 400);
+  const added = await C.req('GET', '/resumes/gaps?added=Splunk');
+  assert.match(added.text, /<b>Added Splunk\.<\/b>/);
+});

@@ -32,6 +32,8 @@ import { wantsStore } from '../wants-store.js';
 import { applyWants, seedWants } from '../matching/wants.js';
 import { renderWants } from './wants-page.js';
 import { renderAddSkill, backPath } from './add-skill-page.js';
+import { renderGaps } from './gaps-page.js';
+import { gapQuestions } from '../resume/gaps.js';
 import { skillsModel } from './skills-model.js';
 import { profileStore } from '../profile-store.js';
 import { copilotApplied, copilotPending, importCopilot } from '../sourcing/copilot-import.js';
@@ -653,6 +655,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     else if (op === 'notes') return json(res, 200, { ok: true, ...w.addNotes(body.text) });
     else if (op === 'suggestion') w.dropSuggestion(body.name);
     else if (op === 'show-skill') return json(res, 200, { ok: true, ...w.showSkill(body.track, body.term) });
+    else if (op === 'dismiss-gap') w.dismissGap(body.term);
     else if (op === 'run') return json(res, 200, { ok: true, run: w.start(body.kind, { name: body.name, targets: body.targets, replace: typeof body.replace === 'string' ? body.replace : null, track: typeof body.track === 'string' ? body.track : null }) });
     else if (op === 'upload') return json(res, 200, { ok: true, ...w.upload({ text: body.text, docx: body.docx }) });
     else if (op === 'confirm-all') return json(res, 200, { ok: true, ...w.confirmAll() });
@@ -788,7 +791,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         if (url.pathname === '/api/learned') return await postLearned(req, res);
         const tm = url.pathname.match(/^[/]api[/]tune(?:[/](save|tailor|pairing|used|brief|claim))?$/);
         if (tm) return await postTune(req, res, tm[1] || 'run');
-        const rm = url.pathname.match(/^[/]api[/]resume[/](goals|identity|role|skill|fact|line|reword|page|notes|run|upload|confirm-all|suggestion|show-skill)$/);
+        const rm = url.pathname.match(/^[/]api[/]resume[/](goals|identity|role|skill|fact|line|reword|page|notes|run|upload|confirm-all|suggestion|show-skill|dismiss-gap)$/);
         if (rm) { const out = await postResume(req, res, rm[1]); rescorer.request('résumé'); return out; }
         return send(res, 404, 'text/plain', 'not found');
       }
@@ -903,6 +906,19 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
       if (url.pathname === '/profile') return html(renderProfile({ ...page, model: profileModel() }));
       if (url.pathname === '/profile/from-resume') return html(renderProfilePreview({ ...page, model: profilePreviewModel() }));
       if (url.pathname === '/profile/wants') return html(renderWants({ ...page, model: wantsModel() }));
+      if (url.pathname === '/resumes/gaps') {
+        let questions = [], roles = [], versions = [], problem = null;
+        try {
+          const w = shop(); const st = w.state();
+          roles = st.roles.filter((r) => r.status === 'confirmed');
+          versions = st.tracks.map((t) => ({ id: t.id, name: t.name }));
+          const g = w.grade();
+          if (!g && versions.length) problem = 'Still reading your job postings: reload in a few seconds.';
+          questions = gapQuestions(g, versions, { dismissed: st.dismissedGaps || [] });
+        } catch (err) { problem = err.message; }
+        const added = String(url.searchParams.get('added') || '').split('|').map((s) => s.trim()).filter(Boolean).slice(0, 8);
+        return html(renderGaps({ ...page, model: { questions, roles, added, versions, problem } }));
+      }
       if (url.pathname === '/resumes/add-skill') {
         let roles = [], problem = null;
         try { roles = shop().state().roles.filter((r) => r.status === 'confirmed'); } catch (err) { problem = err.message; }

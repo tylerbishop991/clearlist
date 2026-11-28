@@ -183,7 +183,7 @@ export function workshop({ dir, llm, propose, draft, suggest = null, terms = nul
       return { id: t.id, name: t.name, why: t.why || '', targets: t.targets || [], ok: p.ok, approved: p.pageApproved, todo: p.problems, lineIds: lineIdsOf(t), model: p.model, words: pageWords(bank, t.id, now()) };
     });
     return { identity: bank.identity, goals: bank.goals || { targetRoles: [], notes: '' }, roles: bank.roles, facts, lines, tracks,
-      conflicts: conflicts(bank).map((c) => c.problem), notes: knownSources(dir).map((f) => path.basename(f)), run, shape: shapeProblems(bank), suggested: Array.isArray(bank.suggested?.list) ? bank.suggested.list.filter((x) => typeof x?.name === 'string' && Array.isArray(x.targets)) : [] };
+      conflicts: conflicts(bank).map((c) => c.problem), notes: knownSources(dir).map((f) => path.basename(f)), run, shape: shapeProblems(bank), dismissedGaps: Array.isArray(bank.dismissedGaps) ? bank.dismissedGaps : [], suggested: Array.isArray(bank.suggested?.list) ? bank.suggested.list.filter((x) => typeof x?.name === 'string' && Array.isArray(x.targets)) : [] };
   }
 
   /** Load, change, save: refused while a paid run holds the bank. */
@@ -390,6 +390,13 @@ export function workshop({ dir, llm, propose, draft, suggest = null, terms = nul
     if (out.line.checks?.errors?.length) throw bad(`adding ${word} would break the Skills line: ${out.line.checks.errors.join('; ')}`);
     t.skillsIds = target ? ids.map((x) => (x === target.id ? out.line.id : x)) : [...ids, out.line.id];
     return { id: out.line.id, tool: word };
+  });
+
+  /** "Not really" on a gap question: never asked again. Not an exclusion, so it costs nothing in matching. */
+  const dismissGap = (term) => change((bank) => {
+    const t = typeof term === 'string' ? term.replace(/\s+/g, ' ').trim().slice(0, 80) : '';
+    if (!t) throw bad('which skill?');
+    bank.dismissedGaps = [...new Set([...(Array.isArray(bank.dismissedGaps) ? bank.dismissedGaps : []), t.toLowerCase()])];
   });
 
   const approve = (trackId) => change((bank) => {
@@ -711,5 +718,5 @@ export function workshop({ dir, llm, propose, draft, suggest = null, terms = nul
     change((bank) => { if (bank.suggested?.list) bank.suggested.list = bank.suggested.list.filter((x) => String(x?.name || '').toLowerCase() !== name.trim().toLowerCase()); });
   }
 
-  return { showSkill, dropSuggestion, grade, gradeSettled, reviews, state, setIdentity, setRole, addSkill, setGoals, setFact, setLine, confirmAll, reword, approve, addNotes, upload, original, compare, start, get run() { return run; } };
+  return { dismissGap, showSkill, dropSuggestion, grade, gradeSettled, reviews, state, setIdentity, setRole, addSkill, setGoals, setFact, setLine, confirmAll, reword, approve, addNotes, upload, original, compare, start, get run() { return run; } };
 }

@@ -112,6 +112,7 @@ export function renderResumes({ status, nav, now, nonce, model }) {
   const todo = tracks.reduce((n, t) => n + (progress[t.id]?.todo || 0), 0);
   const stats = [[`${finals}/${tracks.length}`, 'versions final', finals === tracks.length && tracks.length ? 'ok' : ''], [String(todo), 'lines to decide', todo ? 'warn' : 'ok'],
     [String(sent.length), 'copies sent', '']];
+  const gapsLink = tracks.length ? `<p class="rnote"><a class="ob" href="/resumes/gaps">Fill the gaps</a> The skills your target postings ask for most that your facts don't show yet: answer the ones you've really used.</p>` : '';
   const grid = `<div class="rgrid">${tracks.map((t) => versionCard(t, progress[t.id], model.grade?.tracks?.[t.id], model.reviews?.[t.id], model.results?.byVersion?.[t.id])).join('')}${newVersionCard(model.run, model.suggested || [], Boolean(model.canSuggest))}</div>${library.problem && !tracks.length ? `<p class="rnote">${esc(library.problem)}</p>` : ''}`;
   // Old "I have this" claims: no longer added to copies. Each becomes a fact in your own words, or goes.
   const claimed = library.claimed.length ? `<section class="card" aria-labelledby="r-claims"><h2 id="r-claims" class="cardh">Skills you said you have, to settle · ${library.claimed.length}</h2>
@@ -124,7 +125,7 @@ ${sent.length > 50 ? '<p class="rnote">Showing the newest 50.</p>' : ''}${sent.l
 <div class="rhero"><div><h1>Résumés</h1><p class="sub">Your versions, each one beside your original. Open one to go through it line by line.</p></div><a class="cb" href="#new" data-focus-new>${ICON.plus}New version</a></div>
 <dl class="rstats">${stats.map(([n, l, c]) => `<div class="${c}"><dt>${esc(l)}</dt><dd class="num">${esc(n)}</dd></div>`).join('')}</dl>
 ${model.run && model.run.kind === 'propose' && model.run.state === 'done' && !model.toConfirm && model.readAny && !/to decide/.test(model.run.message || '') ? '' : runCard(model.run, model.run && model.run.state !== 'running' ? costNote(model.run) : '')}
-<div class="rlayout"><div class="rmain"><h2 class="rsech">Your versions</h2>${grid}${claimed}${sentList}${old}${copilot.problem ? `<p class="rnote">Older Resume Copilot copies: ${esc(copilot.problem)}</p>` : ''}</div>
+<div class="rlayout"><div class="rmain"><h2 class="rsech">Your versions</h2>${grid}${gapsLink}${claimed}${sentList}${old}${copilot.problem ? `<p class="rnote">Older Resume Copilot copies: ${esc(copilot.problem)}</p>` : ''}</div>
 <aside class="raside" aria-label="Your original and your details">${originalCard(model.original, model.toConfirm || 0, model.readAny !== false)}${detailsCard(model.identity)}</aside></div></div>`;
   return layout({ title: 'Résumés', active: '/resumes', status, nav, now, body, nonce, theme: 'clean', script: JS });
 }
