@@ -153,3 +153,34 @@ export async function draftTracks({ bank: previous, llm, now = new Date(), onSte
   if ((value.tracks || []).length > room) notes.push(`${(value.tracks || []).length - room} more track(s) proposed than you have room for (at most ${maxTracks(bank)})`);
   return { bank, tracks: made, added, notes, usage };
 }
+
+export const SUGGEST_SCHEMA = obj({
+  suggestions: { type: 'array', items: obj({ name: str, targets: ids, why: str }) },
+});
+const clip = (v, n) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
+
+/**
+ * Which versions to make (onboarding spec, step 5): the writer looks at your confirmed facts and
+ * suggests 2 to 4 versions, each a name, the job titles it aims at and one line on why. It writes
+ * nothing: each version you tick is written on its own, later. Suggestions are checked here: names
+ * and titles trimmed, versions you already have left out.
+ * @returns {Promise<{ suggestions: { name: string, targets: string[], why: string }[], usage: object }>}
+ */
+export async function suggestTracks({ bank, llm, now = new Date() }) {
+  if (citable(bank, now).size <= 1) throw Object.assign(new Error('no confirmed facts yet: confirm your facts first'), { status: 400 });
+  const have = new Set((bank.tracks || []).map((t) => squash(t.name)));
+  const user = `Suggest which versions this person should have (use writer-choosing-tracks). Write no résumé lines: only, for each version, its name (short, like "App Support"), the job titles it aims at as postings write them, and in "why" one plain sentence on what it leads with. ${have.size ? `They already have: ${[...have].join(', ')}; suggest only others. ` : ''}Two to four suggestions, only for families the facts genuinely support.`;
+  const { value, usage } = await llm.call('suggest', { skill: writerPrompt(), bank: draftContext(bank, now), user, schema: SUGGEST_SCHEMA, effort: 'medium', maxTokens: 2000 });
+  const seen = new Set();
+  const suggestions = [];
+  for (const s of value?.suggestions || []) {
+    const name = clip(s?.name, 60);
+    if (!name || have.has(squash(name)) || seen.has(squash(name))) continue;
+    const targets = [...new Set((Array.isArray(s.targets) ? s.targets : []).map((t) => clip(t, 80)).filter(Boolean))].slice(0, 8);
+    if (!targets.length) continue;
+    seen.add(squash(name));
+    suggestions.push({ name, targets, why: clip(s.why, 300) });
+    if (suggestions.length >= 4) break;
+  }
+  return { suggestions, usage };
+}

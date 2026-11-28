@@ -155,7 +155,7 @@ const lineIdsOf = (t) => [t.headlineId, ...(t.summaryIds || []), ...(t.bulletIds
  * @param {{ dir: string, llm?: () => object, propose?: Function, draft?: Function, now?: () => Date }} o
  *   dir: the folder holding resume/bank.json. llm/propose/draft are injected so tests need no API.
  */
-export function workshop({ dir, llm, propose, draft, terms = null, postings = null, now = () => new Date() }) {
+export function workshop({ dir, llm, propose, draft, suggest = null, terms = null, postings = null, now = () => new Date() }) {
   let graded = null; // { key, at, value }
   let run = null; // the AI step in progress or last finished: { kind, state, message, spent, at }
 
@@ -183,7 +183,7 @@ export function workshop({ dir, llm, propose, draft, terms = null, postings = nu
       return { id: t.id, name: t.name, why: t.why || '', targets: t.targets || [], ok: p.ok, approved: p.pageApproved, todo: p.problems, lineIds: lineIdsOf(t), model: p.model, words: pageWords(bank, t.id, now()) };
     });
     return { identity: bank.identity, goals: bank.goals || { targetRoles: [], notes: '' }, roles: bank.roles, facts, lines, tracks,
-      conflicts: conflicts(bank).map((c) => c.problem), notes: knownSources(dir).map((f) => path.basename(f)), run, shape: shapeProblems(bank) };
+      conflicts: conflicts(bank).map((c) => c.problem), notes: knownSources(dir).map((f) => path.basename(f)), run, shape: shapeProblems(bank), suggested: Array.isArray(bank.suggested?.list) ? bank.suggested.list : [] };
   }
 
   /** Load, change, save: refused while a paid run holds the bank. */
@@ -520,7 +520,8 @@ export function workshop({ dir, llm, propose, draft, terms = null, postings = nu
   /** Start an AI step in the background; the page polls state().run. One at a time, under the lock. */
   function start(kind, { cap = 2.5, name = '', targets = [], replace = null, track = null } = {}) {
     if (kind === 'review') return startReview(track, cap);
-    if (!['propose', 'draft', 'version'].includes(kind)) throw bad('which step?');
+    if (!['propose', 'draft', 'version', 'suggest'].includes(kind)) throw bad('which step?');
+    if (kind === 'suggest' && !suggest) throw bad('suggestions are not set up here');
     let only = null;
     if (kind === 'version' && replace) {
       // Rewrite an existing version (for example one that came out short): same name, same titles.
@@ -546,7 +547,7 @@ export function workshop({ dir, llm, propose, draft, terms = null, postings = nu
     if (kind === 'draft' && !(bank0.goals?.targetRoles || []).length) throw bad('say which roles you are aiming for first');
     if (only && !only.replace && (bank0.tracks || []).some((x) => x.name.toLowerCase() === only.name.toLowerCase())) throw bad(`you already have a version named ${only.name}`);
     const steps = STEPS[kind] || STEPS.version;
-    run = { kind, name: only?.name || null, replace: only?.replace || null, step: steps[0], state: 'running', message: kind === 'propose' ? 'Reading your résumé and notes…' : only ? `${only.replace ? 'Rewriting' : 'Writing'} the ${only.name} version…` : 'Drafting résumés…', spent: 0, at: now().toISOString(), track: null };
+    run = { kind, name: only?.name || null, replace: only?.replace || null, step: steps[0], state: 'running', message: kind === 'suggest' ? 'Choosing which versions fit you…' : kind === 'propose' ? 'Reading your résumé and notes…' : only ? `${only.replace ? 'Rewriting' : 'Writing'} the ${only.name} version…` : 'Drafting résumés…', spent: 0, at: now().toISOString(), track: null };
     const mine = run;
     (async () => {
       let client = null;
@@ -555,7 +556,13 @@ export function workshop({ dir, llm, propose, draft, terms = null, postings = nu
           const bank = loadBank(dir);
           client = llm({ capUsd: cap });
           mine.step = steps[1];
-          if (kind === 'propose') {
+          if (kind === 'suggest') {
+            const out = await suggest({ bank, llm: client, now: now() });
+            const b2 = loadBank(dir);
+            b2.suggested = { at: now().toISOString(), list: out.suggestions };
+            saveBank(dir, b2);
+            mine.message = out.suggestions.length ? `${out.suggestions.length} version(s) suggested: pick the ones to write.` : 'No new versions to suggest: your facts are covered by the versions you have.';
+          } else if (kind === 'propose') {
             const out = await propose({ sources: readSources(knownSources(dir)), llm: client, previous: bank });
             saveBank(dir, out.bank);
             mine.message = `${out.added} new fact(s) to review${out.conflicts?.length ? `; ${out.conflicts.length} for you to decide` : ''}.`;
@@ -566,6 +573,7 @@ export function workshop({ dir, llm, propose, draft, terms = null, postings = nu
             // How the result prints: the line estimate the version page shows.
             if (out.tracks[0]) { try { const pg = trackPage(out.bank, out.tracks[0], { preview: true, now: now() }); mine.fit = { lines: estimateLines(pg.model), pageLines: PAGE_LINES }; } catch { /* no fit line */ } }
             mine.track = out.tracks[0] || null;
+            if (only?.name && out.tracks.length) { const b3 = loadBank(dir); if (b3.suggested?.list) { b3.suggested.list = b3.suggested.list.filter((x) => x.name.toLowerCase() !== only.name.toLowerCase()); saveBank(dir, b3); } }
             const n = out.added === 1 ? '1 new line' : `${out.added} new lines`;
             mine.message = only ? (out.tracks.length ? `${only.name} is ready: ${n} to review.` : `No ${only.name} version came back: ${out.notes.join('; ') || 'nothing usable'}.`) : `${out.tracks.length} résumé(s) drafted, ${out.added} new line(s) to review.`;
           }
@@ -657,5 +665,11 @@ export function workshop({ dir, llm, propose, draft, terms = null, postings = nu
   /** For tests and the first page load: wait for a grade in progress. */
   const gradeSettled = () => grading || Promise.resolve();
 
-  return { grade, gradeSettled, reviews, state, setIdentity, setRole, addSkill, setGoals, setFact, setLine, confirmAll, reword, approve, addNotes, upload, original, compare, start, get run() { return run; } };
+  /** Drop one suggested version (you don't want it, or it has been written). */
+  function dropSuggestion(name) {
+    if (typeof name !== 'string' || !name.trim()) throw bad('which suggestion?');
+    change((bank) => { if (bank.suggested?.list) bank.suggested.list = bank.suggested.list.filter((x) => x.name.toLowerCase() !== name.trim().toLowerCase()); });
+  }
+
+  return { dropSuggestion, grade, gradeSettled, reviews, state, setIdentity, setRole, addSkill, setGoals, setFact, setLine, confirmAll, reword, approve, addNotes, upload, original, compare, start, get run() { return run; } };
 }

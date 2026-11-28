@@ -16,7 +16,7 @@ const NOW = '2026-11-21T14:00:00.000Z';
 const open = [];
 after(() => { for (const c of open) { c.server.close(); c.store.close(); fs.rmSync(c.dir, { recursive: true, force: true }); } });
 
-async function boot({ propose, draft } = {}) {
+async function boot({ propose, draft, suggest } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clearlist-build-'));
   fs.mkdirSync(path.join(dir, 'resume'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'resume', 'bank.json'), JSON.stringify(bankWithFinalTrack(new Date(NOW))));
@@ -31,7 +31,7 @@ async function boot({ propose, draft } = {}) {
   const port = server.address().port;
   const saved = process.env.CLEARLIST_RESUME_DIR;
   delete process.env.CLEARLIST_RESUME_DIR;
-  app = createApp({ store, dir, port, now: () => NOW, loadProfile: () => { throw new Error('no profile'); }, llm, propose, draft });
+  app = createApp({ store, dir, port, now: () => NOW, loadProfile: () => { throw new Error('no profile'); }, llm, propose, draft, suggest });
   if (saved !== undefined) process.env.CLEARLIST_RESUME_DIR = saved;
   const req = (method, p, body) => new Promise((resolve, reject) => {
     const data = body === undefined ? undefined : JSON.stringify(body);
@@ -495,4 +495,41 @@ test('adding a skill stays honest: either-or gaps, no leading claims, no duplica
   const again = await add({ term: 'Terraform', text: 'Wrote small Terraform modules for test environments' });
   assert.equal(again.json().existed, true, 'a second click does not add a duplicate');
   assert.equal(again.json().id, w.json().id);
+});
+
+test('Suggest versions: one call that writes nothing, a list you pick from, written one at a time, dropped when written or declined', async () => {
+  const C = await boot({
+    suggest: async () => ({ suggestions: [{ name: 'App Support', targets: ['Application Support Analyst'], why: 'Leads with SQL and tickets.' }, { name: 'Prod Support', targets: ['Production Support Analyst'], why: '' }] }),
+    draft: async ({ bank, only }) => { const out = structuredClone(bank); out.tracks.push({ ...out.tracks[0], id: 'app-support', name: only.name, targets: only.targets, status: 'proposed', page: null }); return { bank: out, tracks: ['app-support'], added: 0, notes: [] }; },
+  });
+  let tab = (await C.req('GET', '/resumes')).text;
+  assert.match(tab, /<button type="button" class="cb" data-suggest>Suggest versions<\/button>/);
+  assert.equal((await C.req('POST', '/api/resume/run', { kind: 'suggest' })).status, 200);
+  const settle = async () => { for (let i = 0; i < 50 && (await C.req('GET', '/api/resume/run')).json().run.state === 'running'; i++) await new Promise((r) => setTimeout(r, 20)); return (await C.req('GET', '/api/resume/run')).json().run; };
+  let run = await settle();
+  assert.equal(run.state, 'done', run.message);
+  assert.match(run.message, /2 version\(s\) suggested/);
+  assert.equal(C.bank().tracks.length, 1, 'suggesting writes no version');
+  tab = (await C.req('GET', '/resumes')).text;
+  assert.match(tab, /<b>App Support<\/b>[^]*Leads with SQL and tickets\.[^]*data-write-sugg="App Support" data-targets="\[&quot;Application Support Analyst&quot;\]"/);
+  assert.match(tab, /<b>Or name your own\.<\/b>/, 'your own name is the other row of the same list');
+  assert.equal((await C.req('POST', '/api/resume/suggestion', { name: 'Prod Support' })).status, 200);
+  assert.deepEqual(C.bank().suggested.list.map((s) => s.name), ['App Support'], 'declined');
+  assert.equal((await C.req('POST', '/api/resume/run', { kind: 'version', name: 'App Support', targets: ['Application Support Analyst'] })).status, 200);
+  run = await settle();
+  assert.equal(run.state, 'done', run.message);
+  assert.deepEqual(C.bank().suggested.list, [], 'written: off the list');
+});
+
+test('suggestTracks: asks the writer for suggestions only, drops versions you have, trims and caps the list', async () => {
+  const { suggestTracks } = await import('../../server/resume/agent.js');
+  const bank = bankWithFinalTrack(new Date(NOW));
+  let asked = null;
+  const llm = { call: async (step, req) => { asked = { step, req }; return { value: { suggestions: [{ name: bank.tracks[0].name, targets: ['x'], why: '' }, { name: '  App   Support ', targets: ['Application Support Analyst', 'Application Support Analyst', ''], why: 'w'.repeat(500) }, { name: 'No titles', targets: [], why: '' }, ...['A', 'B', 'C', 'D'].map((n) => ({ name: n, targets: ['t'], why: '' }))] }, usage: {} }; } };
+  const out = await suggestTracks({ bank, llm, now: new Date(NOW) });
+  assert.equal(asked.step, 'suggest');
+  assert.match(asked.req.user, /Write no résumé lines/);
+  assert.deepEqual(out.suggestions.map((s) => s.name), ['App Support', 'A', 'B', 'C']);
+  assert.deepEqual(out.suggestions[0].targets, ['Application Support Analyst']);
+  assert.equal(out.suggestions[0].why.length, 300);
 });

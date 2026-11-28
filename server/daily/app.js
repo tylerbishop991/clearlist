@@ -41,7 +41,7 @@ import { renderTune, renderTuneResult, renderTuneBrief } from './tune-page.js';
 import { tuneService } from '../tune/service.js';
 import { workshop as resumeWorkshop } from '../resume/workshop.js';
 import { proposeFacts } from '../resume/extract.js';
-import { draftTracks } from '../resume/agent.js';
+import { draftTracks, suggestTracks } from '../resume/agent.js';
 import { postingTerms } from '../resume/posting-terms.js';
 import { vocabFor } from '../resume/vocab.js';
 import { createLlm } from '../resume/llm.js';
@@ -73,7 +73,7 @@ export function rematch({ store, settings, profile, now }) {
  * its job page opens, at most once an hour per job and within JOB_CHECK_MS.
  * @param {{ store: object, dir: string, port: number, now?: () => string, loadProfile?: (settings: object) => object, checkJob?: (job: object) => Promise<{ state: string, reason: string }> }} opts
  */
-export function createApp({ store, dir, port, now = () => new Date().toISOString(), loadProfile = defaultLoadProfile, checkJob = null, llm = (o) => createLlm(o), propose = proposeFacts, draft = draftTracks, rescoreDelayMs = 1500 }) {
+export function createApp({ store, dir, port, now = () => new Date().toISOString(), loadProfile = defaultLoadProfile, checkJob = null, llm = (o) => createLlm(o), propose = proposeFacts, draft = draftTracks, suggest = suggestTracks, rescoreDelayMs = 1500 }) {
   const llmFactory = llm;
   const hosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
   const origins = new Set([...hosts].map((h) => `http://${h}`));
@@ -633,7 +633,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
   const workshops = new Map();
   function shop() {
     const where = bankWhere();
-    if (!workshops.has(where)) workshops.set(where, resumeWorkshop({ dir: where, llm: llmFactory, propose, draft, terms: (targets, bank) => postingTerms(store.db, targets, vocabFor(bank)),
+    if (!workshops.has(where)) workshops.set(where, resumeWorkshop({ dir: where, llm: llmFactory, propose, draft, suggest, terms: (targets, bank) => postingTerms(store.db, targets, vocabFor(bank)),
       postings: () => store.db.prepare('SELECT title, company, description, dedupe_key FROM sourced_jobs WHERE closed_at IS NULL AND description IS NOT NULL AND length(description) > 200').all(), now: () => new Date(now()) }));
     return workshops.get(where);
   }
@@ -650,6 +650,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     else if (op === 'reword') return json(res, 200, { ok: true, ...w.reword(body.id, body.text) });
     else if (op === 'page') w.approve(body.track);
     else if (op === 'notes') return json(res, 200, { ok: true, ...w.addNotes(body.text) });
+    else if (op === 'suggestion') w.dropSuggestion(body.name);
     else if (op === 'run') return json(res, 200, { ok: true, run: w.start(body.kind, { name: body.name, targets: body.targets, replace: typeof body.replace === 'string' ? body.replace : null, track: typeof body.track === 'string' ? body.track : null }) });
     else if (op === 'upload') return json(res, 200, { ok: true, ...w.upload({ text: body.text, docx: body.docx }) });
     else if (op === 'confirm-all') return json(res, 200, { ok: true, ...w.confirmAll() });
@@ -784,7 +785,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         if (url.pathname === '/api/learned') return await postLearned(req, res);
         const tm = url.pathname.match(/^[/]api[/]tune(?:[/](save|tailor|pairing|used|brief|claim))?$/);
         if (tm) return await postTune(req, res, tm[1] || 'run');
-        const rm = url.pathname.match(/^[/]api[/]resume[/](goals|identity|role|skill|fact|line|reword|page|notes|run|upload|confirm-all)$/);
+        const rm = url.pathname.match(/^[/]api[/]resume[/](goals|identity|role|skill|fact|line|reword|page|notes|run|upload|confirm-all|suggestion)$/);
         if (rm) { const out = await postResume(req, res, rm[1]); rescorer.request('résumé'); return out; }
         return send(res, 404, 'text/plain', 'not found');
       }
@@ -933,15 +934,15 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         try { library = tuner.library(); } catch (err) { library.problem = err.message; }
         let sent = [];
         try { sent = tuner.sent(); } catch { sent = []; }
-        let original = null, toConfirm = 0, readAny = false, run = null, identity = null, progress = {};
-        try { const w = shop(); original = w.original(); const st = w.state(); identity = st.identity; readAny = st.facts.length + st.roles.length > 0;
+        let original = null, toConfirm = 0, readAny = false, suggested = [], canSuggest = false, run = null, identity = null, progress = {};
+        try { const w = shop(); original = w.original(); const st = w.state(); identity = st.identity; readAny = st.facts.length + st.roles.length > 0; suggested = st.suggested || []; canSuggest = st.facts.filter((f) => f.status === 'confirmed').length > 1;
           const byId = new Map(st.lines.map((l) => [l.id, l]));
           for (const t of st.tracks) progress[t.id] = { words: t.words, total: t.lineIds.length, todo: t.lineIds.filter((id) => { const l = byId.get(id); return !l || l.status !== 'approved' || l.stale; }).length }; toConfirm = st.facts.filter((f) => f.status === 'proposed').length + st.roles.filter((r) => (r.status || 'proposed') === 'proposed').length; run = w.run ? { ...w.run } : null; } catch { /* shown as no original */ }
         let grade = null, reviews = {}; try { grade = shop().grade(); } catch { grade = null; }
         try { reviews = shop().reviews(); } catch { reviews = {}; }
         let results = null;
         try { results = resultsByVersion(store.applications.list(), library.tracks.map((t) => ({ id: t.id, name: t.name, track: t.track }))); } catch { results = null; }
-        return html(renderResumes({ ...page, model: { library, sent, copilot: resumesModel(), original, toConfirm, readAny, run, identity, progress, grade, reviews, results } }));
+        return html(renderResumes({ ...page, model: { library, sent, copilot: resumesModel(), original, toConfirm, readAny, suggested, canSuggest, run, identity, progress, grade, reviews, results } }));
       }
       if (url.pathname === '/tune') return html(renderTune({ ...page, model: tuneModel(url.searchParams) }));
       if (url.pathname === '/welcome') return html(renderWelcome({ ...page, model: welcomeModel() }));

@@ -53,9 +53,17 @@ ${t.targets.length ? `<p class="rchips">${t.targets.slice(0, 4).map((x) => `<spa
 <div class="rbtns"><a class="cb" href="${href}">${ICON.cols}Side by side</a>${t.ok ? `<a class="ob icon" href="/resumes/base/${esc(encodeURIComponent(t.id))}" aria-label="Download ${esc(t.name)} as Word">${ICON.down}<span>.docx</span></a>` : ''}</div></div></article>`;
 }
 
-function newVersionCard(run) {
+/** Versions the writer suggested from your facts: each written on its own when you pick it. */
+function suggestionsBlock(suggested, canSuggest) {
+  if (suggested.length) {
+    return `<div class="rsugg"><p class="rmeta"><b>Suggested from your facts.</b> Each one you write is ${aiMode() === 'api' ? 'one AI call (up to $2.50)' : 'one run of the résumé agent on your plan'}, one at a time.</p><ul>${suggested.map((s) => `<li><b>${esc(s.name)}</b><p class="rchips">${s.targets.map((x) => `<span>${esc(x)}</span>`).join('')}</p>${s.why ? `<p class="rwhy">${esc(s.why)}</p>` : ''}<div class="rbtns"><button type="button" class="cb sm" data-write-sugg="${esc(s.name)}" data-targets="${esc(JSON.stringify(s.targets))}">Write this version</button><button type="button" class="ob sm" data-drop-sugg="${esc(s.name)}">Not this one</button></div></li>`).join('')}</ul></div>`;
+  }
+  return canSuggest ? `<div class="rsugg"><p class="rmeta">Not sure which versions to make? The writer can suggest them from your confirmed facts: ${esc(aiCallText())}, and nothing is written until you pick.</p><div class="rbtns"><button type="button" class="cb" data-suggest>Suggest versions</button></div></div>` : '';
+}
+
+function newVersionCard(run, suggested = [], canSuggest = false) {
   return `<article class="rv rnew" id="new" aria-labelledby="r-new"><div class="rvbody"><header><h2 id="r-new"><span class="rplus">${ICON.plus}</span>New version</h2></header>
-<p class="rmeta">Name it and say which job titles it's for. ${aiMode() === 'api' ? 'One AI call (up to $2.50)' : 'One run of the résumé agent on your Claude plan'} writes the whole résumé from what you confirmed; then you go through it beside your original.</p>
+${suggestionsBlock(suggested, canSuggest)}<p class="rmeta">${suggested.length || canSuggest ? '<b>Or name your own.</b> ' : ''}Name it and say which job titles it's for. ${aiMode() === 'api' ? 'One AI call (up to $2.50)' : 'One run of the résumé agent on your Claude plan'} writes the whole résumé from what you confirmed; then you go through it beside your original.</p>
 <form class="rform" data-version><label for="r-vname">Name</label><input id="r-vname" name="name" maxlength="60" placeholder="App Support" autocomplete="off">
 <label for="r-vt">Job titles, one per line</label><textarea id="r-vt" name="targets" rows="2" maxlength="500" placeholder="Application Support Analyst&#10;Production Support Analyst"></textarea>
 <div class="rbtns"><button class="cb" type="submit">Write this version</button></div></form></div></article>`;
@@ -100,7 +108,7 @@ export function renderResumes({ status, nav, now, nonce, model }) {
   const todo = tracks.reduce((n, t) => n + (progress[t.id]?.todo || 0), 0);
   const stats = [[`${finals}/${tracks.length}`, 'versions final', finals === tracks.length && tracks.length ? 'ok' : ''], [String(todo), 'lines to decide', todo ? 'warn' : 'ok'],
     [String(library.claimed.length), 'skills you said you have', ''], [String(sent.length), 'copies sent', '']];
-  const grid = `<div class="rgrid">${tracks.map((t) => versionCard(t, progress[t.id], model.grade?.tracks?.[t.id], model.reviews?.[t.id], model.results?.byVersion?.[t.id])).join('')}${newVersionCard(model.run)}</div>${library.problem && !tracks.length ? `<p class="rnote">${esc(library.problem)}</p>` : ''}`;
+  const grid = `<div class="rgrid">${tracks.map((t) => versionCard(t, progress[t.id], model.grade?.tracks?.[t.id], model.reviews?.[t.id], model.results?.byVersion?.[t.id])).join('')}${newVersionCard(model.run, model.suggested || [], Boolean(model.canSuggest))}</div>${library.problem && !tracks.length ? `<p class="rnote">${esc(library.problem)}</p>` : ''}`;
   const claimed = `<section class="card" aria-labelledby="r-claims"><h2 id="r-claims" class="cardh">Skills you said you have · ${library.claimed.length}</h2>
 ${library.claimed.length ? `<p class="rnote">Added to the Skills line of a tuned résumé when a job asks for one. Your versions stay as they are.</p><ul class="rclaims">${library.claimed.map((c) => `<li><span>${esc(c.text)}</span><small>${esc(c.date || '')}</small><button type="button" class="ob" data-unclaim="${esc(c.text)}">Undo</button></li>`).join('')}</ul>`
     : '<p class="rnote">None yet. Click <b>I have this</b> on a Not evidenced line on Today, or on a gap in a résumé panel.</p>'}</section>`;
@@ -162,6 +170,17 @@ document.addEventListener('click', async (e) => {
   const tg = e.target.closest('button[data-toggle]');
   if (tg) { const el = document.getElementById(tg.dataset.toggle); el.hidden = !el.hidden; tg.setAttribute('aria-expanded', String(!el.hidden)); if (!el.hidden) { const first = el.querySelector('input, textarea'); if (first) first.focus(); } return; }
   if (e.target.closest('[data-focus-new]')) { const n = document.getElementById('r-vname'); if (n) setTimeout(() => n.focus(), 0); return; }
+  const sg = e.target.closest('button[data-suggest],button[data-write-sugg],button[data-drop-sugg]');
+  if (sg) {
+    sg.disabled = true;
+    try {
+      if (sg.hasAttribute('data-suggest')) { await post('/api/resume/run', { kind: 'suggest' }); store.set('clearlist.toast', { msg: 'Choosing versions now. This page updates when it is done.' }); }
+      else if (sg.hasAttribute('data-write-sugg')) { await post('/api/resume/run', { kind: 'version', name: sg.dataset.writeSugg, targets: JSON.parse(sg.dataset.targets) }); store.set('clearlist.toast', { msg: 'Writing it now. This page updates when it is ready.' }); }
+      else { await post('/api/resume/suggestion', { name: sg.dataset.dropSugg }); }
+      location.reload();
+    } catch (err) { toast('Not started: ' + err.message); sg.disabled = false; }
+    return;
+  }
   const rd = e.target.closest('button[data-read]');
   if (rd) {
     if (!confirm('This runs ${aiCallText()} to read your résumé into facts you confirm. Go ahead?')) return;
@@ -209,6 +228,7 @@ const CSS = `${RUN_CSS}
 .resumes .rprog { display:flex; align-items:center; gap:10px; } .resumes .rbar { flex:1; height:6px; } .resumes .rbar-bg { fill:#EEF0F3; } .resumes .rbar-fg { fill:#101114; } .resumes .rv.ok .rbar-fg { fill:var(--ok); }
 .resumes .rprog .num { font:600 12px var(--mono); color:var(--muted); font-variant-numeric:tabular-nums; }
 .resumes .rshort { margin:0; padding:8px 10px; border-radius:10px; background:var(--warnbg); color:var(--warn); font-size:13px; font-weight:600; text-wrap:pretty; }
+.resumes .rsugg { margin:0 0 12px; padding:0 0 12px; border-bottom:1px solid #E4E6EB; } .resumes .rsugg ul { list-style:none; margin:8px 0 0; padding:0; display:grid; gap:10px; } .resumes .rsugg li { padding:10px 12px; border:1px solid #E4E6EB; border-radius:10px; } .resumes .rsugg .rwhy { margin:4px 0 8px; font-size:13px; color:#393D47; text-wrap:pretty; }
 .resumes .rresults { margin:0; padding:8px 10px; border-radius:10px; background:#EEF5FF; color:#1F3F8C; font-size:13px; text-wrap:pretty; } .resumes .rresults b { margin-right:4px; } .resumes .rresults.none { background:var(--soft, #F6F7F9); color:#5A5F6B; } .resumes .rresults a { font-weight:600; }
 .resumes .rgrade { margin:0; font-size:13px; color:#393D47; text-wrap:pretty; } .resumes .rgrade b { font:700 14px var(--sans); color:var(--ink); } .resumes .rgrade a { font-weight:600; }
 .resumes .rmeta { margin:0; font-size:13.5px; color:var(--muted); text-wrap:pretty; }

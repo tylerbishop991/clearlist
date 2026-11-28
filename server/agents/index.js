@@ -48,13 +48,13 @@ const define = (name, title, job, timeoutMs, { tools = '' } = {}) => {
 
 export const AGENTS = {
   reader: define('clearlist-reader', 'reader', 'Reads your notes or résumé and proposes facts, each quoting your words exactly, for you to confirm.', 10 * 60 * 1000),
-  writer: define('clearlist-writer', 'writer', 'Writes a version (or rewrites one) from your confirmed facts only, citing them line by line, for you to approve.', 12 * 60 * 1000, { tools: 'Skill' }),
+  writer: define('clearlist-writer', 'writer', 'Writes a version (or rewrites one) from your confirmed facts only, citing them line by line, for you to approve; or suggests which versions to write.', 12 * 60 * 1000, { tools: 'Skill' }),
   reviewer: define('clearlist-reviewer', 'reviewer', 'Grades a finished page on a published career-center rubric, quoting the lines behind each score. Changes nothing.', 4 * 60 * 1000, { tools: 'Skill' }),
   tailor: define('clearlist-tailor', 'tailoring', 'Re-orders an approved page for one posting and may swap in other approved lines. Never writes text.', 90 * 1000),
 };
 
 /** The agent behind each AI step, by the step name the code passes to the model client. Any other step is refused. */
-export const AGENT_FOR_STEP = { extract: 'reader', draft: 'writer', review: 'reviewer', tailor: 'tailor' };
+export const AGENT_FOR_STEP = { extract: 'reader', draft: 'writer', suggest: 'writer', review: 'reviewer', tailor: 'tailor' };
 
 /** The agent that runs a step, or a thrown error: every model call belongs to exactly one agent. */
 export function agentFor(step) {
