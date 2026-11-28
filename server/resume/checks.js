@@ -50,7 +50,10 @@ const flat = (s) => String(s).toLowerCase().replace(/[^a-z0-9#+]/g, '');
 // Every surface form, longest first, so "Oracle SQL" wins over "SQL" and "SQL Server" over "SQL". One list per vocabulary.
 const surfaceCache = new WeakMap();
 const surfaces = (vocab) => {
-  if (!surfaceCache.has(vocab)) surfaceCache.set(vocab, Object.entries(vocab.aliases).flatMap(([canon, forms]) => forms.map((f) => ({ canon, f }))).sort((a, b) => b.f.length - a.f.length));
+  if (!surfaceCache.has(vocab)) surfaceCache.set(vocab, Object.entries(vocab.aliases).flatMap(([canon, forms]) => forms.map((f) => {
+    const cs = vocab.caseSensitive.has(canon) || CASE_SENSITIVE_SURFACES.has(f);
+    return { canon, f, low: f.toLowerCase(), cs, re: new RegExp(`(?<![\\w#+.])${esc(f)}(?![\\w#+])`, cs ? 'g' : 'gi') };
+  })).sort((a, b) => b.f.length - a.f.length));
   return surfaceCache.get(vocab);
 };
 
@@ -59,8 +62,10 @@ export function findTools(text, vocab = DEFAULT_VOCAB) {
   const t = String(text);
   const taken = new Array(t.length).fill(false);
   const found = [];
-  for (const { canon, f } of surfaces(vocab)) {
-    const re = new RegExp(`(?<![\\w#+.])${esc(f)}(?![\\w#+])`, vocab.caseSensitive.has(canon) || CASE_SENSITIVE_SURFACES.has(f) ? 'g' : 'gi');
+  const low = t.toLowerCase();
+  // A form that isn't in the text at all can't match: skip its regex (most lines name few tools).
+  for (const { canon, f, low: fl, cs, re } of surfaces(vocab)) {
+    if (cs ? !t.includes(f) : !low.includes(fl)) continue;
     for (const m of t.matchAll(re)) {
       const s = m.index, e = s + m[0].length;
       if (taken.slice(s, e).some(Boolean)) continue;

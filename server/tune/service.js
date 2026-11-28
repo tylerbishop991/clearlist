@@ -307,10 +307,20 @@ export function tuneService({ dir, store, now = () => new Date().toISOString(), 
    * haven't decided yet, most used first: decide them once, and tailoring uses them on every job.
    * Reads the newest open postings with a description; nothing is changed.
    */
+  // The queue reads hundreds of postings: kept until a version, a decision or the job list changes.
+  let queueMemo = null;
   function pairingQueue({ limit = 10, postings = 300 } = {}) {
     const { bases: all } = bases();
     if (!all.length) return { rows: [], postings: 0 };
     const approvals = files.approvals();
+    const latest = store.db.prepare('SELECT COUNT(*) AS n, MAX(id) AS top FROM sourced_jobs WHERE closed_at IS NULL').get();
+    const memoKey = JSON.stringify([all.map((b) => b.sha), approvals.approved?.length, approvals.declined?.length, sha256(Buffer.from(JSON.stringify([approvals.approved, approvals.declined]))), latest.n, latest.top, limit, postings]);
+    if (queueMemo?.key === memoKey) return queueMemo.value;
+    const value = computeQueue(all, approvals, { limit, postings });
+    queueMemo = { key: memoKey, value };
+    return value;
+  }
+  function computeQueue(all, approvals, { limit, postings }) {
     const jobs = store.db.prepare(`SELECT description FROM sourced_jobs WHERE closed_at IS NULL AND description IS NOT NULL AND length(description) > 200 ORDER BY COALESCE(posted_at, first_seen_at) DESC LIMIT ?`).all(postings);
     const texts = all.map((b) => { try { return { name: b.name, bytes: b.bytes, text: baseText(b.bytes) }; } catch { return null; } }).filter(Boolean);
     const byKey = new Map();

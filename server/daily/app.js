@@ -35,7 +35,7 @@ import { renderAddSkill, backPath } from './add-skill-page.js';
 import { renderGaps } from './gaps-page.js';
 import { renderWording } from './wording-page.js';
 import { renderMatch } from './match-page.js';
-import { gapQuestions, bankTools, backingOf } from '../resume/gaps.js';
+import { gapQuestions, bankTools, backingOf, offerLeftOut } from '../resume/gaps.js';
 import { skillsModel } from './skills-model.js';
 import { profileStore } from '../profile-store.js';
 import { copilotApplied, copilotPending, importCopilot } from '../sourcing/copilot-import.js';
@@ -910,19 +910,17 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
       if (url.pathname === '/profile/from-resume') return html(renderProfilePreview({ ...page, model: profilePreviewModel() }));
       if (url.pathname === '/profile/wants') return html(renderWants({ ...page, model: wantsModel() }));
       if (url.pathname === '/resumes/match') {
-        let versions = [], gaps = 0, wording = 0, problem = null;
+        // null = couldn't tell (still reading, or an error): never shown as done.
+        let versions = null, gaps = null, wording = null, problem = null, reading = false;
         try {
           const w = shop(); const st = w.state(); const g = w.grade();
-          if (!g && st.tracks.length) problem = 'Still reading your job postings: reload in a few seconds for the numbers.';
+          reading = !g && st.tracks.length > 0;
           const bank = loadBank(bankWhere()); const tools = bankTools(bank); const backing = backingOf(bank);
-          // Left-out skills: never an exclusion; each marked by what backs it (something you did, or only a skills list).
-          const keep = (x) => { const parts = String(x.term).toLowerCase().split(/s+ors+/); return !parts.every((p) => tools.excluded.has(p)); };
-          const mark = (x) => ({ ...x, did: String(x.term).toLowerCase().split(/s+ors+/).some((p) => backing.get(p) === 'did') });
-          versions = st.tracks.map((t) => { const gr = g?.tracks?.[t.id] || null; return { id: t.id, name: t.name, final: Boolean(t.ok && t.approved), grade: gr ? { ...gr, leftOut: gr.leftOut.filter(keep).map(mark) } : null }; });
-          gaps = gapQuestions(g, versions, { dismissed: st.dismissedGaps || [], ...bankTools(loadBank(bankWhere())) }).length;
+          versions = st.tracks.map((t) => { const gr = g?.tracks?.[t.id] || null; return { id: t.id, name: t.name, final: Boolean(t.ok && t.approved), grade: gr ? { ...gr, leftOut: offerLeftOut(gr.leftOut, tools, backing) } : null }; });
+          gaps = g ? gapQuestions(g, versions, { dismissed: st.dismissedGaps || [], ...tools }).length : null;
         } catch (err) { problem = err.message; }
-        try { const q = tuner.pairingQueue(); wording = q.rows.length + (q.more || 0); } catch { wording = 0; }
-        return html(renderMatch({ ...page, model: { versions, gaps, wording, problem } }));
+        try { const q = tuner.pairingQueue(); wording = q.rows.length + (q.more || 0); } catch { wording = null; }
+        return html(renderMatch({ ...page, model: { versions, gaps, wording, problem, reading } }));
       }
       if (url.pathname === '/resumes/wording') {
         let model = { rows: [], postings: 0, problem: null };

@@ -25,3 +25,11 @@ test('either-or in any order is one question; answered and excluded ones are not
   assert.equal(q.length, 1, 'one either-or question, Splunk answered, Kubernetes excluded');
   assert.deepEqual(gapQuestions(grade, v, { dismissed: ['mysql or oracle sql'], have: new Set(['splunk']), excluded: new Set(['kubernetes']) }), [], 'a dismissal holds whatever the order');
 });
+
+test('left-out skills offered on the match page: exclusions never, either-or by its parts, ticked only when something you did backs it', async () => {
+  const { offerLeftOut } = await import('../../server/resume/gaps.js');
+  const tools = { excluded: new Set(['playwright', 'selenium']) };
+  const backing = new Map([['oracle sql', 'did'], ['docker', 'listed'], ['mysql', 'listed']]);
+  const out = offerLeftOut([{ term: 'Playwright', postings: 2 }, { term: 'Playwright or Selenium', postings: 1 }, { term: 'MySQL or Oracle SQL', postings: 5 }, { term: 'Docker', postings: 3 }], tools, backing);
+  assert.deepEqual(out.map((x) => [x.term, x.did]), [['MySQL or Oracle SQL', true], ['Docker', false]]);
+});

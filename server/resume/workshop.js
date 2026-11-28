@@ -378,7 +378,8 @@ export function workshop({ dir, llm, propose, draft, suggest = null, terms = nul
     // A chip may be an either-or ("Oracle SQL or MySQL"): the first part your facts back is the one shown, by its own name.
     const words = [];
     for (const raw of list) {
-      const parts = raw.split(/\s*(?:,|\bor\b|\/)\s*/i).filter(Boolean);
+      const whole = findTools(raw, vocab).length === 1 ? findTools(raw, vocab)[0].canon : null;
+      const parts = whole ? [whole] : raw.split(/\s*(?:,|\bor\b)\s*/i).filter(Boolean);
       const word = parts.map((p) => findTools(p, vocab)[0]?.canon || p).find((c) => backed.has(key(c)) && !excluded.has(key(c)));
       if (!word) { if (list.length === 1) throw bad(`none of your confirmed facts names ${raw}: add it as a fact first`); continue; }
       if (shown.has(key(word)) || words.some((w) => key(w) === key(word))) { if (list.length === 1) throw bad(`${word} is already on this version's Skills line`); continue; }

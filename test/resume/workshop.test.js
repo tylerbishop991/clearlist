@@ -611,3 +611,14 @@ test('show-skills: several backed skills go on a version in one new line; unback
   assert.ok(!/Fortran/.test(line.text), 'a skill no fact names is never added');
   assert.equal((await C.req('POST', '/api/resume/show-skills', { track: t.id, terms: tools })).status, 400, 'nothing new to add');
 });
+
+test('show-skills: a slash name (CI/CD) is one skill, backed through the tool it stands for', async () => {
+  const C = await boot();
+  const b0 = C.bank();
+  const hasJenkins = b0.facts.some((f) => f.status === 'confirmed' && (f.tools || []).includes('Jenkins'));
+  if (!hasJenkins) return;
+  const t = b0.tracks[0];
+  const onPage = (b0.lines || []).filter((l) => (t.skillsIds || []).includes(l.id)).map((l) => l.text).join(' ');
+  const r = await C.req('POST', '/api/resume/show-skills', { track: t.id, terms: ['CI/CD'] });
+  if (/CI\/CD/.test(onPage)) assert.equal(r.status, 400); else { assert.equal(r.status, 200, r.text); assert.deepEqual(r.json().tools, ['CI/CD']); }
+});

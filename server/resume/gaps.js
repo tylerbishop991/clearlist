@@ -67,3 +67,15 @@ export function backingOf(bank) {
   }
   return out;
 }
+
+/**
+ * A version's left-out skills as the match page offers them: never one your exclusions rule out
+ * (every part of an either-or), each marked `did` when something you did backs it (not only a skills list).
+ * @param {{ term: string, postings: number }[]} leftOut
+ * @param {{ excluded: Set<string> }} tools from bankTools(bank)
+ * @param {Map<string, 'did'|'listed'>} backing from backingOf(bank)
+ */
+export function offerLeftOut(leftOut, tools, backing) {
+  return (leftOut || []).filter((x) => !partsOf(x.term).every((p) => tools.excluded.has(p)))
+    .map((x) => ({ ...x, did: partsOf(x.term).some((p) => backing.get(p) === 'did') }));
+}
