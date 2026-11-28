@@ -458,5 +458,5 @@ test('Posting wording: pending pairings across postings in one table; deciding o
   assert.ok(r.text.includes(`data-job="${first.jobSays}"`));
   assert.equal((await call('/api/tune/pairing', { job: first.jobSays, resume: first.youSay, decision: 'approved' })).status, 200);
   assert.ok(!svc.pairingQueue().rows.some((x) => x.jobSays === first.jobSays && x.youSay === first.youSay), 'decided once, gone from the queue');
-  assert.match((await C.get('/resumes')).text, /href="\/resumes\/wording">Posting wording<\/a>/);
+  assert.match((await C.get('/resumes/match')).text, /href="\/resumes\/wording">Decide them<\/a>/, 'reached from Match your postings');
 });

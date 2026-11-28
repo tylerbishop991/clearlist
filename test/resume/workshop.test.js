@@ -581,7 +581,11 @@ test('Add to Skills line: either-or and broader-name chips resolve to what your 
 test('Fill the gaps: the page opens from Résumés; Not really is remembered and is not an exclusion', async () => {
   const C = await boot();
   const tab = (await C.req('GET', '/resumes')).text;
-  assert.match(tab, /<a class="ob" href="\/resumes\/gaps">Fill the gaps<\/a>/);
+  assert.match(tab, /<a class="cb" href="\/resumes\/match">Match your postings<\/a>/);
+  const match = await C.req('GET', '/resumes/match');
+  assert.equal(match.status, 200);
+  assert.doesNotMatch(match.text, /\sstyle="/);
+  assert.match(match.text, /Answer the gap questions[^]*Decide posting wording[^]*Show what you have on each version/, 'the steps, in order');
   const page = await C.req('GET', '/resumes/gaps');
   assert.equal(page.status, 200);
   assert.doesNotMatch(page.text, /\sstyle="/);
@@ -591,4 +595,19 @@ test('Fill the gaps: the page opens from Résumés; Not really is remembered and
   assert.ok(!b.facts.some((f) => f.kind === 'exclusion' && (f.tools || []).includes('Splunk')), 'no exclusion: no score penalty');
   assert.equal((await C.req('POST', '/api/resume/dismiss-gap', { term: '' })).status, 400);
   assert.doesNotMatch((await C.req('GET', '/resumes/gaps?added=Kubernetes')).text, /Added Kubernetes/, 'nothing claims an add from the address bar');
+});
+
+test('show-skills: several backed skills go on a version in one new line; unbacked ones are skipped, not added', async () => {
+  const C = await boot();
+  const b0 = C.bank();
+  const t = b0.tracks[0];
+  const onPage = (b0.lines || []).filter((l) => (t.skillsIds || []).includes(l.id)).map((l) => l.text).join(' ').toLowerCase();
+  const tools = [...new Set(b0.facts.filter((f) => f.status === 'confirmed' && f.kind !== 'exclusion').flatMap((f) => f.tools || []))].filter((x) => !onPage.includes(x.toLowerCase())).slice(0, 2);
+  const r = await C.req('POST', '/api/resume/show-skills', { track: t.id, terms: [...tools, 'Fortran'] });
+  assert.equal(r.status, 200, r.text);
+  assert.deepEqual(r.json().tools, tools);
+  const line = C.bank().lines.find((l) => l.id === r.json().id);
+  for (const x of tools) assert.ok(line.text.includes(x));
+  assert.ok(!/Fortran/.test(line.text), 'a skill no fact names is never added');
+  assert.equal((await C.req('POST', '/api/resume/show-skills', { track: t.id, terms: tools })).status, 400, 'nothing new to add');
 });

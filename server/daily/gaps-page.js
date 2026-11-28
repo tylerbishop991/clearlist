@@ -44,7 +44,7 @@ document.addEventListener('submit', async (e) => {
   let r;
   try { r = await post('/api/resume/skill', { term: li.dataset.term, text: f.elements.text.value, roleId: f.elements.roleId.value, often: f.elements.often.value }); }
   catch (err) { toast('Not added: ' + err.message); b.disabled = false; return; }
-  store.set('clearlist.toast', { msg: (r.existed ? r.tool + ' was already in your confirmed facts.' : 'Added ' + r.tool + ' to your confirmed facts.') + ' Open ' + li.dataset.versions + ' to put it on the Skills line.' });
+  store.set('clearlist.toast', { msg: (r.existed ? r.tool + ' was already in your confirmed facts.' : 'Added ' + r.tool + ' to your confirmed facts.') + ' Next: Match your postings puts it on your versions.' });
   location.reload();
 });
 document.addEventListener('click', async (e) => {

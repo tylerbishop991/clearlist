@@ -49,3 +49,21 @@ export function gapQuestions(grade, versions, { dismissed = [], have = new Set()
   }
   return [...byKey.values()].sort((a, b) => b.postings * b.versions.length - a.postings * a.versions.length || a.term.localeCompare(b.term)).slice(0, MAX_QUESTIONS);
 }
+
+/**
+ * For each skill your facts back: whether something you did backs it (a work, project or education
+ * fact), or only a skills list ("Lists Docker, Kubernetes…"). The match page ticks the first kind and
+ * leaves the second for you to tick, so nothing is put on a page just because it was once listed.
+ */
+export function backingOf(bank) {
+  const vocab = vocabFor(bank);
+  const out = new Map();
+  for (const f of usable(bank).values()) {
+    if (f.kind === 'exclusion') continue;
+    for (const t of f.tools || []) for (const n of [t, ...(vocab.broader?.[t] || [])]) {
+      const k = String(n).toLowerCase();
+      out.set(k, out.get(k) === 'did' || f.kind !== 'skill' ? 'did' : 'listed');
+    }
+  }
+  return out;
+}

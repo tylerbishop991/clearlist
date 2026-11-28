@@ -34,7 +34,8 @@ import { renderWants } from './wants-page.js';
 import { renderAddSkill, backPath } from './add-skill-page.js';
 import { renderGaps } from './gaps-page.js';
 import { renderWording } from './wording-page.js';
-import { gapQuestions, bankTools } from '../resume/gaps.js';
+import { renderMatch } from './match-page.js';
+import { gapQuestions, bankTools, backingOf } from '../resume/gaps.js';
 import { skillsModel } from './skills-model.js';
 import { profileStore } from '../profile-store.js';
 import { copilotApplied, copilotPending, importCopilot } from '../sourcing/copilot-import.js';
@@ -656,6 +657,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     else if (op === 'notes') return json(res, 200, { ok: true, ...w.addNotes(body.text) });
     else if (op === 'suggestion') w.dropSuggestion(body.name);
     else if (op === 'show-skill') return json(res, 200, { ok: true, ...w.showSkill(body.track, body.term) });
+    else if (op === 'show-skills') return json(res, 200, { ok: true, ...w.showSkills(body.track, body.terms) });
     else if (op === 'dismiss-gap') w.dismissGap(body.term);
     else if (op === 'run') return json(res, 200, { ok: true, run: w.start(body.kind, { name: body.name, targets: body.targets, replace: typeof body.replace === 'string' ? body.replace : null, track: typeof body.track === 'string' ? body.track : null }) });
     else if (op === 'upload') return json(res, 200, { ok: true, ...w.upload({ text: body.text, docx: body.docx }) });
@@ -792,7 +794,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         if (url.pathname === '/api/learned') return await postLearned(req, res);
         const tm = url.pathname.match(/^[/]api[/]tune(?:[/](save|tailor|pairing|used|brief|claim))?$/);
         if (tm) return await postTune(req, res, tm[1] || 'run');
-        const rm = url.pathname.match(/^[/]api[/]resume[/](goals|identity|role|skill|fact|line|reword|page|notes|run|upload|confirm-all|suggestion|show-skill|dismiss-gap)$/);
+        const rm = url.pathname.match(/^[/]api[/]resume[/](goals|identity|role|skill|fact|line|reword|page|notes|run|upload|confirm-all|suggestion|show-skill|show-skills|dismiss-gap)$/);
         if (rm) { const out = await postResume(req, res, rm[1]); rescorer.request('résumé'); return out; }
         return send(res, 404, 'text/plain', 'not found');
       }
@@ -907,6 +909,21 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
       if (url.pathname === '/profile') return html(renderProfile({ ...page, model: profileModel() }));
       if (url.pathname === '/profile/from-resume') return html(renderProfilePreview({ ...page, model: profilePreviewModel() }));
       if (url.pathname === '/profile/wants') return html(renderWants({ ...page, model: wantsModel() }));
+      if (url.pathname === '/resumes/match') {
+        let versions = [], gaps = 0, wording = 0, problem = null;
+        try {
+          const w = shop(); const st = w.state(); const g = w.grade();
+          if (!g && st.tracks.length) problem = 'Still reading your job postings: reload in a few seconds for the numbers.';
+          const bank = loadBank(bankWhere()); const tools = bankTools(bank); const backing = backingOf(bank);
+          // Left-out skills: never an exclusion; each marked by what backs it (something you did, or only a skills list).
+          const keep = (x) => { const parts = String(x.term).toLowerCase().split(/s+ors+/); return !parts.every((p) => tools.excluded.has(p)); };
+          const mark = (x) => ({ ...x, did: String(x.term).toLowerCase().split(/s+ors+/).some((p) => backing.get(p) === 'did') });
+          versions = st.tracks.map((t) => { const gr = g?.tracks?.[t.id] || null; return { id: t.id, name: t.name, final: Boolean(t.ok && t.approved), grade: gr ? { ...gr, leftOut: gr.leftOut.filter(keep).map(mark) } : null }; });
+          gaps = gapQuestions(g, versions, { dismissed: st.dismissedGaps || [], ...bankTools(loadBank(bankWhere())) }).length;
+        } catch (err) { problem = err.message; }
+        try { const q = tuner.pairingQueue(); wording = q.rows.length + (q.more || 0); } catch { wording = 0; }
+        return html(renderMatch({ ...page, model: { versions, gaps, wording, problem } }));
+      }
       if (url.pathname === '/resumes/wording') {
         let model = { rows: [], postings: 0, problem: null };
         try { model = { ...tuner.pairingQueue(), problem: null }; } catch (err) { model.problem = err.message; }

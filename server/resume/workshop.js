@@ -353,16 +353,16 @@ export function workshop({ dir, llm, propose, draft, suggest = null, terms = nul
     }
     return { id: out.line.id, added: out.added };
   });
-
   /**
-   * Show a skill you have on one version's Skills line (no AI run): your confirmed facts must name it,
-   * and it is added to that version only, as a proposed line you approve like any other.
+   * Show skills you have on one version's Skills line (no AI run): each must be named by your
+   * confirmed facts (or be a broader name for a tool they name), never an exclusion. All go on in one
+   * new line, added to that version only, which you approve like any other.
    */
-  const showSkill = (trackId, term) => change((bank) => {
+  const showSkills = (trackId, terms) => change((bank) => {
     const t = (bank.tracks || []).find((x) => x.id === String(trackId));
     if (!t) throw bad('no such version', 404);
-    const raw = typeof term === 'string' ? term.replace(/\s+/g, ' ').trim() : '';
-    if (!raw || raw.length > 120) throw bad('which skill?');
+    const list = (Array.isArray(terms) ? terms : [terms]).map((x) => (typeof x === 'string' ? x.replace(/\s+/g, ' ').trim() : '')).filter(Boolean);
+    if (!list.length || list.length > 20 || list.some((x) => x.length > 120)) throw bad('which skill?');
     const vocab = vocabFor(bank);
     const key = (s) => String(s).toLowerCase();
     // What your confirmed facts back: the tools they name, and the broader names those stand for (AWS EKS backs Kubernetes).
@@ -372,26 +372,32 @@ export function workshop({ dir, llm, propose, draft, suggest = null, terms = nul
       for (const tool of f.tools || []) for (const name of [tool, ...(vocab.broader?.[tool] || [])]) if (!backed.has(key(name))) backed.set(key(name), name);
     }
     const excluded = new Set([...excludedTools(bank)].map(key));
-    // A chip may be an either-or ("Oracle SQL or MySQL"): the first part your facts back is the one shown, by its own name.
-    const parts = raw.split(/\s*(?:,|\bor\b|\/)\s*/i).filter(Boolean);
-    const word = parts.map((p) => findTools(p, vocab)[0]?.canon || p).find((c) => backed.has(key(c)) && !excluded.has(key(c)));
-    if (!word) throw bad(`none of your confirmed facts names ${raw}: add it as a fact first`);
     const byId = new Map((bank.lines || []).map((l) => [l.id, l]));
     const ids = t.skillsIds || [];
     const shown = new Set(ids.flatMap((id) => findTools(byId.get(id)?.text || '', vocab).map((x) => key(x.canon))));
-    if (shown.has(key(word))) throw bad(`${word} is already on this version's Skills line`);
+    // A chip may be an either-or ("Oracle SQL or MySQL"): the first part your facts back is the one shown, by its own name.
+    const words = [];
+    for (const raw of list) {
+      const parts = raw.split(/\s*(?:,|\bor\b|\/)\s*/i).filter(Boolean);
+      const word = parts.map((p) => findTools(p, vocab)[0]?.canon || p).find((c) => backed.has(key(c)) && !excluded.has(key(c)));
+      if (!word) { if (list.length === 1) throw bad(`none of your confirmed facts names ${raw}: add it as a fact first`); continue; }
+      if (shown.has(key(word)) || words.some((w) => key(w) === key(word))) { if (list.length === 1) throw bad(`${word} is already on this version's Skills line`); continue; }
+      words.push(word);
+    }
+    if (!words.length) throw bad('those are already on this version, or none of your confirmed facts names them');
     // The tools line: the skills line that names the most tools (never a Languages or Methods line).
     let target = null, most = 0;
     for (const id of ids) { const l = byId.get(id); const n = l ? findTools(l.text, vocab).length : 0; if (n > most) { most = n; target = l; } }
     const out = target
-      ? addLine(bank, { kind: 'skills', text: `${target.text.replace(/[.\s]+$/, '')}, ${word}`, factIds: target.factIds || [], requires: target.requires || [], origin: 'you', from: target.id }, now())
-      : addLine(bank, { kind: 'skills', text: `Tools: ${word}`, origin: 'you' }, now());
+      ? addLine(bank, { kind: 'skills', text: `${target.text.replace(/[.\s]+$/, '')}, ${words.join(', ')}`, factIds: target.factIds || [], requires: target.requires || [], origin: 'you', from: target.id }, now())
+      : addLine(bank, { kind: 'skills', text: `Tools: ${words.join(', ')}`, origin: 'you' }, now());
     if (out.line.status === 'rejected') throw bad(`you rejected that wording before (${out.line.id})`);
     // A line that would fail its own checks is not swapped in: your approved line stays.
-    if (out.line.checks?.errors?.length) throw bad(`adding ${word} would break the Skills line: ${out.line.checks.errors.join('; ')}`);
+    if (out.line.checks?.errors?.length) throw bad(`adding ${words.join(', ')} would break the Skills line: ${out.line.checks.errors.join('; ')}`);
     t.skillsIds = target ? ids.map((x) => (x === target.id ? out.line.id : x)) : [...ids, out.line.id];
-    return { id: out.line.id, tool: word };
+    return { id: out.line.id, tool: words[0], tools: words };
   });
+  const showSkill = (trackId, term) => showSkills(trackId, [term]);
 
   /** "Not really" on a gap question: never asked again. Not an exclusion, so it costs nothing in matching. */
   const dismissGap = (term) => change((bank) => {
@@ -719,5 +725,5 @@ export function workshop({ dir, llm, propose, draft, suggest = null, terms = nul
     change((bank) => { if (bank.suggested?.list) bank.suggested.list = bank.suggested.list.filter((x) => String(x?.name || '').toLowerCase() !== name.trim().toLowerCase()); });
   }
 
-  return { dismissGap, showSkill, dropSuggestion, grade, gradeSettled, reviews, state, setIdentity, setRole, addSkill, setGoals, setFact, setLine, confirmAll, reword, approve, addNotes, upload, original, compare, start, get run() { return run; } };
+  return { dismissGap, showSkill, showSkills, dropSuggestion, grade, gradeSettled, reviews, state, setIdentity, setRole, addSkill, setGoals, setFact, setLine, confirmAll, reword, approve, addNotes, upload, original, compare, start, get run() { return run; } };
 }
