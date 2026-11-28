@@ -8,6 +8,8 @@ import { trackPage } from '../resume/tracks.js';
 import { approvalProblem } from '../resume/lines.js';
 import { pageText } from '../resume/compose.js';
 import { estimateLines, PAGE_LINES } from './build.js';
+import { findTools } from '../resume/checks.js';
+import { vocabFor } from '../resume/vocab.js';
 
 export const TAILOR_MODEL = AGENTS.tailor.model;
 
@@ -27,6 +29,33 @@ export const TAILOR_SCHEMA = {
 
 const byId = (bank) => new Map((bank.lines || []).map((l) => [l.id, l]));
 const slot = (l) => `${l.roleId || ''}/${l.sectionId || ''}`;
+// The model sometimes answers "L8 [QA Analyst…]: Investigated…": the id is the leading token.
+const idOf = (x) => String(x).match(/^\s*(L\d+)\b/)?.[1] ?? String(x).trim();
+
+// Two lines that say the same thing. Measured on real pages: a bullet and its longer edited copy share
+// 93% of the shorter one's words; different bullets of the same job share under 30%.
+const SAME_WORDS = 0.7;
+const wordSet = (t) => new Set((String(t).toLowerCase().match(/[a-z0-9#+]+/g) || []).filter((w) => w.length > 2));
+function overlap(a, b) {
+  const A = wordSet(a), B = wordSet(b);
+  if (!A.size || !B.size) return 0;
+  let n = 0;
+  for (const w of A) if (B.has(w)) n += 1;
+  return n / Math.min(A.size, B.size);
+}
+// Two summary sentences naming three or more of the same tools read as one sentence said twice.
+const SAME_TOOLS = 3;
+/** Whether the new layout repeats itself in a pair that wasn't already on the approved page. */
+function repeats(bank, t, s, b) {
+  const lines = byId(bank);
+  const was = new Set([...t.summaryIds || [], ...t.bulletIds || []]);
+  const vocab = vocabFor(bank);
+  const fresh = (x, y) => !was.has(x) || !was.has(y);
+  const pairs = (ids, test) => ids.some((x, i) => ids.slice(i + 1).some((y) => fresh(x, y) && test(lines.get(x)?.text || '', lines.get(y)?.text || '')));
+  if (pairs([...s, ...b], (x, y) => overlap(x, y) >= SAME_WORDS)) return true;
+  const tools = (txt) => new Set(findTools(txt, vocab).map((m) => m.canon.toLowerCase()));
+  return pairs(s, (x, y) => { const X = tools(x); return [...tools(y)].filter((w) => X.has(w)).length >= SAME_TOOLS; });
+}
 
 /** What the model sees: the page's lines and the other approved lines it may swap in, by id. */
 export function tailorInput(bank, trackId, now = new Date()) {
@@ -71,13 +100,16 @@ export function applyPlan(bank, input, plan, now = new Date()) {
   const lines = byId(bank);
   const allowedB = new Set([...bullets, ...poolBullets].map((l) => l.id));
   const allowedS = new Set([...summary, ...poolSummary].map((l) => l.id));
-  const b = Array.isArray(plan?.bullets) ? plan.bullets.map(String) : [];
-  const s = Array.isArray(plan?.summary) ? plan.summary.map(String) : [];
+  const b = Array.isArray(plan?.bullets) ? plan.bullets.map(idOf) : [];
+  const s = Array.isArray(plan?.summary) ? plan.summary.map(idOf) : [];
   if (b.length !== bullets.length || new Set(b).size !== b.length || !b.every((id) => allowedB.has(id))) return null;
   if (s.length !== summary.length || new Set(s).size !== s.length || !s.every((id) => allowedS.has(id))) return null;
   // Same number of bullets in every job and section.
   const count = (ids) => { const m = new Map(); for (const id of ids) { const k = slot(lines.get(id)); m.set(k, (m.get(k) || 0) + 1); } return [...m].sort().join(';'); };
   if (count(b) !== count(bullets.map((l) => l.id))) return null;
+  // The opening summary sentence says who you are: it stays first (a swapped-in opener can have no subject).
+  if (summary.length && s[0] !== summary[0].id) return null;
+  if (repeats(bank, t, s, b)) return null;
   const copy = { ...bank, tracks: (bank.tracks || []).map((x) => (x.id === t.id ? { ...x, summaryIds: s, bulletIds: b } : x)) };
   let before, after, check;
   try { before = trackPage(bank, t.id, { preview: true, now }).model; check = trackPage(copy, t.id, { preview: true, now }); after = check.model; } catch { return null; }
@@ -97,5 +129,8 @@ export async function tailorForJob({ bank, trackId, job, llm, now = new Date() }
   const user = tailorAsk(input, job);
   const { value, usage } = await llm.call('tailor', { skill: tailorPrompt(), bank: 'You are re-ranking an approved résumé for one job. The page and the posting are in the message below.', user, schema: TAILOR_SCHEMA, effort: AGENTS.tailor.effort, maxTokens: 2000, timeoutMs: 90 * 1000 });
   const plan = applyPlan(bank, input, value, now);
-  return { plan, usage, kept: !plan };
+  // No plan because it broke a rule is not the same as "the page already fits": say which.
+  const same = (got, want) => Array.isArray(got) && got.map(idOf).join() === want.map((l) => l.id).join();
+  const refused = !plan && !(same(value?.summary, input.summary) && same(value?.bullets, input.bullets));
+  return { plan, usage, kept: !plan, refused };
 }

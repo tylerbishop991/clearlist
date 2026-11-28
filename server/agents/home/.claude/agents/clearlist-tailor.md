@@ -20,7 +20,9 @@ What you may do:
 - Swap a summary sentence for another approved summary line, when it matches the posting better.
 
 Rules:
-- Use only the ids given. Never invent an id or text.
+- Use only the ids given. Never invent an id or text. Each item in `summary` and `bullets` is the bare id, like "L8", with no text after it.
+- The first summary sentence says who the person is: keep it first and do not swap it.
+- Never put two lines on the page that say the same thing, such as a bullet and its longer version, or two summary sentences that list the same tools.
 - Every bullet stays under its own job and section.
 - Do not change the page length: the same number of bullets and summary sentences.
 - Judge relevance by what the posting requires first, then what it prefers. Ignore benefits, company boilerplate and equal-opportunity text.

@@ -98,6 +98,26 @@ test('one way to make the copy: pasted text is used, no agent falls back with a 
   store.close(); fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('quality rules: ids may carry their text; the opener stays first; a line and its near-copy never share the page', async () => {
+  const { addLine, setLineStatus } = await import('../../server/resume/lines.js');
+  const bank = bankWithFinalTrack(NOW);
+  const add = (spec) => { const { line } = addLine(bank, spec, NOW); setLineStatus(bank, line.id, 'approved', { now: NOW }); return line.id; };
+  const l3 = bank.lines.find((l) => l.id === 'L3');
+  // As seen on a real page: the same bullet, longer, approved for another version.
+  const copy = add({ kind: 'bullet', roleId: 'qa', factIds: l3.factIds, text: `${l3.text.replace(/\.$/, '')}, coordinating with developers and other technical teams.` });
+  // A summary line with no subject: fine second, not as the page's first sentence.
+  const opener = add({ kind: 'summary', factIds: ['F5'], text: 'Tracks every defect through to retest.' });
+  const input = tailorInput(bank, 'qa', NOW);
+  const sum = input.summary.map((l) => l.id);
+  assert.ok(input.poolBullets.some((l) => l.id === copy) && input.poolSummary.some((l) => l.id === opener), 'both are offered');
+  assert.deepEqual(applyPlan(bank, input, { summary: sum, bullets: ['L4 [QA Analyst, Acme]: Logged defects…', 'L3', 'L5'], changes: [] }, NOW)?.bulletIds, ['L4', 'L3', 'L5'], 'an id with its text after it is still that id');
+  assert.equal(applyPlan(bank, input, { summary: sum, bullets: ['L3', copy, 'L5'], changes: [] }, NOW), null, 'a bullet beside its longer copy');
+  assert.equal(applyPlan(bank, input, { summary: [opener], bullets: ['L4', 'L3', 'L5'], changes: [] }, NOW), null, 'the opening sentence swapped out');
+  const call = (value) => tailorForJob({ bank, trackId: 'qa', job, llm: { call: async () => ({ value, usage: {} }) }, now: NOW });
+  assert.equal((await call({ summary: sum, bullets: ['L3', copy, 'L5'], changes: ['x'] })).refused, true, 'a refused plan says so');
+  assert.equal((await call({ summary: sum, bullets: ['L3', 'L4', 'L5'], changes: [] })).refused, false, 'an unchanged page is not a refusal');
+});
+
 test('a line approved earlier but voided since is never offered or used', () => {
   const bank = bankWithFinalTrack(NOW);
   const extra = { ...bank.lines.find((l) => l.id === 'L3'), id: 'L90', text: 'Logged defects in Jira and fixed them.', status: 'approved', approval: { hash: 'stale' } };
