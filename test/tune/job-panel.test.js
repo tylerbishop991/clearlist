@@ -317,7 +317,7 @@ test('Résumés tab: each résumé as it reads with a download, the skills you s
   const saved = (await call('/api/tune/save', { base: 'support', job: C.key('Application Support Analyst') })).json;
   tuneService({ dir: C.dir, store: C.store, now: () => NOW, env: {} }).markUsed(saved.id);
   r = await C.get('/resumes');
-  assert.match(r.text, /Skills you said you have, to settle · 1[^]*<span>Amazon Web Services<\/span><small>2026-11-21<\/small><a class="cb sm" href="\/resumes\/add-skill\?term=Amazon%20Web%20Services&amp;claim=1">Add as a fact<\/a><button type="button" class="ob" data-unclaim="Amazon Web Services">Drop<\/button>/);
+  assert.match(r.text, /Skills you said you have, to settle · 1[^]*<span>Amazon Web Services<\/span><small>2026-11-21<\/small><a class="cb sm" href="\/resumes\/add-skill\?term=[^"&]+&amp;claim=Amazon%20Web%20Services">Add [^<]+ as a fact<\/a><button type="button" class="ob" data-unclaim="Amazon Web Services">Drop<\/button>/);
   assert.match(r.text, /Copies you sent · 1[^]*<b>Application Support Analyst<\/b> at Acme<small>Nov 21, 2026 · App Support \[[0-9a-f]{6}\][^<]*<\/small><\/div><a class="ob" href="\/tune\/rebuild\/[a-f0-9]{16}">Download<\/a>/);
   assert.match(r.text, /post\('\/api\/tune\/claim', \{ text: b\.dataset\.unclaim, have: false \}\)/, 'Undo sends the take-back');
 });
@@ -423,4 +423,12 @@ test('a broken résumé bank in résumé mode still offers the way back to the p
   const r = await C.get('/profile/from-resume');
   assert.match(r.text, /could not be read/);
   assert.match(r.text, /<form data-source="file">/, 'the switch back is still there');
+});
+
+test('an old claim that is a whole posting line offers no Add: only a skill it names can become a fact', async () => {
+  const C = await boot();
+  const svc = tuneService({ dir: C.dir, store: C.store, now: () => NOW, env: {} });
+  svc.setClaim('Experience planning tests and executing functional, progression, regression testing', true);
+  const r = await C.get('/resumes');
+  assert.match(r.text, /<span>Experience planning tests[^<]*<\/span><small>[^<]*<\/small><small>a posting line, not a skill: drop it, or add the skill it names<\/small><button type="button" class="ob" data-unclaim=/);
 });

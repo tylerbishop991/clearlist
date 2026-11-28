@@ -25,7 +25,7 @@ export function renderAddSkill({ status, nav, now, nonce, model }) {
   const body = `<div class="as"><h1>Add a skill to your résumé</h1>
 <p class="lede">Say what you did with it, in your own words, as you'd say it in an interview. It becomes a confirmed fact the writer can use, and your matching profile picks it up. Only add what you've really done.</p>
 ${problem ? `<p class="err">${esc(problem)}</p>` : ''}
-<form id="addskill" data-back="${esc(back)}"${claim ? ` data-claim="${esc(term)}"` : ''}>
+<form id="addskill" data-back="${esc(back)}"${claim ? ` data-claim="${esc(claim)}"` : ''}>
 <label>Skill<input name="term" maxlength="80" required value="${esc(term)}" autocomplete="off"></label>
 <label>What you did<textarea name="text" maxlength="300" required placeholder="For example: Wrote small scripts with it to restart services and search logs on test servers"></textarea></label>
 <div class="row"><label>Where<select name="roleId" required>${roles.length ? '' : '<option value="">Confirm a job or school in What we read first</option>'}${roles.map((r) => `<option value="${esc(r.id)}">${esc(r.title)}, ${esc(r.employer)}</option>`).join('')}</select></label>

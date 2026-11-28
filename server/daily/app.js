@@ -906,7 +906,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         let roles = [], problem = null;
         try { roles = shop().state().roles.filter((r) => r.status === 'confirmed'); } catch (err) { problem = err.message; }
         const term = String(url.searchParams.get('term') || '').slice(0, 80);
-        return html(renderAddSkill({ ...page, model: { term, back: backPath(url.searchParams.get('back')), roles, problem, claim: url.searchParams.get('claim') === '1' } }));
+        return html(renderAddSkill({ ...page, model: { term, back: backPath(url.searchParams.get('back')), roles, problem, claim: String(url.searchParams.get('claim') || '').slice(0, 500) || null } }));
       }
       if (url.pathname === '/insights') return html(renderInsights({ ...page, model: insightsModel() }));
       if (url.pathname === '/applications') {

@@ -6,6 +6,10 @@ import { esc, safeUrl, pageLayout as layout, plural } from './render.js';
 import { aiCallText, aiMode } from '../resume/llm.js';
 import { runCard, RUN_JS, RUN_CSS } from './run-status.js';
 import { resultsLine } from './results.js';
+import { findTools } from '../resume/checks.js';
+
+/** The skill an old claim names (a known tool), or null when it is a whole posting sentence. */
+const toolIn = (text) => findTools(String(text || ''))[0]?.canon || null;
 
 /** What a finished run used: a bill for the API, a share of the plan for Claude Code. */
 export const costNote = (run) => (run.billing === 'plan' ? ` Ran on your Claude plan (about $${Number(run.spent || 0).toFixed(2)} of usage, no API charge).` : run.billing === 'console' ? ` Ran through Claude Code on a Console account: billed about $${Number(run.spent || 0).toFixed(2)}.` : ` Cost $${Number(run.spent || 0).toFixed(2)}.`);
@@ -111,7 +115,7 @@ export function renderResumes({ status, nav, now, nonce, model }) {
   const grid = `<div class="rgrid">${tracks.map((t) => versionCard(t, progress[t.id], model.grade?.tracks?.[t.id], model.reviews?.[t.id], model.results?.byVersion?.[t.id])).join('')}${newVersionCard(model.run, model.suggested || [], Boolean(model.canSuggest))}</div>${library.problem && !tracks.length ? `<p class="rnote">${esc(library.problem)}</p>` : ''}`;
   // Old "I have this" claims: no longer added to copies. Each becomes a fact in your own words, or goes.
   const claimed = library.claimed.length ? `<section class="card" aria-labelledby="r-claims"><h2 id="r-claims" class="cardh">Skills you said you have, to settle · ${library.claimed.length}</h2>
-<p class="rnote">These were added to tuned copies before. Now a skill reaches your résumé only as a fact in your own words: add each one you have, or drop it.</p><ul class="rclaims">${library.claimed.map((c) => `<li><span>${esc(c.text)}</span><small>${esc(c.date || '')}</small><a class="cb sm" href="/resumes/add-skill?term=${encodeURIComponent(c.text)}&amp;claim=1">Add as a fact</a><button type="button" class="ob" data-unclaim="${esc(c.text)}">Drop</button></li>`).join('')}</ul></section>` : '';
+<p class="rnote">These were added to tuned copies before. Now a skill reaches your résumé only as a fact in your own words: add each skill you really used and isn't already in your facts, and drop the rest.</p><ul class="rclaims">${library.claimed.map((c) => `<li><span>${esc(c.text)}</span><small>${esc(c.date || '')}</small>${toolIn(c.text) ? `<a class="cb sm" href="/resumes/add-skill?term=${encodeURIComponent(toolIn(c.text))}&amp;claim=${encodeURIComponent(c.text)}">Add ${esc(toolIn(c.text))} as a fact</a>` : '<small>a posting line, not a skill: drop it, or add the skill it names</small>'}<button type="button" class="ob" data-unclaim="${esc(c.text)}">Drop</button></li>`).join('')}</ul></section>` : '';
   const sentList = `<section class="card" aria-labelledby="r-sent"><h2 id="r-sent" class="cardh">Copies you sent · ${sent.length}</h2>
 ${sent.length > 50 ? '<p class="rnote">Showing the newest 50.</p>' : ''}${sent.length ? `<ul class="rsent">${sent.slice(0, 50).map((r) => `<li><div><b>${esc(r.title || 'Pasted job')}</b>${r.company ? ` at ${esc(r.company)}` : ''}<small>${esc(shortDay(r.at))} · ${esc(r.label)}</small></div><a class="ob" href="/tune/rebuild/${esc(r.id)}">Download</a></li>`).join('')}</ul>`
     : '<p class="rnote">None yet. Download a tuned résumé from a job and mark it used (or press I applied on Today right after).</p>'}</section>`;
