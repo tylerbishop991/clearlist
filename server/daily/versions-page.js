@@ -116,7 +116,7 @@ ${r.kind === 'education' ? '' : `<p class="vjhelp">Sections show growth inside t
   const grouped = (list) => { const g = new Map(); for (const f of list) { const k = f.where || 'Other'; if (!g.has(k)) g.set(k, []); g.get(k).push(f); } return [...g].map(([k, fs]) => `<p class="vgrp">${esc(k)}</p><ul class="vfacts">${fs.map(factRow).join('')}</ul>`).join(''); };
   const decided = facts.filter((x) => x.status !== 'proposed');
   // A finished read with nothing left to confirm has said all it had to: no stale banner.
-  const doneRead = state?.run?.kind === 'propose' && state.run.state === 'done' && !rolesTodo.length && !factsTodo.length;
+  const doneRead = state?.run?.kind === 'propose' && state.run.state === 'done' && !rolesTodo.length && !factsTodo.length && (roles.length + facts.length > 0) && !/to decide/.test(state.run.message || '');
   const read = state ? `${doneRead ? '' : runLine(state.run)}
 <div class="vbar"><div class="vbarl">${ring(total - todo, total)}<div><b>${todo ? `${plural(todo, 'item')} to confirm` : 'Everything read is decided'}</b><small>Versions are written only from what you confirm.</small></div></div>
 <div class="vbtns">${factsTodo.length ? '<button type="button" class="cb" data-confirm-all>Confirm the facts whose quotes match word for word</button>' : ''}<button type="button" class="ob" data-run-start="propose">Read it again</button></div></div>

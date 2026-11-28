@@ -4,12 +4,19 @@ import { headerOf } from '../../server/resume/header.js';
 
 test('name and contact lines come from the top of the résumé, read locally', () => {
   assert.deepEqual(headerOf('Jordan Rivera\nAustin, TX | jordan.rivera@example.com\n\nExperience\nSupport Analyst, Northwind'), { name: 'Jordan Rivera', contact: ['Austin, TX | jordan.rivera@example.com'] });
-  assert.deepEqual(headerOf('**Sam Q. Sample**\n(214) 555-0100\nlinkedin.com/in/sam\nDallas, Texas'), { name: 'Sam Q. Sample', contact: ['(214) 555-0100', 'linkedin.com/in/sam', 'Dallas, Texas'] });
+  assert.deepEqual(headerOf('**Sam Q. Sample**\n(214) 555-0100\nlinkedin.com/in/sam\nDallas, Texas\nSummary'), { name: 'Sam Q. Sample', contact: ['(214) 555-0100', 'linkedin.com/in/sam', 'Dallas, Texas'] });
+  assert.deepEqual(headerOf('Jordan Rivera | Austin, TX | j@x.com\nExperience'), { name: 'Jordan Rivera', contact: ['Austin, TX · j@x.com'] }, 'a one-line header');
+  assert.equal(headerOf('Jane Doe, PMP\njane@example.com').name, 'Jane Doe', 'a credential is not part of the name');
+  assert.equal(headerOf('Łukasz Żółć\nlukasz@example.com\n+48 22 123 45 67').name, 'Łukasz Żółć');
+  assert.equal(headerOf('JORDAN RIVERA\njordan@example.com').name, 'JORDAN RIVERA');
 });
 
-test('nothing is guessed: a first line that is not a name, and anything after the first heading, are left alone', () => {
-  assert.equal(headerOf('Summary\nJordan Rivera').name, '', 'a heading first means no header');
-  assert.equal(headerOf('Results-driven analyst with 4 years of SQL\njordan@example.com').name, '', 'a sentence is not a name');
-  assert.deepEqual(headerOf('Jordan Rivera\nExperience\nphone 214 555 0100').contact, [], 'lines under a heading are not contact lines');
+test('nothing is guessed: titles, labels and body lines are never a name or a contact line (review cases)', () => {
+  for (const top of ['Senior QA Analyst\nJordan Rivera\nj@x.com', 'Curriculum Vitae\nj@x.com', 'Contact Information\nj@x.com', 'Technical Skills\nSQL', 'Dear Hiring Manager\nj@x.com', 'Summary\nJordan Rivera', 'Results-driven analyst with 4 years of SQL\njordan@example.com']) {
+    assert.deepEqual(headerOf(top), { name: '', contact: [] }, top);
+  }
+  assert.deepEqual(headerOf('Jordan Rivera\nWORK EXPERIENCE\nQA Analyst, Northwind, 2019\nDallas, TX'), { name: '', contact: [] }, 'no email or phone by the name: nothing taken');
+  assert.deepEqual(headerOf('Jordan Rivera\nj@x.com\nProfessional Experience\nSupport Analyst, Northwind\n555-123-4567 tickets').contact, ['j@x.com'], 'stops at the first line that is not contact');
+  assert.deepEqual(headerOf('Jordan Rivera\nj@x.com\nSoftware Engineer, Google').contact, ['j@x.com']);
   assert.deepEqual(headerOf(''), { name: '', contact: [] });
 });

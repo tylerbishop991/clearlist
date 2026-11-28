@@ -4,7 +4,7 @@
 //
 // bank = {
 //   version: 1,
-//   identity: { name, headlineDefault, contact: [string] },        set by you; never sent to a model
+//   identity: { name, headlineDefault, contact: [string] },        yours (first filled from your résumé's top, on your computer); this record is never sent to a model, though the résumé it came from is read by one
 //   roles: [{ id, status, employer, title, start, end, location, kind: 'job'|'education' }],  dates 'YYYY-MM' or 'YYYY'
 //   goals: { targetRoles: [string], notes },                        what you want; the drafter reads it
 //   roles[].sections: [{ id, label }],                              a labelled block under a job, worded by you

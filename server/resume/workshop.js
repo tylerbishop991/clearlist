@@ -396,11 +396,12 @@ export function workshop({ dir, llm, propose, draft, terms = null, postings = nu
     if (body.length > NOTES_MAX) throw bad(`a résumé is at most ${NOTES_MAX} characters`);
     const before = loadBank(dir).original?.file || null;
     const { file } = addNotes(body, 'original');
+    let filled = false;
     change((bank) => {
       bank.original = { file, at: now().toISOString(), replaced: before };
       // Your name and contact lines, read here on your computer, only when you haven't set them yet.
       const head = headerOf(body);
-      if (!String(bank.identity?.name || '').trim() && head.name) bank.identity = { ...(bank.identity || {}), name: head.name, contact: bank.identity?.contact?.length ? bank.identity.contact : head.contact };
+      if (!String(bank.identity?.name || '').trim() && head.name) { bank.identity = { ...(bank.identity || {}), name: head.name, contact: bank.identity?.contact?.length ? bank.identity.contact : head.contact }; filled = true; }
     });
     // A replaced original stops being a source: facts quoted only from it can't be confirmed again
     // until "Read it" finds them in the new one, and drafts never mix the two.
@@ -410,7 +411,7 @@ export function workshop({ dir, llm, propose, draft, terms = null, postings = nu
       fs.writeFileSync(tmp, JSON.stringify(list, null, 2));
       fs.renameSync(tmp, sourcesFile(dir));
     }
-    return { file, lines: originalLines(body).length };
+    return { file, lines: originalLines(body).length, filled };
   }
 
   /** Your original as lines, or null before an upload. */

@@ -1,30 +1,51 @@
 // Your name and contact lines, read from the top of your résumé on your computer (onboarding spec,
-// step 2): no model sees this step. Only the first few lines are looked at, and only lines that are
-// plainly contact details are taken; you check and correct them under Your details.
+// step 2): no model sees this step. It is deliberately cautious: it only fills in anything when the
+// top of the file is plainly a contact header (a name line, then an email or phone), it stops at the
+// first line that isn't one, and it takes only pieces that are plainly contact details. You check
+// and correct them under Your details.
 
-const EMAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/;
-const PHONE = /(?:\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}\b/;
-const WEB = /\b(?:linkedin\.com|github\.com|https?:\/\/|www\.)\S*/i;
-const PLACE = /\b[A-Z][a-zA-Z.\s'-]{1,30},\s*(?:[A-Z]{2}|[A-Z][a-z]+)\b/;
-// A name: two to five words of letters (with ' - . allowed), no digits, no @.
-const NAME = /^[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ'.-]*(?:\s+[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ'.-]*){1,4}$/;
-const HEADING = /^(experience|education|skills|summary|profile|objective|work history|projects|certifications)\b/i;
+const EMAIL = /^[\w.+-]+@[\w-]+(?:\.[\w-]+)+$/;
+const PHONE = /^(?:\+\d{1,3}[\s.-]?)?(?:\(?\d{2,4}\)?[\s.-]?){2,4}\d{2,4}$/;
+const WEB = /^(?:https?:\/\/)?(?:www\.)?(?:linkedin\.com|github\.com|[\w-]+\.(?:com|io|dev|me|net|org))(?:\/\S*)?$/i;
+// "Austin, TX", "Dallas, Texas", "Toronto, Canada", "Remote", "Dallas, TX (open to remote)".
+const PLACE = /^(?:remote|[\p{Lu}][\p{L}.'-]*(?:\s[\p{Lu}][\p{L}.'-]*){0,3},\s*(?:[A-Z]{2}|[\p{Lu}][\p{L}]+(?:\s[\p{Lu}][\p{L}]+)?)(?:\s*\([^)]{0,30}\))?)$/u;
+// A name: two to five words of letters; an all-caps name is fine.
+const NAME = /^[\p{L}][\p{L}'.-]*(?:\s+[\p{L}][\p{L}'.-]*){1,4}$/u;
+// Words that make a first line a title or a label, not a name.
+const NOT_NAME = /\b(résumé|resume|curriculum|vitae|cv|contact|information|skills|summary|profile|objective|experience|education|dear|hiring|manager|analyst|engineer|developer|specialist|technician|administrator|consultant|senior|junior|lead|intern|support|qa|it|sre|devops|director|associate|coordinator|representative)\b/i;
+// A credential after the name: "Jane Doe, PMP", "Jordan Rivera, CPA, MBA".
+const CREDENTIAL = /(?:,\s*[A-Z]{2,6}\.?)+$/;
 
-/** @returns {{ name: string, contact: string[] }} empty values when nothing is plainly there */
+const pieces = (line) => line.split(/\s*(?:\||•|·|\t|\s{3,})\s*/).map((p) => p.trim()).filter(Boolean);
+// A place's second half must be a state or a country, and its first half no job word: "Software
+// Engineer, Google" is not a place.
+const REGION = /,\s*(?:[A-Z]{2}\b|(?:alabama|alaska|arizona|arkansas|california|colorado|connecticut|delaware|florida|georgia|hawaii|idaho|illinois|indiana|iowa|kansas|kentucky|louisiana|maine|maryland|massachusetts|michigan|minnesota|mississippi|missouri|montana|nebraska|nevada|new \w+|north \w+|ohio|oklahoma|oregon|pennsylvania|rhode island|south \w+|tennessee|texas|utah|vermont|virginia|washington|west virginia|wisconsin|wyoming|usa|united states|canada|mexico|united kingdom|ireland|india|germany|france|poland|australia)\b)/i;
+const isPlace = (p) => /^remote\b/i.test(p) || (PLACE.test(p) && REGION.test(p) && !NOT_NAME.test(p.split(',')[0]));
+const isContact = (p) => EMAIL.test(p) || (PHONE.test(p) && p.replace(/\D/g, '').length >= 10) || WEB.test(p) || isPlace(p);
+
+/** @returns {{ name: string, contact: string[] }} empty values when the top is not plainly a contact header */
 export function headerOf(text) {
-  const top = [];
+  const lines = [];
   for (const raw of String(text || '').split(/\r?\n/)) {
-    const line = raw.replace(/\*\*|__|`|^#+\s*/g, '').replace(/\s+/g, ' ').trim();
-    if (!line) continue;
-    if (HEADING.test(line)) break;
-    top.push(line);
-    if (top.length >= 6) break;
+    const line = raw.replace(/\*\*|__|`|^#+\s*/g, '').trim();
+    if (line) lines.push(line);
+    if (lines.length >= 6) break;
   }
-  let name = '';
+  if (!lines.length) return { name: '', contact: [] };
+  const first = pieces(lines[0]);
+  const nameText = (first[0] || '').replace(CREDENTIAL, '').trim();
+  if (!NAME.test(nameText) || nameText.length > 60 || NOT_NAME.test(nameText)) return { name: '', contact: [] };
   const contact = [];
-  for (const [i, line] of top.entries()) {
-    if (i === 0 && NAME.test(line) && line.length <= 60) { name = line; continue; }
-    if (line.length <= 160 && (EMAIL.test(line) || PHONE.test(line) || WEB.test(line) || (PLACE.test(line) && line.split(/\s+/).length <= 8))) contact.push(line);
+  // The rest of the first line ("Jordan Rivera | Austin, TX | j@x.com"), then each line while it is all contact.
+  const rest = first.slice(1);
+  if (rest.length && rest.every(isContact)) contact.push(rest.join(' · '));
+  else if (rest.length) return { name: '', contact: [] };
+  for (const line of lines.slice(1)) {
+    const ps = pieces(line);
+    if (!ps.length || !ps.every(isContact)) break;
+    contact.push(line.replace(/\s+/g, ' '));
   }
-  return { name, contact: contact.slice(0, 4) };
+  // A real contact header has an email or a phone near the name; without one, nothing is taken.
+  const reachable = contact.some((c) => pieces(c).some((p) => EMAIL.test(p) || (PHONE.test(p) && p.replace(/\D/g, '').length >= 10)));
+  return reachable ? { name: nameText, contact: contact.slice(0, 4) } : { name: '', contact: [] };
 }
