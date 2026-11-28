@@ -259,7 +259,7 @@ test('why: plain lines from the matcher\'s numbers, and the hub shows them', asy
   assert.match(r.text, /<p class="rhnote" data-hub-picked hidden>Your pick\. The matcher recommends App Support for this job;/, 'a different pick is labelled as yours');
 });
 
-test('I have this: a claim turns a Not evidenced row and a gap into something you have, tunes it in, and Undo takes it back', async () => {
+test('I have this: Today and the hub link to Résumés › Add a skill; claims no longer change copies', async () => {
   const C = await boot();
   const port = C.server.address().port;
   const call = (p, body) => new Promise((resolve, reject) => {
@@ -270,33 +270,23 @@ test('I have this: a claim turns a Not evidenced row and a gap into something yo
   });
   const AWS = 'Amazon Web Services';
   const key = C.key('Application Support Analyst');
-  let today = (await C.get('/')).text;
-  assert.ok(today.includes(`<li class="none"><span class="st">Not evidenced</span><div><b>${AWS}</b><p>Nothing on your profile mentions this yet</p><div class="rqclaim"><button type="button" class="ob" data-claim="${AWS}">I have this</button>`));
-  const before = await call('/api/tune/brief', { base: 'support', job: key });
-  assert.match(before.json.html, /data-claim="Amazon Web Services" title="I have this">Amazon Web Services \+<\/button>/, 'a gap can be claimed from the hub');
-
-  assert.equal((await call('/api/tune/claim', { text: 'x'.repeat(501), have: true })).status, 400);
-  assert.equal((await call('/api/tune/claim', { text: AWS, have: 'yes' })).status, 400);
-  assert.equal((await call('/api/tune/claim', { text: AWS, have: true })).status, 200);
-
-  today = (await C.get('/')).text;
-  assert.ok(today.includes(`<li class="sup"><span class="st">Supported</span><div><b>${AWS}</b><p>You said you have this</p><div class="rqclaim"><button type="button" class="ob" data-claim="${AWS}" data-have="no">Undo</button>`));
-  const after = await call('/api/tune/brief', { base: 'support', job: key });
-  assert.ok(after.json.html.includes(`Added <b>${AWS}</b>: you said you have it`), after.json.html);
-  assert.match(after.json.html, /class="rhok"/, 'the copy still passes the safety check');
-  assert.ok(!after.json.html.includes(`data-claim="${AWS}"`));
-
-  // Sent and rebuilt: the record says it was added, and the rebuild adds exactly it.
-  const saved = (await call('/api/tune/save', { base: 'support', job: key })).json;
+  const today = (await C.get('/')).text;
+  assert.ok(today.includes(`<li class="none"><span class="st">Not evidenced</span><div><b>${AWS}</b><p>Nothing on your profile mentions this yet</p><div class="rqclaim"><a class="ob" href="/resumes/add-skill?term=Amazon%20Web%20Services&amp;back=`), 'a link, not a change in place');
+  assert.doesNotMatch(today, /data-claim=/, 'no claim button on Today');
+  const brief = await call('/api/tune/brief', { base: 'support', job: key });
+  assert.match(brief.json.html, /<a class="tgap [a-z]+" href="\/resumes\/add-skill\?term=Amazon%20Web%20Services" title="I have this">Amazon Web Services \+<\/a>/);
+  assert.equal((await call('/api/tune/claim', { text: AWS, have: true })).status, 410, 'adding a claim is gone: add a fact instead');
+  // An old claim left in the store is not added to a copy any more.
   const svc = tuneService({ dir: C.dir, store: C.store, now: () => NOW, env: {} });
-  const used = svc.markUsed(saved.id);
-  assert.ok(used.label.includes(`${AWS} (added)`), used.label);
-  assert.equal((await call('/api/tune/claim', { text: AWS.toLowerCase(), have: false })).status, 200, 'Undo, any case');
-  assert.ok(svc.rebuild(svc.sent()[0].id).bytes.length > 0, 'a sent copy still rebuilds after the claim is taken back');
-
-  today = (await C.get('/')).text;
-  assert.ok(today.includes(`<li class="none"><span class="st">Not evidenced</span><div><b>${AWS}</b>`));
-  assert.match(today, /root\.addEventListener\('click', async \(e\) => \{\n  const b = e\.target\.closest\('button\[data-claim\]'\)/, 'the page sends the claim');
+  svc.setClaim(AWS, true);
+  const after = await call('/api/tune/brief', { base: 'support', job: key });
+  assert.ok(!after.json.html.includes(`Added <b>${AWS}</b>`), 'the tuner no longer reads old claims');
+  assert.equal((await call('/api/tune/claim', { text: AWS.toLowerCase(), have: false })).status, 200, 'an old claim can still be dropped');
+  const page = await C.get(`/resumes/add-skill?term=${encodeURIComponent(AWS)}&back=${encodeURIComponent('https://evil.example')}`);
+  assert.equal(page.status, 200);
+  assert.match(page.text, /<input name="term" maxlength="80" required value="Amazon Web Services"/);
+  assert.match(page.text, /data-back="\/resumes"/, 'only a path on this site to go back to');
+  assert.doesNotMatch(page.text, /\sstyle="/);
 });
 
 test('Résumés tab: each résumé as it reads with a download, the skills you said you have with Undo, and copies sent', async () => {
@@ -316,19 +306,19 @@ test('Résumés tab: each résumé as it reads with a download, the skills you s
   assert.match(r.text, /<h2 id="r-qa">Backend QA<\/h2><span class="rst ok">Final<\/span>/);
   assert.match(r.text, /<a class="ob icon" href="\/resumes\/base\/support" aria-label="Download App Support as Word">/);
   assert.match(r.text, /<a class="rthumb" href="\/resumes\/version\/support" tabindex="-1" aria-hidden="true"><div class="rpaper"><p class="rname">/, 'a page thumbnail');
-  assert.match(r.text, /Skills you said you have · 0/);
+  assert.doesNotMatch(r.text, /Skills you said you have/, 'no old claims: no section');
   const doc = await new Promise((resolve, reject) => http.get({ host: '127.0.0.1', port, path: '/resumes/base/support', headers: { host: `127.0.0.1:${port}` } }, (res) => { const c = []; res.on('data', (x) => c.push(x)); res.on('end', () => resolve({ status: res.statusCode, type: res.headers['content-type'], buf: Buffer.concat(c) })); }).on('error', reject));
   assert.equal(doc.status, 200);
   assert.match(doc.type, /wordprocessingml/);
   assert.equal(doc.buf.subarray(0, 2).toString(), 'PK');
   assert.equal((await C.get('/resumes/base/nope')).status, 404);
 
-  await call('/api/tune/claim', { text: 'Amazon Web Services', have: true });
+  tuneService({ dir: C.dir, store: C.store, now: () => NOW, env: {} }).setClaim('Amazon Web Services', true); // an old claim
   const saved = (await call('/api/tune/save', { base: 'support', job: C.key('Application Support Analyst') })).json;
   tuneService({ dir: C.dir, store: C.store, now: () => NOW, env: {} }).markUsed(saved.id);
   r = await C.get('/resumes');
-  assert.match(r.text, /Skills you said you have · 1[^]*<span>Amazon Web Services<\/span><small>2026-11-21<\/small><button type="button" class="ob" data-unclaim="Amazon Web Services">Undo<\/button>/);
-  assert.match(r.text, /Copies you sent · 1[^]*<b>Application Support Analyst<\/b> at Acme<small>Nov 21, 2026 · App Support \[[0-9a-f]{6}\][^<]*Amazon Web Services \(added\)[^<]*<\/small><\/div><a class="ob" href="\/tune\/rebuild\/[a-f0-9]{16}">Download<\/a>/);
+  assert.match(r.text, /Skills you said you have, to settle · 1[^]*<span>Amazon Web Services<\/span><small>2026-11-21<\/small><a class="cb sm" href="\/resumes\/add-skill\?term=Amazon%20Web%20Services">Add as a fact<\/a><button type="button" class="ob" data-unclaim="Amazon Web Services">Drop<\/button>/);
+  assert.match(r.text, /Copies you sent · 1[^]*<b>Application Support Analyst<\/b> at Acme<small>Nov 21, 2026 · App Support \[[0-9a-f]{6}\][^<]*<\/small><\/div><a class="ob" href="\/tune\/rebuild\/[a-f0-9]{16}">Download<\/a>/);
   assert.match(r.text, /post\('\/api\/tune\/claim', \{ text: b\.dataset\.unclaim, have: false \}\)/, 'Undo sends the take-back');
 });
 

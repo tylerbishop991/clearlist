@@ -107,11 +107,11 @@ export function renderResumes({ status, nav, now, nonce, model }) {
   const finals = tracks.filter((t) => t.ok).length;
   const todo = tracks.reduce((n, t) => n + (progress[t.id]?.todo || 0), 0);
   const stats = [[`${finals}/${tracks.length}`, 'versions final', finals === tracks.length && tracks.length ? 'ok' : ''], [String(todo), 'lines to decide', todo ? 'warn' : 'ok'],
-    [String(library.claimed.length), 'skills you said you have', ''], [String(sent.length), 'copies sent', '']];
+    [String(sent.length), 'copies sent', '']];
   const grid = `<div class="rgrid">${tracks.map((t) => versionCard(t, progress[t.id], model.grade?.tracks?.[t.id], model.reviews?.[t.id], model.results?.byVersion?.[t.id])).join('')}${newVersionCard(model.run, model.suggested || [], Boolean(model.canSuggest))}</div>${library.problem && !tracks.length ? `<p class="rnote">${esc(library.problem)}</p>` : ''}`;
-  const claimed = `<section class="card" aria-labelledby="r-claims"><h2 id="r-claims" class="cardh">Skills you said you have · ${library.claimed.length}</h2>
-${library.claimed.length ? `<p class="rnote">Added to the Skills line of a tuned résumé when a job asks for one. Your versions stay as they are.</p><ul class="rclaims">${library.claimed.map((c) => `<li><span>${esc(c.text)}</span><small>${esc(c.date || '')}</small><button type="button" class="ob" data-unclaim="${esc(c.text)}">Undo</button></li>`).join('')}</ul>`
-    : '<p class="rnote">None yet. Click <b>I have this</b> on a Not evidenced line on Today, or on a gap in a résumé panel.</p>'}</section>`;
+  // Old "I have this" claims: no longer added to copies. Each becomes a fact in your own words, or goes.
+  const claimed = library.claimed.length ? `<section class="card" aria-labelledby="r-claims"><h2 id="r-claims" class="cardh">Skills you said you have, to settle · ${library.claimed.length}</h2>
+<p class="rnote">These were added to tuned copies before. Now a skill reaches your résumé only as a fact in your own words: add each one you have, or drop it.</p><ul class="rclaims">${library.claimed.map((c) => `<li><span>${esc(c.text)}</span><small>${esc(c.date || '')}</small><a class="cb sm" href="/resumes/add-skill?term=${encodeURIComponent(c.text)}">Add as a fact</a><button type="button" class="ob" data-unclaim="${esc(c.text)}">Drop</button></li>`).join('')}</ul></section>` : '';
   const sentList = `<section class="card" aria-labelledby="r-sent"><h2 id="r-sent" class="cardh">Copies you sent · ${sent.length}</h2>
 ${sent.length > 50 ? '<p class="rnote">Showing the newest 50.</p>' : ''}${sent.length ? `<ul class="rsent">${sent.slice(0, 50).map((r) => `<li><div><b>${esc(r.title || 'Pasted job')}</b>${r.company ? ` at ${esc(r.company)}` : ''}<small>${esc(shortDay(r.at))} · ${esc(r.label)}</small></div><a class="ob" href="/tune/rebuild/${esc(r.id)}">Download</a></li>`).join('')}</ul>`
     : '<p class="rnote">None yet. Download a tuned résumé from a job and mark it used (or press I applied on Today right after).</p>'}</section>`;
@@ -193,7 +193,7 @@ document.addEventListener('click', async (e) => {
   b.disabled = true;
   try { await post('/api/tune/claim', { text: b.dataset.unclaim, have: false }); }
   catch (err) { toast('Not saved: ' + err.message); b.disabled = false; return; }
-  store.set('clearlist.toast', { msg: 'Taken back: it is no longer added to tuned résumés.' });
+  store.set('clearlist.toast', { msg: 'Dropped.' });
   location.reload();
 });
 ${RUN_JS}`;

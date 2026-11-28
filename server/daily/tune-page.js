@@ -29,7 +29,7 @@ export function renderTuneBrief({ base, report }) {
     ? `<ul class="rhchg">${report.applied.map((a) => `<li><span>${esc(SECTION[a.section] || a.section)}</span>${a.kind === 'claimed' ? `Added <b>${esc(a.jobSays)}</b>: you said you have it` : `${esc(a.youSay)} → <b>${esc(a.jobSays)} (${esc(a.youSay)})</b>`}</li>`).join('')}</ul>`
     : '<p class="rhnote">No wording changes: the copy is your base résumé as it is.</p>';
   const pending = report.pending.length ? `<p class="rhnote">${plural(report.pending.length, 'pairing')} waiting for your one-time approval on the job page.</p>` : '';
-  const gaps = report.gaps.length ? `<p class="rhk">Gaps, not added · ${report.gaps.length}</p><p class="rhnote">Have one? Click it and it goes on your Skills line, for every job that asks.</p><div class="rhgaps">${report.gaps.map((g) => `<button type="button" class="tgap ${esc(g.importance)}" data-claim="${esc(g.jobSays)}" title="I have this">${esc(g.jobSays)} +</button>`).join('')}</div>` : '';
+  const gaps = report.gaps.length ? `<p class="rhk">Gaps, not added · ${report.gaps.length}</p><p class="rhnote">Have one? Add it in Résumés as a fact, in your own words: then every version can use it.</p><div class="rhgaps">${report.gaps.map((g) => `<a class="tgap ${esc(g.importance)}" href="/resumes/add-skill?term=${encodeURIComponent(g.jobSays)}" title="I have this">${esc(g.jobSays)} +</a>`).join('')}</div>` : '';
   return `<p class="rhk">Tuned ${esc(base.name)} · ${plural(report.applied.length, 'change')}</p>${changes}${check}${pending}${gaps}`;
 }
 

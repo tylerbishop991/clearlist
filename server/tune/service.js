@@ -156,7 +156,7 @@ export function tuneService({ dir, store, now = () => new Date().toISOString(), 
   function run({ baseId, text }) {
     const base = baseById(baseId);
     const jdText = textOf(text);
-    const out = tune({ base: base.bytes, jdText, approvals: files.approvals() });
+    const out = tune({ base: base.bytes, jdText, approvals: { ...files.approvals(), claimed: [] } });
     return { base, jdText, ...out };
   }
 
@@ -207,7 +207,7 @@ export function tuneService({ dir, store, now = () => new Date().toISOString(), 
     }
     const bytes = plan ? buildDocx(plan.model) : base.bytes;
     const jdText = textOf(j.description);
-    const out = tune({ base: bytes, jdText, approvals: files.approvals() });
+    const out = tune({ base: bytes, jdText, approvals: { ...files.approvals(), claimed: [] } });
     if (!out.report.checks.ok) throw bad(`the copy failed its safety check: ${[...out.report.checks.problems, ...out.report.checks.unexpectedWords.map((w) => `unexpected word "${w}"`)].join('; ')}`, 409);
     const swaps = out.report.applied.map((a) => ({ job: a.jobSays, resume: a.youSay }));
     // The tailored page is this copy's base: the Résumé sent record names it as tailored, and a rebuild reproduces it.

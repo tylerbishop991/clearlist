@@ -31,6 +31,7 @@ import { setupState, setupCard } from './setup.js';
 import { wantsStore } from '../wants-store.js';
 import { applyWants, seedWants } from '../matching/wants.js';
 import { renderWants } from './wants-page.js';
+import { renderAddSkill, backPath } from './add-skill-page.js';
 import { skillsModel } from './skills-model.js';
 import { profileStore } from '../profile-store.js';
 import { copilotApplied, copilotPending, importCopilot } from '../sourcing/copilot-import.js';
@@ -720,7 +721,8 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
       return json(res, 200, { ok: true });
     }
     if (op === 'used') return json(res, 200, { ok: true, ...tuner.markUsed(body.id) });
-    if (op === 'claim') { const s = tuner.setClaim(body.text, body.have); return json(res, 200, { ok: true, claimed: s.claimed.length }); }
+    // Old claims can only be dropped now; adding a skill happens in Résumés › Add a skill.
+    if (op === 'claim') { if (body.have !== false) return json(res, 410, { error: 'add it in Résumés as a fact instead' }); const s = tuner.setClaim(body.text, false); return json(res, 200, { ok: true, claimed: s.claimed.length }); }
     const a = tuneArgs(body);
     if (op === 'save') return json(res, 200, { ok: true, ...tuner.save(a) });
     if (op === 'tailor') return json(res, 200, { ok: true, ...(await tuner.tailor({ baseId: a.baseId, jobKey: a.jobKey, text: typeof body.text === 'string' ? body.text : null })) });
@@ -839,7 +841,6 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         let claims = [];
         try {
           bases = tuner.bases().bases.map(({ id, name }) => ({ id, name }));
-          claims = tuner.approvals().claimed.map((c) => String(c.text));
           const recs = tuner.recommendMany(rows.slice(0, 40), { nearest: true });
           for (const r of rows) r.pick = recs.get(r.dedupe_key) || null;
         } catch { bases = []; }
@@ -888,7 +889,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         const texts = jobTexts(store.db, model.list.map((r) => r.job_id));
         postingFacts(model.list, texts);
         model.ctx = paneCtx(model.all.filter((r) => r.status === 'shown'));
-        try { model.ctx.claims = tuner.approvals().claimed.map((c) => String(c.text)); } catch { /* shown as Not evidenced */ }
+        // Old "I have this" claims no longer count: a skill you have is a fact you add in Résumés.
         return html(renderJobsBoard({ ...page, query, model }));
       }
       if (url.pathname === '/companies') return html(renderCompanies({ ...page, model: companies(store.db), coverage: coverage(store.db), query: coverageQuery(url.searchParams) }));
@@ -901,6 +902,12 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
       if (url.pathname === '/profile') return html(renderProfile({ ...page, model: profileModel() }));
       if (url.pathname === '/profile/from-resume') return html(renderProfilePreview({ ...page, model: profilePreviewModel() }));
       if (url.pathname === '/profile/wants') return html(renderWants({ ...page, model: wantsModel() }));
+      if (url.pathname === '/resumes/add-skill') {
+        let roles = [], problem = null;
+        try { roles = shop().state().roles.filter((r) => r.status === 'confirmed'); } catch (err) { problem = err.message; }
+        const term = String(url.searchParams.get('term') || '').slice(0, 80);
+        return html(renderAddSkill({ ...page, model: { term, back: backPath(url.searchParams.get('back')), roles, problem } }));
+      }
       if (url.pathname === '/insights') return html(renderInsights({ ...page, model: insightsModel() }));
       if (url.pathname === '/applications') {
         if (!apps) apps = store.applications.list(); // a store problem shows as an error here, not as "no applications"
