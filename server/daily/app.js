@@ -652,6 +652,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     else if (op === 'page') w.approve(body.track);
     else if (op === 'notes') return json(res, 200, { ok: true, ...w.addNotes(body.text) });
     else if (op === 'suggestion') w.dropSuggestion(body.name);
+    else if (op === 'show-skill') return json(res, 200, { ok: true, ...w.showSkill(body.track, body.term) });
     else if (op === 'run') return json(res, 200, { ok: true, run: w.start(body.kind, { name: body.name, targets: body.targets, replace: typeof body.replace === 'string' ? body.replace : null, track: typeof body.track === 'string' ? body.track : null }) });
     else if (op === 'upload') return json(res, 200, { ok: true, ...w.upload({ text: body.text, docx: body.docx }) });
     else if (op === 'confirm-all') return json(res, 200, { ok: true, ...w.confirmAll() });
@@ -787,7 +788,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         if (url.pathname === '/api/learned') return await postLearned(req, res);
         const tm = url.pathname.match(/^[/]api[/]tune(?:[/](save|tailor|pairing|used|brief|claim))?$/);
         if (tm) return await postTune(req, res, tm[1] || 'run');
-        const rm = url.pathname.match(/^[/]api[/]resume[/](goals|identity|role|skill|fact|line|reword|page|notes|run|upload|confirm-all|suggestion)$/);
+        const rm = url.pathname.match(/^[/]api[/]resume[/](goals|identity|role|skill|fact|line|reword|page|notes|run|upload|confirm-all|suggestion|show-skill)$/);
         if (rm) { const out = await postResume(req, res, rm[1]); rescorer.request('résumé'); return out; }
         return send(res, 404, 'text/plain', 'not found');
       }

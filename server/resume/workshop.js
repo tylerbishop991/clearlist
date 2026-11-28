@@ -6,7 +6,7 @@
 import { headerOf } from './header.js';
 import fs from 'node:fs';
 import path from 'node:path';
-import { loadBank, saveBank, setStatus, quoteProblems, metadataProblems, conflicts, shapeProblems, excludedTools, squash } from './facts.js';
+import { loadBank, saveBank, setStatus, quoteProblems, metadataProblems, conflicts, shapeProblems, excludedTools, squash, usable } from './facts.js';
 import { addLine, setLineStatus, approvalProblem } from './lines.js';
 import { trackPage, approvePage } from './tracks.js';
 import { pageWords, PAGE_WORDS } from './agent.js';
@@ -353,6 +353,31 @@ export function workshop({ dir, llm, propose, draft, suggest = null, terms = nul
     return { id: out.line.id, added: out.added };
   });
 
+  /**
+   * Show a skill you have on one version's Skills line (no AI run): your confirmed facts must name it,
+   * and it is added to that version only, as a proposed line you approve like any other.
+   */
+  const showSkill = (trackId, term) => change((bank) => {
+    const t = (bank.tracks || []).find((x) => x.id === String(trackId));
+    if (!t) throw bad('no such version', 404);
+    const word = typeof term === 'string' ? term.replace(/\s+/g, ' ').trim() : '';
+    if (!word || word.length > 60) throw bad('which skill?');
+    const has = [...usable(bank).values()].some((f) => f.kind !== 'exclusion' && (f.tools || []).some((x) => String(x).toLowerCase() === word.toLowerCase()));
+    if (!has) throw bad(`none of your confirmed facts names ${word}: add it as a fact first`);
+    if (excludedTools(bank).has(word)) throw bad(`${word} is one of your exclusions`);
+    const byId = new Map((bank.lines || []).map((l) => [l.id, l]));
+    const ids = t.skillsIds || [];
+    const last = ids.length ? byId.get(ids.at(-1)) : null;
+    const esc = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (ids.some((id) => new RegExp(`(?<![\\w#+.])${esc}(?![\\w#+])`, 'i').test(byId.get(id)?.text || ''))) throw bad(`${word} is already on this version's Skills line`);
+    const out = last
+      ? addLine(bank, { kind: 'skills', text: `${last.text.replace(/[.\s]+$/, '')}, ${word}`, factIds: last.factIds || [], requires: last.requires || [], origin: 'you', from: last.id }, now())
+      : addLine(bank, { kind: 'skills', text: `Tools: ${word}`, origin: 'you' }, now());
+    if (out.line.status === 'rejected') throw bad(`you rejected that wording before (${out.line.id})`);
+    t.skillsIds = last ? ids.map((x) => (x === last.id ? out.line.id : x)) : [out.line.id];
+    return { id: out.line.id };
+  });
+
   const approve = (trackId) => change((bank) => {
     if (!String(bank.identity?.name || '').trim()) throw bad('add your name first: it goes at the top of the page');
     approvePage(bank, String(trackId), now());
@@ -672,5 +697,5 @@ export function workshop({ dir, llm, propose, draft, suggest = null, terms = nul
     change((bank) => { if (bank.suggested?.list) bank.suggested.list = bank.suggested.list.filter((x) => String(x?.name || '').toLowerCase() !== name.trim().toLowerCase()); });
   }
 
-  return { dropSuggestion, grade, gradeSettled, reviews, state, setIdentity, setRole, addSkill, setGoals, setFact, setLine, confirmAll, reword, approve, addNotes, upload, original, compare, start, get run() { return run; } };
+  return { showSkill, dropSuggestion, grade, gradeSettled, reviews, state, setIdentity, setRole, addSkill, setGoals, setFact, setLine, confirmAll, reword, approve, addNotes, upload, original, compare, start, get run() { return run; } };
 }

@@ -535,3 +535,23 @@ test('suggestTracks: asks the writer for suggestions only, drops versions you ha
   const full = structuredClone(bank); full.goals = { ...(full.goals || {}), maxTracks: 1 };
   await assert.rejects(suggestTracks({ bank: full, llm, now: new Date(NOW) }), /your limit/, 'no paid call when no version could be written');
 });
+
+test('Add to Skills line: a skill your facts back goes on one version as a new line to approve; nothing else changes', async () => {
+  const C = await boot();
+  const b0 = C.bank();
+  const t = b0.tracks[0];
+  const onPage = (b0.lines || []).filter((l) => (t.skillsIds || []).includes(l.id)).map((l) => l.text).join(' ').toLowerCase();
+  const tool = [...new Set(b0.facts.filter((f) => f.status === 'confirmed' && f.kind !== 'exclusion').flatMap((f) => f.tools || []))].find((x) => !onPage.includes(x.toLowerCase()));
+  assert.ok(tool, 'the sample has a backed tool not on the page');
+  assert.equal((await C.req('POST', '/api/resume/show-skill', { track: t.id, term: 'Fortran' })).status, 400, 'a skill no fact names is refused');
+  const r = await C.req('POST', '/api/resume/show-skill', { track: t.id, term: tool });
+  assert.equal(r.status, 200, r.text);
+  const b1 = C.bank();
+  const line = b1.lines.find((l) => l.id === r.json().id);
+  assert.equal(line.kind, 'skills');
+  assert.equal(line.status, 'proposed', 'you approve it like any line');
+  assert.ok(line.text.includes(tool));
+  assert.ok(b1.tracks[0].skillsIds.includes(line.id), 'it takes the old line\'s place on this version');
+  assert.equal((await C.req('POST', '/api/resume/show-skill', { track: t.id, term: tool })).status, 400, 'already shown');
+  assert.equal(C.calls.length, 0, 'no AI run');
+});

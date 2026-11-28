@@ -178,7 +178,7 @@ function writingGrade(t, rv) {
 }
 
 /** How this version does against the real open postings the matcher gives it (server/resume/grade.js). */
-function postingsGrade(g, all, roles = []) {
+function postingsGrade(g, all, roles = [], trackId = '') {
   if (!all) return `<section class="vgroup vpost" id="postings" aria-labelledby="v-post"><h2 id="v-post" class="vgh">Against real job postings</h2><p class="vnote">Checking this version against the open postings in your job list. Refresh in a few seconds to see it.</p></section>`;
   if (!g || !g.postings) return `<section class="vgroup vpost" id="postings" aria-labelledby="v-post"><h2 id="v-post" class="vgh">Against real job postings</h2><p class="vnote">None of the ${all.graded} open entry and mid-level postings in your job list matched this version best, so there is nothing to grade it on yet.</p></section>`;
   const chips = (xs) => xs.map((x) => `<li><span>${esc(x.term)}</span><b class="num">${x.postings}</b></li>`).join('');
@@ -192,7 +192,7 @@ function postingsGrade(g, all, roles = []) {
 <p class="vstarters"><span>Start with:</span><button type="button" data-starter="Used % to ">Used <span data-skillname></span> to…</button><button type="button" data-starter="Set up % to ">Set up <span data-skillname></span> to…</button><button type="button" data-starter="Wrote % scripts to ">Wrote <span data-skillname></span> scripts to…</button></p>
 <div class="vskillrow"><label>Where<select name="roleId" required>${roles.length ? '' : '<option value="">Confirm a job or school on What we read first</option>'}${roles.map((r) => `<option value="${esc(r.id)}">${esc(r.title)}, ${esc(r.employer)}</option>`).join('')}</select></label><label>How often<select name="often" required><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="occasionally" selected>Occasionally</option><option value="a few times">A few times</option></select></label></div>
 <div class="vbtns"><button class="cb sm" type="submit">Add it as a fact</button><button class="ob sm" type="button" data-skillcancel>Cancel</button></div><p class="vnote">Only add what you've really done: an interviewer may ask about it.</p></form>` : '<p class="vnote">None: you have every required skill these postings name.</p>'}</div>
-${g.leftOut.length ? `<div><p class="vplab">Skills you have that this version leaves out</p><ul class="vpchips out">${chips(g.leftOut)}</ul><p class="vnote">A rewrite can add these: your notes back them.</p></div>` : ''}
+${g.leftOut.length ? `<div><p class="vplab">Skills you have that this version leaves out <small>(postings asking)</small></p><ul class="vpchips out">${g.leftOut.map((x) => `<li><button type="button" class="vgapbtn" data-show-skill="${esc(x.term)}" data-track="${esc(trackId)}"><span>${esc(x.term)}</span><b class="num">${x.postings}</b><em>Add to Skills line</em></button></li>`).join('')}</ul><p class="vnote">Your confirmed facts back these. Adding one puts it on this version's Skills line as a new line to approve: no AI run.</p></div>` : ''}
 <div><p class="vplab">The postings it was graded on, by title</p><ul class="vpchips">${chips(g.titles)}</ul></div></div>
 <p class="vnote">Graded against ${all.graded} open entry and mid-level postings in your job list (${all.skippedSenior} senior, lead and manager postings left out). This shows what employers ask for; it doesn't predict callbacks.</p></section>`;
 }
@@ -227,7 +227,7 @@ ${removed.length ? `<section class="vgroup vleftg" aria-labelledby="v-removed"><
 <p class="vkeys"><kbd>j</kbd> <kbd>k</kbd> move · <kbd>a</kbd> accept · <kbd>r</kbd> reject · <kbd>e</kbd> edit · <kbd>u</kbd> undo · <kbd>n</kbd> next to decide</p>
 ${cmp.left.length ? `<section class="vgroup vleftg" aria-labelledby="v-left"><h2 id="v-left" class="vgh">Left out of this version · ${cmp.left.length}</h2><ul class="vleft">${cmp.left.map((o) => `<li><p>${esc(o.text)}</p><span>${esc(o.section)}</span></li>`).join('')}</ul></section>` : ''}
 ${writingGrade(t, model.review)}
-${postingsGrade(model.grade?.tracks?.[t.id], model.grade, model.roles || [])}
+${postingsGrade(model.grade?.tracks?.[t.id], model.grade, model.roles || [], t.id)}
 ${t.model ? `<section class="vgroup" aria-labelledby="v-page"><h2 id="v-page" class="vgh">The whole page</h2><div class="vsheet">${paper(t.model)}</div></section>` : ''}</div>`;
   return layout({ title: t.name, active: '/resumes', status, nav, now, body, nonce, theme: 'clean', script: JS });
 }
@@ -295,6 +295,7 @@ root.addEventListener('click', async (e) => {
     catch (err) { return done('Accepted ' + n + ' of ' + same.length + '; stopped at one that needs a look: ' + err.message); }
     return done('Accepted ' + n + ' line(s) that match your original word for word');
   }
+  const ss = e.target.closest('button[data-show-skill]'); if (ss) return send('/api/resume/show-skill', { track: ss.dataset.track, term: ss.dataset.showSkill }, 'Added to the Skills line: approve the new line to put it on the page', ss);
   const p = e.target.closest('button[data-page]'); if (p) return send('/api/resume/page', { track: p.dataset.page }, 'Approved: this version is used for jobs now', p);
   const fb = e.target.closest('button[data-fact]'); if (fb) return send('/api/resume/fact', { id: fb.dataset.fact, decision: fb.dataset.decision }, fb.dataset.decision === 'confirmed' ? 'Confirmed' : 'Rejected', fb);
   const ca = e.target.closest('button[data-confirm-all]');
@@ -365,7 +366,7 @@ const CSS = `${RUN_CSS}
 .vers .vpchips { margin:0; padding:0; list-style:none; display:flex; flex-wrap:wrap; gap:6px; } .vers .vpchips li { display:inline-flex; gap:6px; align-items:center; padding:4px 10px; border-radius:999px; background:#EEF0F3; font-size:13px; } .vers .vpchips b { font-size:12px; color:var(--muted); }
 .vers .vpchips.gap li { background:var(--warnbg); color:var(--warn); } .vers .vpchips.out li { background:var(--okbg); color:var(--ok); }
 .vers .vpost .vnote { margin:6px 0 0; }
-.vers .vpchips.gap li { padding:0; background:none; } .vers .vgapbtn { display:inline-flex; gap:6px; align-items:center; padding:5px 10px; min-height:32px; border-radius:999px; border:1px solid #E8D3A8; background:var(--warnbg); color:var(--warn); font:inherit; font-size:13px; cursor:pointer; }
+.vers .vpchips.gap li, .vers .vpchips.out li { padding:0; background:none; } .vers .vgapbtn { display:inline-flex; gap:6px; align-items:center; padding:5px 10px; min-height:32px; border-radius:999px; border:1px solid #E8D3A8; background:var(--warnbg); color:var(--warn); font:inherit; font-size:13px; cursor:pointer; }
 .vers .vgapbtn em { font-style:normal; font-weight:600; color:var(--blue); } .vers .vgapbtn[aria-expanded="true"] { border-color:var(--blue); } @media (max-width:700px) { .vers .vgapbtn { min-height:44px; } }
 .vers .vskill { margin-top:10px; padding:12px 14px; border:1px solid var(--line); border-radius:14px; background:#FFFFFF; display:grid; gap:8px; } .vers .vskill textarea, .vers .vskill select { font:inherit; padding:7px 9px; border:1px solid var(--line); border-radius:9px; width:100%; box-sizing:border-box; }
 .vers .vstarters { margin:0; display:flex; flex-wrap:wrap; gap:6px; align-items:center; font-size:12.5px; color:var(--muted); } .vers .vstarters button { font:inherit; font-size:13px; padding:5px 10px; min-height:32px; border-radius:999px; border:1px solid var(--line); background:var(--soft); color:var(--ink); cursor:pointer; } @media (max-width:700px) { .vers .vstarters button { min-height:44px; } }

@@ -26,6 +26,10 @@ const LEVEL_WORDS = [
 // windows" not Windows. A specific name beside them (Windows Server, DNS, OpenShift) still counts.
 const EVERYDAY = new Set(['containers', 'container', 'pipelines', 'pipeline', 'networking', 'windows', 'monitoring', 'observability', 'ticketing', 'git', 'iac', 'elk', 'k6', 'rca', 'node', 'remedy', '.net', 'bash', 'confluence', 'jira service']);
 const MAX_EVIDENCE = 300;
+// Résumé tools job matching has no skill for, mapped to the skill they are (never the other way round).
+const TOOL_SKILL = { clickhouse: 'sql', 'oracle sql': 'sql', postgres: 'sql', ssh: 'linux', putty: 'linux', bash: 'bash', zsh: 'bash', kibana: 'monitoring', splunk: 'monitoring', grafana: 'monitoring', servicenow: 'itsm', remedy: 'itsm', gitlab: 'git', bitbucket: 'git', 'aws eks': 'kubernetes', eks: 'kubernetes' };
+// A skill you said you used only occasionally or a few times shows that you have it, not years of it.
+const SELDOM = /\((?:occasionally|a few times)\)\.?\s*$/i;
 const arr = (v) => (Array.isArray(v) ? v : []);
 
 // A clause that denies something claims nothing: "had not used Jenkins", "neither Docker nor...",
@@ -97,6 +101,9 @@ function factSkills(f, vocab, excluded) {
   for (const tool of new Set(tools)) {
     if (excluded.has(tool) || !has(said, tool) && !arr(vocab.aliases?.[tool]).some((a) => has(said, a))) continue;
     for (const id of findSkills(tool)) ids.add(id);
+    // Tools the posting vocabulary has no name for, counted as the skill they are: ClickHouse is SQL work.
+    const also = TOOL_SKILL[String(tool).toLowerCase()];
+    if (also) ids.add(also);
   }
   const banned = [...excluded].flatMap((t) => [t, ...arr(vocab.aliases?.[t])]).map((x) => String(x).toLowerCase()).filter(Boolean);
   // A tool name in prose is the tool path's job (it knows case and denials); prose only adds skills named in other words.
@@ -152,7 +159,7 @@ export function profileFromBank(bank, { current = null, now = new Date() } = {})
       const row = byId.get(id) || { id, facts: [], roles: new Set() };
       row.facts.push(f);
       const role = roles.get(f.roleId);
-      if (role && role.kind !== 'education') row.roles.add(role);
+      if (role && role.kind !== 'education' && !SELDOM.test(String(f.claim || ''))) row.roles.add(role);
       byId.set(id, row);
     }
   }

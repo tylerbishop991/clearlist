@@ -192,3 +192,13 @@ test('prose: tool names stay with the tool path, activities count, exclusions ma
   for (const id of ['javascript', 'csharp']) assert.equal(profile.skills[id], undefined, id);
   for (const id of ['customer-support', 'agile', 'active-directory', 'gcp']) assert.ok(profile.skills[id], id);
 });
+
+test('tools matching has no name for count as the skill they are; a skill used only a few times adds no years', () => {
+  const b = bank();
+  b.facts.push(fact('F40', 'R2', 'Queried ClickHouse for order counts', ['ClickHouse']));
+  b.facts.push(fact('F41', 'R1', 'Used Terraform to update a test stack (a few times).', ['Terraform']));
+  const { profile } = profileFromBank(b, { now: NOW });
+  assert.ok(profile.skills.sql, 'ClickHouse counts as SQL');
+  assert.ok(profile.skills.terraform, 'you have it');
+  assert.equal(profile.skills.terraform.years, undefined, 'but not years of it');
+});
