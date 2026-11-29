@@ -638,6 +638,10 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
   // Building and editing résumés (the Résumés tab): one workshop per bank folder, so an AI step's
   // progress survives between requests. A new bank starts in the data folder (or settings.resumeDir).
   const workshops = new Map();
+  /** Open postings with a description: what gaps, wording and match numbers are measured on. */
+  function openPostings() {
+    try { return store.db.prepare('SELECT COUNT(*) AS n FROM sourced_jobs WHERE closed_at IS NULL AND description IS NOT NULL').get().n; } catch { return null; }
+  }
   function shop() {
     const where = bankWhere();
     if (!workshops.has(where)) workshops.set(where, resumeWorkshop({ dir: where, llm: llmFactory, propose, draft, suggest, terms: (targets, bank) => postingTerms(store.db, targets, vocabFor(bank)),
@@ -927,7 +931,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         } catch (err) { problem = err.message; }
         let wordingWaits = false;
         try { const q = tuner.pairingQueue(); wordingWaits = Boolean(q.noVersions); wording = wordingWaits ? null : q.rows.length + (q.more || 0); } catch { wording = null; }
-        return html(renderMatch({ ...page, model: { versions, gaps, wording, wordingWaits, problem, reading } }));
+        return html(renderMatch({ ...page, model: { versions, gaps, wording, wordingWaits, problem, reading, postings: openPostings() } }));
       }
       if (url.pathname === '/resumes/wording') {
         let model = { rows: [], postings: 0, problem: null };

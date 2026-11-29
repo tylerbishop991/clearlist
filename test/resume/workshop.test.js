@@ -586,6 +586,9 @@ test('Fill the gaps: the page opens from Résumés; Not really is remembered and
   assert.equal(match.status, 200);
   assert.doesNotMatch(match.text, /\sstyle="/);
   assert.match(match.text, /Answer the gap questions[^]*Decide posting wording[^]*Show what you have on each version/, 'the steps, in order');
+  // An empty job list (a new install): nothing measured, so nothing shown as done (found in a first-run walkthrough).
+  assert.equal((match.text.match(/Waits for your job list/g) || []).length, 2);
+  assert.doesNotMatch(match.text, /Nothing left to ask|All decided|<li class="done">/);
   const page = await C.req('GET', '/resumes/gaps');
   assert.equal(page.status, 200);
   assert.doesNotMatch(page.text, /\sstyle="/);
