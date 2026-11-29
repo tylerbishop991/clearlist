@@ -22,7 +22,10 @@ test('each step follows from what exists; versions are optional', () => {
   assert.equal(said.next.id, 'profile');
   const on = setupState({ bank: confirmedBank, wants: { version: 1 }, active: { profile: {}, source: 'resume', fallback: null }, finalVersions: 0 });
   assert.equal(on.done, true, 'a first version is not needed to use Today');
-  assert.equal(setupCard(on), '', 'no card once set up');
+  assert.match(setupCard(on), /Next: make your first version[\s\S]*href="\/resumes">Make your first version/, 'set up without a version: one line points there (found in a first-run walkthrough, where the card vanished)');
+  assert.doesNotMatch(setupCard(on), /Finish setting up/);
+  const all = setupState({ bank: confirmedBank, wants: { version: 1 }, active: { profile: {}, source: 'resume', fallback: null }, finalVersions: 1 });
+  assert.equal(setupCard(all), '', 'no card once a version is final');
 });
 
 test('someone already matching on their own profile file counts as set up, even with no original uploaded', () => {

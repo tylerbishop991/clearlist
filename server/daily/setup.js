@@ -33,7 +33,13 @@ export function setupState({ bank, bankProblem = null, wants, active, want = 'fi
 
 /** The setup card for the top of Today, or '' once setup is done. */
 export function setupCard(state) {
-  if (!state || state.done) return '';
+  if (!state) return '';
+  if (state.done) {
+    // Set up, but no final version yet: one line keeps the way to the résumé side in view (it never blocks Today).
+    const v = state.steps.find((s) => s.id === 'version');
+    if (!v || v.done) return '';
+    return `<section class="setup" aria-labelledby="su-h"><h2 id="su-h">Next: make your first version</h2><p>Job matching is on. A version is a résumé for the roles you want, written from your confirmed facts and approved by you line by line; Clearlist can suggest which ones to make.</p><a class="cb" href="/resumes">Make your first version</a></section>`;
+  }
   const items = state.steps.map((s) => `<li class="su${s.done ? ' done' : ''}${s === state.next ? ' next' : ''}"><span class="sun" aria-hidden="true">${s.done ? '✓' : ''}</span><div><b>${esc(s.title)}</b>${s.optional ? ' <small>(optional)</small>' : ''}${s === state.next ? `<p>${esc(s.text)}</p><a class="cb" href="${esc(s.href)}">${esc(s.title)}</a>` : ''}</div>${s.done ? '<span class="vh">done</span>' : ''}</li>`).join('');
   return `<section class="setup" aria-labelledby="su-h"><h2 id="su-h">Finish setting up</h2><p>A few steps, all in Résumés and Profile. Jobs and Companies work already.</p><ol>${items}</ol></section>`;
 }

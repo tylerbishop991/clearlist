@@ -9,6 +9,11 @@ test('name and contact lines come from the top of the résumé, read locally', (
   assert.equal(headerOf('Jane Doe, PMP\njane@example.com').name, 'Jane Doe', 'a credential is not part of the name');
   assert.equal(headerOf('Łukasz Żółć\nlukasz@example.com\n+48 22 123 45 67').name, 'Łukasz Żółć');
   assert.equal(headerOf('JORDAN RIVERA\njordan@example.com').name, 'JORDAN RIVERA');
+  // Found in a first-run walkthrough: a headline between the name and the contact line.
+  assert.deepEqual(headerOf('Sam Sample\nQA Analyst | Backend integration testing\nsam.sample@example.com | Dallas, TX\n\nExperience'), { name: 'Sam Sample', contact: ['sam.sample@example.com | Dallas, TX'] }, 'one headline line is stepped over, not taken');
+  assert.deepEqual(headerOf('Sam Sample\nQA Analyst\nSupport Engineer\nsam@example.com'), { name: '', contact: [] }, 'only one');
+  assert.deepEqual(headerOf('Sam Sample\nExperience\nsam@example.com'), { name: '', contact: [] }, 'a section heading is not a headline');
+  assert.deepEqual(headerOf('Sam Sample\nI like testing things\nsam@example.com'), { name: '', contact: [] }, 'a sentence is not a headline');
 });
 
 test('nothing is guessed: titles, labels and body lines are never a name or a contact line (review cases)', () => {

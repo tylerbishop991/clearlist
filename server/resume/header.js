@@ -40,10 +40,14 @@ export function headerOf(text) {
   const rest = first.slice(1);
   if (rest.length && rest.every(isContact)) contact.push(rest.join(' · '));
   else if (rest.length) return { name: '', contact: [] };
+  let headlineSkipped = false;
   for (const line of lines.slice(1)) {
     const ps = pieces(line);
-    if (!ps.length || !ps.every(isContact)) break;
-    contact.push(line.replace(/\s+/g, ' '));
+    if (ps.length && ps.every(isContact)) { contact.push(line.replace(/\s+/g, ' ')); continue; }
+    // One headline line may sit between the name and the contact lines ("QA Analyst | Backend testing"):
+    // it names a job, holds no contact detail, and is stepped over, never taken.
+    if (!contact.length && !headlineSkipped && ps.length && NOT_NAME.test(line) && line.trim().split(/\s+/).length >= 2 && !ps.some(isContact) && line.length <= 120) { headlineSkipped = true; continue; }
+    break;
   }
   // A real contact header has an email or a phone near the name; without one, nothing is taken.
   const reachable = contact.some((c) => pieces(c).some((p) => EMAIL.test(p) || (PHONE.test(p) && p.replace(/\D/g, '').length >= 10)));

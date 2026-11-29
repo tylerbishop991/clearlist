@@ -342,9 +342,11 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     try { const settings = loadSettings({ dir }); return settings.copilotDb || (settings.profilePath ? path.join(path.dirname(settings.profilePath), 'copilot.db') : null); } catch { return null; }
   }
   function resumesModel() {
-    const { profile, problem } = currentProfile();
     const file = copilotFile();
-    if (!file || !fs.existsSync(file)) return { rows: [], counts: null, problem: profile ? 'Resume Copilot\'s database was not found next to your profile.' : problem };
+    // Resume Copilot is an older tool most people never had: missing is only a problem when settings name it.
+    let named = null;
+    try { named = loadSettings({ dir }).copilotDb || null; } catch { named = null; }
+    if (!file || !fs.existsSync(file)) return { rows: [], counts: null, problem: named ? 'Resume Copilot\'s database was not found where settings.json says (copilotDb).' : null };
     let db = null;
     try {
       db = new DatabaseSync(file, { readOnly: true });
