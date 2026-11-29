@@ -142,7 +142,14 @@ export function checkPlan(bank, input, plan, now = new Date()) {
   if (new Set(b).size !== b.length || new Set(s).size !== s.length) return { why: 'a line is listed twice' };
   // Same number of bullets in every job and section.
   const count = (ids) => { const m = new Map(); for (const id of ids) { const k = slot(lines.get(id)); m.set(k, (m.get(k) || 0) + 1); } return [...m].sort().join(';'); };
-  if (count(b) !== count(bullets.map((l) => l.id))) return { why: 'each job and section must keep its own number of bullets' };
+  if (count(b) !== count(bullets.map((l) => l.id))) {
+    // Name the place and the numbers, so a retry knows exactly what to put back.
+    const tally = (ids) => { const m = new Map(); for (const id of ids) { const l = lines.get(id); m.set(slot(l), { l, n: (m.get(slot(l))?.n || 0) + 1 }); } return m; };
+    const want = tally(bullets.map((l) => l.id)), got = tally(b);
+    const off = [...new Set([...want.keys(), ...got.keys()])].find((k) => want.get(k)?.n !== got.get(k)?.n);
+    const where = input.roleName((want.get(off) || got.get(off)).l);
+    return { why: `"${where}" must keep exactly ${want.get(off)?.n || 0} bullets (your answer has ${got.get(off)?.n || 0}); a line can only swap for one under the same job and section` };
+  }
   // The opening summary sentence says who you are: it stays first (a swapped-in opener can have no subject).
   // A plan that moves it keeps your approved summary as it is, and its bullet order still counts.
   let notes = Array.isArray(plan?.changes) ? plan.changes : [];

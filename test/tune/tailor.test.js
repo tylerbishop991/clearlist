@@ -152,7 +152,8 @@ test('quality rules: ids may carry their text; the opener stays first; a line an
 
 test('same claim by facts: a rewording in other words is caught, marked for the agent, and a refused plan is retried once with the reason', async () => {
   const { addLine, setLineStatus } = await import('../../server/resume/lines.js');
-  const { sameClaim } = await import('../../server/tune/tailor.js');
+  const { sameClaim, checkPlan: checkPlanOf0 } = await import('../../server/tune/tailor.js');
+  const checkPlanOf = (b, i, p) => checkPlanOf0(b, i, p, NOW);
   const bank = bankWithFinalTrack(NOW);
   const add = (spec) => { const { line } = addLine(bank, spec, NOW); setLineStatus(bank, line.id, 'approved', { now: NOW }); return line.id; };
   const l4 = bank.lines.find((l) => l.id === 'L4');
@@ -184,6 +185,9 @@ test('same claim by facts: a rewording in other words is caught, marked for the 
   const input3 = tailorInput(bank, 'qa', NOW);
   assert.ok(!input3.poolBullets.some((l) => l.id === stranded), 'a twin in another section is left out of the pool');
   assert.ok(input3.poolBullets.some((l) => l.id === reworded), 'a same-section twin is still offered');
+  // A bullet moved out of its section: the reason names the section and the numbers, for the retry.
+  const moved = checkPlanOf(bank, input, { summary: sum, bullets: ['L3', 'L4', other], changes: [] });
+  assert.match(moved.why, /^"QA Analyst, Acme Telecom" must keep exactly 2 bullets \(your answer has 3\); a line can only swap for one under the same job and section$/);
   // A runaway answer is cut short in the reason.
   const { checkPlan } = await import('../../server/tune/tailor.js');
   assert.ok(checkPlan(bank, input, { summary: sum, bullets: ['x'.repeat(3000), 'L4', 'L5'], changes: [] }, NOW).why.length < 120);
