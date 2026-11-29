@@ -9,7 +9,7 @@ import { askQuestions } from './interview.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadBank, saveBank, setStatus, quoteProblems, metadataProblems, conflicts, shapeProblems, excludedTools, squash, usable } from './facts.js';
-import { addLine, setLineStatus, approvalProblem } from './lines.js';
+import { addLine, setLineStatus, approvalProblem, checkLine } from './lines.js';
 import { trackPage, approvePage } from './tracks.js';
 import { pageWords, PAGE_WORDS } from './agent.js';
 import { estimateLines, PAGE_LINES } from '../tune/build.js';
@@ -126,6 +126,16 @@ export async function withLock(dir, fn, note) {
 }
 
 /** The notes files facts are quoted from. None yet is []; a damaged list is refused, never silently replaced. */
+/**
+ * What the checks say about a line now. A line still waiting for your decision is checked again, so a
+ * fixed false alarm stops showing on lines written before the fix (approving checks again anyway); an
+ * approved line keeps what you accepted.
+ */
+function checksOf(bank, l) {
+  if (l.status !== 'proposed') return { errors: l.checks?.errors || [], flags: l.checks?.flags || [] };
+  try { const c = checkLine(bank, l, new Date()); return { errors: c.errors || [], flags: c.flags || [] }; } catch { return { errors: l.checks?.errors || [], flags: l.checks?.flags || [] }; }
+}
+
 export function knownSources(dir) {
   let raw;
   try { raw = fs.readFileSync(sourcesFile(dir), 'utf8'); } catch (err) { if (err.code === 'ENOENT') return []; throw err; }
@@ -177,7 +187,7 @@ export function workshop({ dir, llm, propose, draft, suggest = null, terms = nul
     const lines = (bank.lines || []).map((l) => ({ id: l.id, kind: l.kind, status: l.status, origin: l.origin, roleId: l.roleId,
       where: roles.get(l.roleId) ? `${roles.get(l.roleId).title}, ${roles.get(l.roleId).employer}` : l.roleId === 'projects' ? 'Projects' : '',
       words: markedWords(bank, l), stale: l.status === 'approved' ? approvalProblem(bank, l, now()) : null,
-      errors: l.checks?.errors || [], flags: l.checks?.flags || [], tracks: usedBy.get(l.id) || [],
+      ...checksOf(bank, l), tracks: usedBy.get(l.id) || [],
       quotes: (l.factIds || []).map((id) => bank.facts.find((f) => f.id === id)).filter(Boolean).map((f) => ({ id: f.id, quote: f.source?.quote || f.claim })) }));
     const tracks = (bank.tracks || []).map((t) => {
       let p = null;
@@ -590,7 +600,7 @@ export function workshop({ dir, llm, propose, draft, suggest = null, terms = nul
       } else { words = markAgainst(l.text, new Set()); label = 'new'; }
       return { id: l.id, kind: l.kind, status: l.status, stale: l.status === 'approved' ? approvalProblem(bank, l, now()) : null,
         where: roles.get(l.roleId) ? `${roles.get(l.roleId).title}, ${roles.get(l.roleId).employer}` : l.roleId === 'projects' ? 'Projects' : '',
-        words, errors: l.checks?.errors || [], flags: l.checks?.flags || [], label, facts: cited.length,
+        words, ...checksOf(bank, l), label, facts: cited.length,
         from: from.map((n) => cleanNote(olines.find((o) => o.n === n)?.text || '')).filter(Boolean), text: l.text };
     });
     // After a rewrite: pair each new line with the replaced line it most resembles (same kind), so the
