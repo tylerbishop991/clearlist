@@ -41,18 +41,19 @@ test('verbs: no stronger than the fact allows; code lowers them', () => {
   assert.equal(check('Automated the chaining of four existing Jenkins batch jobs with Python, cutting a run from 8+ hours to about 3.', ['F2']).ok, true);
 });
 
-test('false alarms fixed: a fully described percent unit, and a result clause in the fact\'s own words; real overclaims still fail', () => {
+// Two exemptions for a first-run false alarm (a "25%" the reader described as "% reduction in repeat
+// defects", and ", which cut repeat defects") were tried and dropped (2026-11-29): each narrower
+// version a review tried still let real overclaims through. The false alarm stays (Accept anyway is
+// the way past it); these overclaims stay caught.
+test('overclaims around a result clause and a described percent are caught', () => {
   // As the reader recorded it on a real first-run bank (made-up candidate).
   const f = { id: 'F6', kind: 'work', roleId: 'qa', status: 'confirmed', claim: 'Tracked logged defects to closure, which cut repeat defects by roughly 25%.', source: { quote: 'tracked them to closure, which cut repeat defects by roughly 25%.' }, variants: [], tools: [], verbCeiling: 1, numbers: [{ value: 25, unit: '% reduction in repeat defects', estimate: true, atLeast: false }] };
   const one = new Map([['F6', f]]);
   const c = (text, opts = {}) => checkBullet({ text, factIds: ['F6'] }, one, opts);
-  assert.deepEqual(c('Tracked each defect to closure, which cut repeat defects by roughly 25%.').errors, [], 'the fact\'s own result clause');
-  assert.deepEqual(c('Tracked defects to closure, with repeat defects down by roughly 25% as a result.', { summary: true }).errors, [], 'a percent described in full is still a percent');
-  // Overclaims the fix must not let through.
   assert.match(c('Cut repeat defects by roughly 25% by tracking defects to closure.').errors.join(' | '), /"cut" claims more ownership/, 'the person as the one who cut');
   assert.match(c('Tracked defects to closure, which cut test run time by roughly 25%.').errors.join(' | '), /counts or measures something else/, 'the same 25% moved onto another measure');
   assert.match(c('Tracked defects to closure, which cut repeat defects by roughly 40%.').errors.join(' | '), /"40%" is not in the cited facts/);
-  assert.match(c('Tracked defects to closure, which cut repeat defects by 25%.').errors.join(' | '), /must be hedged/, 'an estimate stays hedged');
+  assert.ok(c('Tracked defects to closure, which cut repeat defects by 25%.').errors.length, 'an unhedged estimate is never accepted');
   // From review: overclaims the first version of these fixes let through.
   const F = (id, claim, quote, numbers = []) => ({ id, kind: 'work', roleId: 'qa', status: 'confirmed', claim, source: { quote: quote || claim }, variants: [], tools: [], verbCeiling: 1, numbers });
   const errsOf = (fs, ids, text) => checkBullet({ text, factIds: ids }, new Map(fs.map((x) => [x.id, x])), {}).errors.join(' | ');

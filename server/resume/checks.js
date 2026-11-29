@@ -125,32 +125,11 @@ export function findNumbers(text) {
 }
 
 const stem = (w) => String(w).toLowerCase().replace(/[^a-z]/g, '').replace(/ies$/, 'y').replace(/(?<!s)s$/, '').slice(0, 4);
-/** Whether the line's ", which <verb> …" clause is, word for word to its end, the same clause in the fact's claim or quote. */
-function resultClauseOf(line, verb, fact) {
-  const clause = (t) => { const m = String(t).match(new RegExp(`,\\s*which\\s+${esc(verb)}\\b([^,;.]*(?:\\.\\d[^,;.]*)?)`, 'i')); return m ? m[1].toLowerCase().replace(/[^a-z0-9%]+/g, ' ').trim() : null; };
-  const mine = clause(line);
-  if (!mine) return false;
-  return [fact?.claim, fact?.source?.quote].some((t) => clause(t || '') === mine);
-}
-
 const PERCENT_UNITS = new Set(['percent', '%', 'percentage']);
-// Direction and joining words inside a described percent unit ("% reduction in …", "% of …").
-const UNIT_DIRECTION = /^(redu|incr|decr|fewe|less|gain|loss|savi|chan|grow|rise|fall|down|into|with|unde)/;
 /** Does the number count what the fact's number counts? The unit must be one of the words right after it. */
 function sameUnit(num, own, line = '') {
   const unit = String(own.unit || '').toLowerCase();
-  // The reader may describe a percent fully ("% reduction in repeat defects"): still a percent, and
-  // every word of that description (besides direction words like reduction) must be around the line's
-  // number: "repeat defects", not "open defects" or "defect closure rate". Percentage points are not percent.
-  const described = !PERCENT_UNITS.has(unit) && /^(?:%|percent\b)/.test(unit) && !/percentage points?/.test(unit);
-  const pct = PERCENT_UNITS.has(unit) || described;
-  if (pct || num.percent) {
-    if (!(pct && num.percent)) return false;
-    if (!described) return true;
-    const want = words(unit.replace(/^(?:%|percent)\s*/, '')).map(stem).filter((w) => w.length >= 4 && !DIRECTION.test(w) && !UNIT_DIRECTION.test(w));
-    const have = near(line, num.at);
-    return want.every((w) => have.has(w));
-  }
+  if (PERCENT_UNITS.has(unit) || num.percent) return PERCENT_UNITS.has(unit) && num.percent;
   if (num.times || unit === 'times' || unit === 'x') return Boolean(num.times) === (unit === 'times' || unit === 'x');
   const u = stem(unit.split(/\s+/).at(-1));
   if (!u) return true;
@@ -295,7 +274,7 @@ export function checkBullet(bullet, facts, { excluded = new Set(), excludedPhras
     // "a team lead", "the tech lead": a person, not the verb (claiming the role itself is caught below).
     const noun = /^lead$/i.test(word) && othersEnd.has(text.indexOf(w, ws.slice(0, i).join(' ').length) + word.length);
     const level = noun ? undefined : verbLevel(word) ?? (slot ? SLOT_ONLY[word.toLowerCase()] : undefined);
-    return { w: word, slot, level, prev, next: bare(ws[i + 1] || '') };
+    return { w: word, slot, level, next: bare(ws[i + 1] || '') };
   });
   const first = levels[0];
   if (!summary && first && first.level == null) flags.push(`starts with "${first.w}", which the verb list doesn't rate: check it claims no more than the fact`);
@@ -309,10 +288,6 @@ export function checkBullet(bullet, facts, { excluded = new Set(), excludedPhras
     if (!v.slot && used) continue; // a fact's own descriptive word
     // A result clause the fact itself states (", cutting repeat defects by roughly 25%").
     if (v.slot && v !== levels[0] && /ing$/i.test(v.w) && citedLemmas.has(lemma(v.w))) continue;
-    // The main fact's own result clause, word for word (", which cut repeat defects by roughly 25%"): the
-    // work did it, as the fact says. Only ", which" after the line's own task, only the main fact, only
-    // a doing or making verb, and the whole clause must match: never someone else's action or another result.
-    if (v.slot && v !== levels[0] && v.prev === 'which' && v.level <= 2 && resultClauseOf(text, v.w, primary)) continue;
     // The word used the way the person's own words use it ("migrated Java systems", "deployed versions").
     if (v.slot && v !== levels[0] && v.level <= 2 && v.next && !STOP_UNIT.has(v.next) && !JOINERS.has(v.next) && !/^(?:a|an|the)$/.test(v.next)
       && (summary ? cited : [primary]).some((f) => new RegExp(`(?<!\\b(?:who|that|which|team|they|we|i)\\s)\\b${esc(v.w)}\\s+${esc(v.next)}(?![\\w#+])`, 'i').test(f.claim || ''))) continue;

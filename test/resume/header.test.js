@@ -9,14 +9,10 @@ test('name and contact lines come from the top of the résumé, read locally', (
   assert.equal(headerOf('Jane Doe, PMP\njane@example.com').name, 'Jane Doe', 'a credential is not part of the name');
   assert.equal(headerOf('Łukasz Żółć\nlukasz@example.com\n+48 22 123 45 67').name, 'Łukasz Żółć');
   assert.equal(headerOf('JORDAN RIVERA\njordan@example.com').name, 'JORDAN RIVERA');
-  // Found in a first-run walkthrough: a headline between the name and the contact line.
-  assert.deepEqual(headerOf('Sam Sample\nQA Analyst | Backend integration testing\nsam.sample@example.com | Dallas, TX\n\nExperience'), { name: 'Sam Sample', contact: ['sam.sample@example.com | Dallas, TX'] }, 'one headline line is stepped over, not taken');
-  assert.deepEqual(headerOf('Sam Sample\nQA Analyst\nSupport Engineer\nsam@example.com'), { name: '', contact: [] }, 'only one');
-  assert.deepEqual(headerOf('Sam Sample\nExperience\nsam@example.com'), { name: '', contact: [] }, 'a section heading is not a headline');
-  assert.deepEqual(headerOf('Sam Sample\nI like testing things\nsam@example.com'), { name: '', contact: [] }, 'a sentence is not a headline');
-  // From review: none of these may give a name or someone else's contact.
-  for (const t of ['Cover Letter\nQA Analyst\nsam@example.com', 'Acme Corp\nSupport Engineer\nhelp@acme.com | 555-123-4567', 'Sam Sample\nReferences: Jane Roe, QA Manager\njane.roe@example.com | 214-555-0100', 'Sam Sample\nDear Hiring Manager\nsam@example.com', 'Sam Sample\nContact information\nsam@example.com', 'Sam Sample\nManaged support for 3 clusters on EKS\nsam@example.com']) assert.deepEqual(headerOf(t), { name: '', contact: [] }, t);
-  assert.equal(headerOf('Jordan Rivera\nSenior Application Support Analyst\njordan@example.com | (214) 555-0100').name, 'Jordan Rivera');
+  // Stepping over a headline line ("Sam Sample / QA Analyst | … / email") was tried and dropped
+  // (2026-11-29): every rule a review tried took a cover letter, a company or a referee's contact, or
+  // refused real headlines. With a headline there, nothing is taken and you type your name once.
+  for (const t of ['Sam Sample\nQA Analyst | Backend integration testing\nsam.sample@example.com', 'Cover Letter\nQA Analyst\nsam@example.com', 'Acme Corp\nSupport Engineer\nhelp@acme.com | 555-123-4567', 'Sam Sample\nReferences: Jane Roe, QA Manager\njane.roe@example.com | 214-555-0100', 'Sam Sample\nTeam Lead Jane Roe\njane@example.com', 'Sam Sample\nDear Hiring Manager\nsam@example.com', 'Sam Sample\nManaged support for 3 clusters on EKS\nsam@example.com']) assert.deepEqual(headerOf(t), { name: '', contact: [] }, t);
 });
 
 test('nothing is guessed: titles, labels and body lines are never a name or a contact line (review cases)', () => {
