@@ -2,6 +2,8 @@
 // "REST API testing" in a posting and "API testing" in a profile meet on `api-testing`.
 // shortcut: a hand-kept list covering support, QA, operations and SRE postings; grow it from
 // the requirements the evaluation shows were missed.
+import { findTools } from '../resume/checks.js';
+import { BROADER } from '../resume/vocab.js';
 
 export const SKILLS = {
   sql: /\bsql\b|\bt-?sql\b|\bpl\/?sql\b|\bmysql\b|\bpostgres(ql)?\b|\boracle (db|database)\b|\bsql server\b/i,
@@ -40,8 +42,23 @@ export const SKILLS = {
   'customer-support': /\bcustomer[- ]facing\b|\bend[- ]users?\b|\bcustomer support\b|\bhelp ?desk\b|\bservice desk\b/i,
 };
 
+// One vocabulary: a tool the résumé side knows counts here under the skill it or its broader names map
+// to (ClickHouse → SQL → sql, S3 → AWS → aws, Helm → Kubernetes), so a match score, a gap question and a
+// tailored page read the same posting the same way.
+const viaVocab = new Map();
+function skillsOfTool(canon) {
+  if (!viaVocab.has(canon)) {
+    // Broader names only when the tool maps to nothing itself: "Azure AD" is active-directory, not Azure.
+    const own = Object.keys(SKILLS).filter((id) => SKILLS[id].test(canon));
+    viaVocab.set(canon, own.length ? own : Object.keys(SKILLS).filter((id) => (BROADER[canon] || []).some((n) => SKILLS[id].test(n))));
+  }
+  return viaVocab.get(canon);
+}
+
 /** Every skill ID mentioned in a piece of text. */
 export function findSkills(text) {
   const t = String(text || '');
-  return Object.keys(SKILLS).filter((id) => SKILLS[id].test(t));
+  const ids = new Set(Object.keys(SKILLS).filter((id) => SKILLS[id].test(t)));
+  for (const { canon } of findTools(t)) for (const id of skillsOfTool(canon)) ids.add(id);
+  return Object.keys(SKILLS).filter((id) => ids.has(id));
 }

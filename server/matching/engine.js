@@ -15,7 +15,8 @@ import { rejectReasons, DEFAULT_REJECT_RULES } from './reject-rules.js';
 import { payBelow } from './summary.js';
 
 // 2: instant-reject rules (reject-rules.js), settings-driven, replace the seniority ceiling.
-export const ENGINE_VERSION = 2;
+// 3: skills read through the shared résumé vocabulary (ClickHouse counts as SQL, S3 as AWS, Helm as Kubernetes).
+export const ENGINE_VERSION = 3;
 export const SHOW_AT = 60;
 
 const AGENCIES = /\b(robert half|teksystems|insight global|apex systems|kforce|cybercoders|randstad|aerotek|experis|kelly services|adecco|beacon hill|motion recruitment|collabera|judge group|vaco|hays|modis|signature consultants|matrix resources|genesis10)\b/i;

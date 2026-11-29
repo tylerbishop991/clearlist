@@ -85,6 +85,7 @@ export const BROADER = {
   GitLab: ['CI/CD', 'Git'],
   GitHub: ['Git'],
   'Spring Boot': ['Java'],
+  Helm: ['Kubernetes'], // Helm charts deploy to Kubernetes
 };
 
 /** Verbs by how much ownership they claim: 1 did the work, 2 made something, 3 owned or led it. Any tense. */

@@ -6,6 +6,8 @@
 //   missing   nothing in the résumé supports it: never added, listed as a gap
 // Same taxonomy, aliases and IMPLIES as the Python lab, so both give the same answers.
 
+import { ALIASES, CASE_SENSITIVE_TOOLS, CASE_SENSITIVE_SURFACES } from '../resume/vocab.js';
+
 /** canonical -> aliases, matched case-insensitively on word boundaries */
 export const TAXONOMY = {
   Python: ['python', 'python3'],
@@ -108,6 +110,20 @@ const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\/-]/g, '\\$&');
 export const wordPattern = (form, flags = 'i') => new RegExp(`(?<![A-Za-z0-9])${escapeRe(form)}(?![A-Za-z0-9])`, flags);
 
 const AMBIGUOUS = new Set(['go']); // canonical names too common as English words
+
+// One vocabulary: a tool the résumé side knows (server/resume/vocab.js) that this list has no name for
+// is recognised as itself, so the tuner sees the same tools the gap questions and match score do. Tools
+// that are also everyday words (Helm, Windows, Oracle…) need case to tell them apart, which these
+// case-insensitive patterns can't, so they stay out. This goes past the Python lab's list on purpose.
+{
+  const known = new Set(Object.entries(TAXONOMY).flatMap(([c, al]) => [c, ...al].map((x) => x.toLowerCase())));
+  for (const [canon, forms] of Object.entries(ALIASES)) {
+    const all = [canon, ...forms];
+    if (all.some((f) => known.has(f.toLowerCase()))) continue;
+    if (CASE_SENSITIVE_TOOLS.has(canon) || all.some((f) => CASE_SENSITIVE_SURFACES.has(f))) continue;
+    TAXONOMY[canon] = [...new Set(all.map((f) => f.toLowerCase()))];
+  }
+}
 const PATS = Object.entries(TAXONOMY).map(([c, al]) => {
   const forms = [...new Set([...al, ...(AMBIGUOUS.has(c.toLowerCase()) ? [] : [c.toLowerCase()])])].sort((a, b) => b.length - a.length);
   return [c, forms.map((f) => wordPattern(f, 'gi'))];
