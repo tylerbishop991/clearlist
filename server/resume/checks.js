@@ -129,7 +129,10 @@ const PERCENT_UNITS = new Set(['percent', '%', 'percentage']);
 /** Does the number count what the fact's number counts? The unit must be one of the words right after it. */
 function sameUnit(num, own, line = '') {
   const unit = String(own.unit || '').toLowerCase();
-  if (PERCENT_UNITS.has(unit) || num.percent) return PERCENT_UNITS.has(unit) && num.percent;
+  // The reader may describe a percent fully ("% reduction in repeat defects"): still a percent.
+  // What it measures is checked by sameMeasure against the words around the number.
+  const pct = PERCENT_UNITS.has(unit) || /^(?:%|percent(?:age)?\b)/.test(unit);
+  if (pct || num.percent) return pct && num.percent;
   if (num.times || unit === 'times' || unit === 'x') return Boolean(num.times) === (unit === 'times' || unit === 'x');
   const u = stem(unit.split(/\s+/).at(-1));
   if (!u) return true;
@@ -274,7 +277,7 @@ export function checkBullet(bullet, facts, { excluded = new Set(), excludedPhras
     // "a team lead", "the tech lead": a person, not the verb (claiming the role itself is caught below).
     const noun = /^lead$/i.test(word) && othersEnd.has(text.indexOf(w, ws.slice(0, i).join(' ').length) + word.length);
     const level = noun ? undefined : verbLevel(word) ?? (slot ? SLOT_ONLY[word.toLowerCase()] : undefined);
-    return { w: word, slot, level, next: bare(ws[i + 1] || '') };
+    return { w: word, slot, level, prev, next: bare(ws[i + 1] || '') };
   });
   const first = levels[0];
   if (!summary && first && first.level == null) flags.push(`starts with "${first.w}", which the verb list doesn't rate: check it claims no more than the fact`);
@@ -288,6 +291,9 @@ export function checkBullet(bullet, facts, { excluded = new Set(), excludedPhras
     if (!v.slot && used) continue; // a fact's own descriptive word
     // A result clause the fact itself states (", cutting repeat defects by roughly 25%").
     if (v.slot && v !== levels[0] && /ing$/i.test(v.w) && citedLemmas.has(lemma(v.w))) continue;
+    // The same result clause in the fact's own words (", which cut repeat defects"): the work did it, as the fact says.
+    if (v.slot && v !== levels[0] && /^(?:which|that)$/.test(v.prev || '') && v.next
+      && cited.some((f) => new RegExp(`\\b(?:which|that)\\s+${esc(v.w)}\\s+${esc(v.next)}(?![\\w#+])`, 'i').test(`${f.claim || ''} ${f.source?.quote || ''}`))) continue;
     // The word used the way the person's own words use it ("migrated Java systems", "deployed versions").
     if (v.slot && v !== levels[0] && v.level <= 2 && v.next && !STOP_UNIT.has(v.next) && !JOINERS.has(v.next) && !/^(?:a|an|the)$/.test(v.next)
       && (summary ? cited : [primary]).some((f) => new RegExp(`(?<!\\b(?:who|that|which|team|they|we|i)\\s)\\b${esc(v.w)}\\s+${esc(v.next)}(?![\\w#+])`, 'i').test(f.claim || ''))) continue;
