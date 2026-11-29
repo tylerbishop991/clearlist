@@ -49,7 +49,7 @@ export function renderWants({ status, nav, now, nonce, model }) {
   const body = `<div class="wn"><h1>What you want</h1>
 ${problem ? `<p class="err" role="alert">${esc(problem)} Saving replaces it; the old file is kept as a backup beside it.</p>` : ''}<p class="lede">Your résumé says what you've done. This says what you're looking for, which only you know. ${saved ? `<span class="saved">Saved ${esc(String(saved).slice(0, 10))}.</span>` : 'Nothing here is used until you save it and switch.'}</p>
 <form id="wants" novalidate>
-<fieldset><legend>Role types, most wanted first</legend><p class="hint">Ticked from your versions' titles and your current profile. Order matters: the first scores highest.</p><ol class="fams">${fams}</ol></fieldset>
+<fieldset><legend>Role types, most wanted first</legend><p class="hint">${form.targetFamilies.length ? 'Ticked from your versions\' titles and your current profile.' : 'Tick the kinds of roles you want.'} Order matters: the first scores highest.</p><ol class="fams">${fams}</ol></fieldset>
 <fieldset><legend>Where you will work</legend><div class="chips">${places}</div></fieldset>
 <fieldset><legend>Skill levels your résumé doesn't state</legend><p class="hint">Only where your own words give no level. A level you set here never adds a skill.</p>${levels}</fieldset>
 <fieldset><legend>Limits</legend>
@@ -59,7 +59,7 @@ ${problem ? `<p class="err" role="alert">${esc(problem)} Saving replaces it; the
 <label class="hint" for="w-age">Oldest posting to show, in days</label><input id="w-age" type="number" min="1" max="90" name="maxAgeDays" value="${esc(String(form.maxAgeDays))}">
 <div class="yn"><label><input type="checkbox" name="hasClearance"${form.hasClearance ? ' checked' : ''}> I hold a security clearance</label></div>
 </fieldset>
-<div class="bar"><button class="cb" type="submit">Save and compare</button><a href="/profile/from-resume">Back to the comparison</a></div>
+<div class="bar"><button class="cb" type="submit">Save and compare</button><a href="/profile/from-resume">See the profile it builds</a></div>
 </form></div>`;
   return layout({ title: 'What you want', active: '/profile', status, nav, now, body: `<style nonce="${nonce}">${CSS}</style>${body}`, nonce, theme: 'clean', script: WANTS_JS });
 }
