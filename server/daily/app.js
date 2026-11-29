@@ -659,6 +659,8 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     else if (op === 'show-skill') return json(res, 200, { ok: true, ...w.showSkill(body.track, body.term) });
     else if (op === 'show-skills') return json(res, 200, { ok: true, ...w.showSkills(body.track, body.terms) });
     else if (op === 'dismiss-gap') w.dismissGap(body.term);
+    else if (op === 'answer') return json(res, 200, { ok: true, run: w.answerQuestions(body.answers) });
+    else if (op === 'skip-question') w.skipQuestion(typeof body.id === 'string' ? body.id : '');
     else if (op === 'run') return json(res, 200, { ok: true, run: w.start(body.kind, { name: body.name, targets: body.targets, replace: typeof body.replace === 'string' ? body.replace : null, track: typeof body.track === 'string' ? body.track : null }) });
     else if (op === 'upload') return json(res, 200, { ok: true, ...w.upload({ text: body.text, docx: body.docx }) });
     else if (op === 'confirm-all') return json(res, 200, { ok: true, ...w.confirmAll() });
@@ -794,7 +796,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         if (url.pathname === '/api/learned') return await postLearned(req, res);
         const tm = url.pathname.match(/^[/]api[/]tune(?:[/](save|tailor|pairing|used|brief|claim))?$/);
         if (tm) return await postTune(req, res, tm[1] || 'run');
-        const rm = url.pathname.match(/^[/]api[/]resume[/](goals|identity|role|skill|fact|line|reword|page|notes|run|upload|confirm-all|suggestion|show-skill|show-skills|dismiss-gap)$/);
+        const rm = url.pathname.match(/^[/]api[/]resume[/](goals|identity|role|skill|fact|line|reword|page|notes|run|upload|confirm-all|suggestion|show-skill|show-skills|dismiss-gap|answer|skip-question)$/);
         if (rm) { const out = await postResume(req, res, rm[1]); rescorer.request('résumé'); return out; }
         return send(res, 404, 'text/plain', 'not found');
       }
@@ -930,7 +932,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         return html(renderWording({ ...page, model }));
       }
       if (url.pathname === '/resumes/gaps') {
-        let questions = [], roles = [], versions = [], problem = null, dismissedAny = false;
+        let questions = [], roles = [], versions = [], problem = null, dismissedAny = false, asked = [], running = false;
         try {
           const w = shop(); const st = w.state();
           roles = st.roles.filter((r) => r.status === 'confirmed');
@@ -939,8 +941,10 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
           if (!g && versions.length) problem = 'Still reading your job postings: reload in a few seconds. If this stays, your job list has no postings for these versions yet.';
           questions = gapQuestions(g, versions, { dismissed: st.dismissedGaps || [], ...bankTools(loadBank(bankWhere())) });
           dismissedAny = (st.dismissedGaps || []).length > 0;
+          asked = st.interview || [];
+          running = st.run?.state === 'running';
         } catch (err) { problem = err.message; }
-        return html(renderGaps({ ...page, model: { questions, roles, problem, dismissedAny } }));
+        return html(renderGaps({ ...page, model: { questions, roles, problem, dismissedAny, asked, running } }));
       }
       if (url.pathname === '/resumes/add-skill') {
         let roles = [], problem = null;

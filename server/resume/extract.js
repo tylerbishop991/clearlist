@@ -26,14 +26,17 @@ export const extractSchema = (toolNames) => obj({
  * @param {{ sources: Record<string,string>, llm: object, previous: object }} p  sources = { fileName: text }
  * @returns {{ bank, added: number, dropped: {quote, problem}[], conflicts: string[], headlines: string[], usage }}
  */
-export async function proposeFacts({ sources, llm, previous }) {
+export async function proposeFacts({ sources, llm, previous, context = '', maxTokens = 64000 }) {
   const bank = structuredClone(previous);
   const vocab = vocabFor(bank);
   const toolNames = Object.keys(vocab.aliases);
   const files = Object.entries(sources).map(([name, text]) => `=== FILE: ${name} ===\n${text}`).join('\n\n');
   const known = bank.roles.map(({ id, employer, title, start, end, kind }) => ({ id, employer, title, start, end, kind }));
-  const user = `ROLES ALREADY KNOWN (reuse these ids)\n${JSON.stringify(known)}\n\nALLOWED TOOL NAMES\n${toolNames.join(', ')}\n\nSOURCE FILES\n${files}`;
-  const { value, usage } = await llm.call('extract', { skill: AGENTS.reader.prompt(), bank: 'You are building the fact bank; there is no bank yet.', user, schema: extractSchema(toolNames), effort: 'high', maxTokens: 64000 });
+  // Context (such as the question each answer replies to) sits outside SOURCE FILES: quotes are checked
+  // against the files only, so a fact can never quote the question's words as the person's.
+  const ctx = context ? `CONTEXT (not the person's words; never quote it)\n${context}\n\n` : '';
+  const user = `ROLES ALREADY KNOWN (reuse these ids)\n${JSON.stringify(known)}\n\nALLOWED TOOL NAMES\n${toolNames.join(', ')}\n\n${ctx}SOURCE FILES\n${files}`;
+  const { value, usage } = await llm.call('extract', { skill: AGENTS.reader.prompt(), bank: 'You are building the fact bank; there is no bank yet.', user, schema: extractSchema(toolNames), effort: 'high', maxTokens });
   const dropped = [];
   // New roles join as proposed; a role you already have is never changed by a re-run. A new role
   // that reuses an existing id for a different employer gets its own id, and its facts follow it.

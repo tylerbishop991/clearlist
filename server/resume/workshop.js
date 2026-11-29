@@ -4,7 +4,8 @@
 // as a whole. The two AI steps (reading notes into facts, drafting lines) run in the background
 // under the bank lock with a cost cap, and report what they spent.
 import { headerOf } from './header.js';
-import { gapKey } from './gaps.js';
+import { gapKey, gapQuestions, bankTools } from './gaps.js';
+import { askQuestions } from './interview.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadBank, saveBank, setStatus, quoteProblems, metadataProblems, conflicts, shapeProblems, excludedTools, squash, usable } from './facts.js';
@@ -156,7 +157,7 @@ const lineIdsOf = (t) => [t.headlineId, ...(t.summaryIds || []), ...(t.bulletIds
  * @param {{ dir: string, llm?: () => object, propose?: Function, draft?: Function, now?: () => Date }} o
  *   dir: the folder holding resume/bank.json. llm/propose/draft are injected so tests need no API.
  */
-export function workshop({ dir, llm, propose, draft, suggest = null, terms = null, postings = null, now = () => new Date() }) {
+export function workshop({ dir, llm, propose, draft, suggest = null, terms = null, postings = null, interview = askQuestions, now = () => new Date() }) {
   let graded = null; // { key, at, value }
   let run = null; // the AI step in progress or last finished: { kind, state, message, spent, at }
 
@@ -184,7 +185,7 @@ export function workshop({ dir, llm, propose, draft, suggest = null, terms = nul
       return { id: t.id, name: t.name, why: t.why || '', targets: t.targets || [], ok: p.ok, approved: p.pageApproved, todo: p.problems, lineIds: lineIdsOf(t), model: p.model, words: pageWords(bank, t.id, now()) };
     });
     return { identity: bank.identity, goals: bank.goals || { targetRoles: [], notes: '' }, roles: bank.roles, facts, lines, tracks,
-      conflicts: conflicts(bank).map((c) => c.problem), notes: knownSources(dir).map((f) => path.basename(f)), run, shape: shapeProblems(bank), dismissedGaps: Array.isArray(bank.dismissedGaps) ? bank.dismissedGaps : [], suggested: Array.isArray(bank.suggested?.list) ? bank.suggested.list.filter((x) => typeof x?.name === 'string' && Array.isArray(x.targets)) : [] };
+      conflicts: conflicts(bank).map((c) => c.problem), notes: knownSources(dir).map((f) => path.basename(f)), run, shape: shapeProblems(bank), dismissedGaps: Array.isArray(bank.dismissedGaps) ? bank.dismissedGaps : [], interview: Array.isArray(bank.interview?.questions) ? bank.interview.questions : [], suggested: Array.isArray(bank.suggested?.list) ? bank.suggested.list.filter((x) => typeof x?.name === 'string' && Array.isArray(x.targets)) : [] };
   }
 
   /** Load, change, save: refused while a paid run holds the bank. */
@@ -400,6 +401,38 @@ export function workshop({ dir, llm, propose, draft, suggest = null, terms = nul
   });
   const showSkill = (trackId, term) => showSkills(trackId, [term]);
 
+  /** Your answers to the interviewer's questions, each saved word for word as its own notes file; the reader then proposes facts from those files only. */
+  function answerQuestions(answers, { cap = 0.75 } = {}) {
+    if (run?.state === 'running') throw bad('an AI step is already running', 409);
+    const list = (Array.isArray(answers) ? answers : []).map((a) => ({ id: String(a?.id || ''), text: typeof a?.text === 'string' ? a.text.trim() : '' })).filter((a) => a.text);
+    if (!list.length) throw bad('write an answer first');
+    const bank0 = loadBank(dir);
+    const open = new Map((bank0.interview?.questions || []).filter((q) => q.status === 'open').map((q) => [q.id, q]));
+    for (const a of list) {
+      if (!open.has(a.id)) throw bad('that question was already answered or skipped');
+      if (a.text.split(/\s+/).length < 4) throw bad('say a little more: at least a few words on what you did');
+      if (a.text.length > 1500) throw bad('keep each answer under 1,500 characters');
+    }
+    // Saved first (nothing is lost if the read fails), then marked answered in one save.
+    const saved = list.map((a) => ({ ...a, file: addNotes(a.text, 'interview').file }));
+    change((bank) => {
+      for (const a of saved) { const q = bank.interview.questions.find((x) => x.id === a.id); q.status = 'answered'; q.answerFile = a.file; q.answeredAt = now().toISOString(); }
+    });
+    const roles = new Map(bank0.roles.map((r) => [r.id, r]));
+    const context = saved.map((a) => { const q = open.get(a.id); const r = roles.get(q.roleId); return `${a.file} answers this question about ${r ? `${r.title}, ${r.employer} (role id ${r.id})` : 'one of their jobs'}: ${q.ask}`; }).join('\n');
+    return start('propose', { cap, files: saved.map((a) => a.file), context });
+  }
+
+  /** Skip a question: like "Not really", its skill is not asked about again. */
+  function skipQuestion(id) {
+    const q = (loadBank(dir).interview?.questions || []).find((x) => x.id === id && x.status === 'open');
+    if (!q) throw bad('that question was already answered or skipped');
+    change((bank) => {
+      bank.interview.questions.find((x) => x.id === id).status = 'skipped';
+      bank.dismissedGaps = [...new Set([...(Array.isArray(bank.dismissedGaps) ? bank.dismissedGaps : []), gapKey(q.term)])];
+    });
+  }
+
   /** "Not really" on a gap question: never asked again. Not an exclusion, so it costs nothing in matching. */
   const dismissGap = (term) => change((bank) => {
     const t = typeof term === 'string' ? term.replace(/\s+/g, ' ').trim() : '';
@@ -572,9 +605,17 @@ export function workshop({ dir, llm, propose, draft, suggest = null, terms = nul
   }
 
   /** Start an AI step in the background; the page polls state().run. One at a time, under the lock. */
-  function start(kind, { cap = 2.5, name = '', targets = [], replace = null, track = null } = {}) {
+  function start(kind, { cap = 2.5, name = '', targets = [], replace = null, track = null, files = null, context = '' } = {}) {
     if (kind === 'review') return startReview(track, cap);
+    if (kind === 'interview') return startInterview(Math.min(cap, 0.5));
     if (!['propose', 'draft', 'version', 'suggest'].includes(kind)) throw bad('which step?');
+    // A targeted read (your answers): only notes files this bank already lists, by name.
+    let only0 = null;
+    if (files) {
+      const known = new Map(knownSources(dir).map((f) => [path.basename(f), f]));
+      only0 = (Array.isArray(files) ? files : []).map((f) => known.get(String(f)));
+      if (kind !== 'propose' || !only0.length || only0.some((f) => !f)) throw bad('which notes?');
+    }
     if (kind === 'suggest' && !suggest) throw bad('suggestions are not set up here');
     let only = null;
     if (kind === 'version' && replace) {
@@ -601,7 +642,7 @@ export function workshop({ dir, llm, propose, draft, suggest = null, terms = nul
     if (kind === 'draft' && !(bank0.goals?.targetRoles || []).length) throw bad('say which roles you are aiming for first');
     if (only && !only.replace && (bank0.tracks || []).some((x) => x.name.toLowerCase() === only.name.toLowerCase())) throw bad(`you already have a version named ${only.name}`);
     const steps = STEPS[kind] || STEPS.version;
-    run = { kind, name: only?.name || null, replace: only?.replace || null, step: steps[0], state: 'running', message: kind === 'suggest' ? 'Choosing which versions fit you…' : kind === 'propose' ? 'Reading your résumé and notes…' : only ? `${only.replace ? 'Rewriting' : 'Writing'} the ${only.name} version…` : 'Drafting résumés…', spent: 0, at: now().toISOString(), track: null };
+    run = { kind, name: only?.name || null, replace: only?.replace || null, step: steps[0], state: 'running', message: kind === 'suggest' ? 'Choosing which versions fit you…' : kind === 'propose' ? (only0 ? 'Reading your answers…' : 'Reading your résumé and notes…') : only ? `${only.replace ? 'Rewriting' : 'Writing'} the ${only.name} version…` : 'Drafting résumés…', spent: 0, at: now().toISOString(), track: null };
     const mine = run;
     (async () => {
       let client = null;
@@ -617,9 +658,11 @@ export function workshop({ dir, llm, propose, draft, suggest = null, terms = nul
             saveBank(dir, b2);
             mine.message = out.suggestions.length ? `${out.suggestions.length} version(s) suggested: pick the ones to write.` : 'No versions to suggest from your facts right now.';
           } else if (kind === 'propose') {
-            const out = await propose({ sources: readSources(knownSources(dir)), llm: client, previous: bank });
+            // Your answers alone (a small read), or every notes file.
+            const out = await propose(only0 ? { sources: readSources(only0), llm: client, previous: bank, context, maxTokens: 8000 } : { sources: readSources(knownSources(dir)), llm: client, previous: bank });
             saveBank(dir, out.bank);
-            mine.message = `${out.added} new fact(s) to review${out.conflicts?.length ? `; ${out.conflicts.length} for you to decide` : ''}.`;
+            const unknown = (out.unknownTools || []).slice(0, 5);
+            mine.message = `${out.added} new fact(s) to review${out.conflicts?.length ? `; ${out.conflicts.length} for you to decide` : ''}.${unknown.length ? ` Tools Clearlist doesn't know yet, so not counted: ${unknown.join(', ')}.` : ''}`;
           } else {
             const out = await draft({ bank, llm: client, only, onStep: (s) => { mine.message = only ? `Writing the ${only.name} version…` : `Drafting: ${s}`; } });
             mine.step = steps[2];
@@ -644,6 +687,46 @@ export function workshop({ dir, llm, propose, draft, suggest = null, terms = nul
   }
 
   /** The reviewer grades one version's writing against the career-center rubric; it reads the bank and changes nothing in it. */
+  /** The interviewer asks a few open-ended questions about your gaps; nothing in the bank changes but the question list. */
+  function startInterview(cap) {
+    if (run?.state === 'running') throw bad('an AI step is already running', 409);
+    assertUnlocked(dir);
+    const bank0 = loadBank(dir);
+    if ((bank0.interview?.questions || []).some((q) => q.status === 'open')) throw bad('answer or skip the open questions first');
+    const g = grade();
+    if (!g) throw bad('still reading your job postings: try again in a few seconds');
+    const versions = (bank0.tracks || []).map((t) => ({ id: t.id, name: t.name }));
+    // A skill you already answered a question about waits for you to confirm its facts; it isn't asked again.
+    const answered = new Set((bank0.interview?.questions || []).map((q) => gapKey(q.term)));
+    const gaps = gapQuestions(g, versions, { dismissed: Array.isArray(bank0.dismissedGaps) ? bank0.dismissedGaps : [], ...bankTools(bank0) }).filter((x) => !answered.has(gapKey(x.term)));
+    if (!gaps.length) throw bad('nothing new to ask: answer, confirm or skip the questions you have first');
+    const steps = STEPS.interview;
+    run = { kind: 'interview', name: null, replace: null, track: null, step: steps[0], state: 'running', message: 'Thinking of questions…', spent: 0, at: now().toISOString() };
+    const mine = run;
+    (async () => {
+      let client = null;
+      try {
+        await withLock(dir, async () => {
+          client = llm({ capUsd: cap });
+          mine.step = steps[1];
+          const out = await interview({ bank: loadBank(dir), gaps, llm: client, now: now() });
+          mine.step = steps[2];
+          const b2 = loadBank(dir);
+          b2.interview = { at: now().toISOString(), questions: [...(b2.interview?.questions || []), ...out.questions] };
+          saveBank(dir, b2);
+          mine.message = out.questions.length ? `${out.questions.length} question(s) for you below.` : 'No question passed the checks this time; nothing was charged beyond the one try.';
+        });
+        mine.state = 'done';
+      } catch (err) {
+        mine.state = 'failed';
+        mine.message = String(err.message || err).slice(0, 400);
+      } finally {
+        mine.finishedAt = now().toISOString(); mine.spent = client?.spent || 0; mine.billing = client ? (client.billing || 'api') : aiMode();
+      }
+    })();
+    return { ...run };
+  }
+
   function startReview(trackId, cap) {
     const bank0 = loadBank(dir);
     const t = (bank0.tracks || []).find((x) => x.id === trackId);
@@ -728,5 +811,5 @@ export function workshop({ dir, llm, propose, draft, suggest = null, terms = nul
     change((bank) => { if (bank.suggested?.list) bank.suggested.list = bank.suggested.list.filter((x) => String(x?.name || '').toLowerCase() !== name.trim().toLowerCase()); });
   }
 
-  return { dismissGap, showSkill, showSkills, dropSuggestion, grade, gradeSettled, regrading, reviews, state, setIdentity, setRole, addSkill, setGoals, setFact, setLine, confirmAll, reword, approve, addNotes, upload, original, compare, start, get run() { return run; } };
+  return { answerQuestions, skipQuestion, dismissGap, showSkill, showSkills, dropSuggestion, grade, gradeSettled, regrading, reviews, state, setIdentity, setRole, addSkill, setGoals, setFact, setLine, confirmAll, reword, approve, addNotes, upload, original, compare, start, get run() { return run; } };
 }

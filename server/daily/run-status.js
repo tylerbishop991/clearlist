@@ -4,7 +4,7 @@
 // through esc(); no style attributes (CSP). Times render in the viewer's own clock in the browser.
 import { esc } from './render.js';
 
-export const STEPS = { suggest: ['Reading your facts', 'Choosing versions', 'Checking the names'], review: ['Reading the page', 'Grading against the rubric', 'Checking every quote'], propose: ['Reading your notes', 'Finding the facts', 'Checking every quote'], version: ['Reading your notes and titles', 'Writing the page', 'Checking every line'], draft: ['Reading your notes and goals', 'Writing the résumés', 'Checking every line'] };
+export const STEPS = { suggest: ['Reading your facts', 'Choosing versions', 'Checking the names'], interview: ['Reading your facts and gaps', 'Thinking of questions', 'Checking every question'], review: ['Reading the page', 'Grading against the rubric', 'Checking every quote'], propose: ['Reading your notes', 'Finding the facts', 'Checking every quote'], version: ['Reading your notes and titles', 'Writing the page', 'Checking every line'], draft: ['Reading your notes and goals', 'Writing the résumés', 'Checking every line'] };
 const ICON = {
   ok: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg>',
   warn: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17v.5"/></svg>',
