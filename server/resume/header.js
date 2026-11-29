@@ -12,7 +12,16 @@ const PLACE = /^(?:remote|[\p{Lu}][\p{L}.'-]*(?:\s[\p{Lu}][\p{L}.'-]*){0,3},\s*(
 // A name: two to five words of letters; an all-caps name is fine.
 const NAME = /^[\p{L}][\p{L}'.-]*(?:\s+[\p{L}][\p{L}'.-]*){1,4}$/u;
 // Words that make a first line a title or a label, not a name.
-const NOT_NAME = /\b(résumé|resume|curriculum|vitae|cv|contact|information|skills|summary|profile|objective|experience|education|dear|hiring|manager|analyst|engineer|developer|specialist|technician|administrator|consultant|senior|junior|lead|intern|support|qa|it|sre|devops|director|associate|coordinator|representative)\b/i;
+const NOT_NAME = /\b(résumé|resume|curriculum|vitae|cv|contact|information|skills|summary|profile|objective|experience|education|dear|hiring|manager|analyst|engineer|developer|specialist|technician|administrator|consultant|senior|junior|lead|intern|support|qa|it|sre|devops|director|associate|coordinator|representative|cover|letter|references?|corp|corporation|inc|llc|ltd|company|group|solutions|technologies)\b/i;
+// A headline that may sit between the name and the contact lines: a short title in title case that
+// names a job ("QA Analyst | Backend integration testing"), before any separator. Not a label
+// ("References:"), a greeting or a sentence.
+const JOB_WORD = /\b(manager|analyst|engineer|developer|specialist|technician|administrator|consultant|tester|lead|intern|support|qa|sre|devops|director|associate|coordinator|representative|architect|scientist)\b/i;
+const isHeadline = (line) => {
+  const head = line.split(/\s*(?:\||•|·|\t|\s{3,}| - | – )\s*/)[0].trim();
+  return !/[:@\d]/.test(line) && !/^dear\b/i.test(head) && JOB_WORD.test(head)
+    && /^(?:[\p{Lu}][\p{L}/&-]*|of|and|&)(?:\s+(?:[\p{Lu}][\p{L}/&-]*|of|and|&)){0,4}$/u.test(head) && line.length <= 120;
+};
 // A credential after the name: "Jane Doe, PMP", "Jordan Rivera, CPA, MBA".
 const CREDENTIAL = /(?:,\s*[A-Z]{2,6}\.?)+$/;
 
@@ -46,7 +55,7 @@ export function headerOf(text) {
     if (ps.length && ps.every(isContact)) { contact.push(line.replace(/\s+/g, ' ')); continue; }
     // One headline line may sit between the name and the contact lines ("QA Analyst | Backend testing"):
     // it names a job, holds no contact detail, and is stepped over, never taken.
-    if (!contact.length && !headlineSkipped && ps.length && NOT_NAME.test(line) && line.trim().split(/\s+/).length >= 2 && !ps.some(isContact) && line.length <= 120) { headlineSkipped = true; continue; }
+    if (!contact.length && !headlineSkipped && ps.length && line.trim().split(/\s+/).length >= 2 && !ps.some(isContact) && isHeadline(line)) { headlineSkipped = true; continue; }
     break;
   }
   // A real contact header has an email or a phone near the name; without one, nothing is taken.

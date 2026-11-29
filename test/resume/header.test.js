@@ -14,6 +14,9 @@ test('name and contact lines come from the top of the résumé, read locally', (
   assert.deepEqual(headerOf('Sam Sample\nQA Analyst\nSupport Engineer\nsam@example.com'), { name: '', contact: [] }, 'only one');
   assert.deepEqual(headerOf('Sam Sample\nExperience\nsam@example.com'), { name: '', contact: [] }, 'a section heading is not a headline');
   assert.deepEqual(headerOf('Sam Sample\nI like testing things\nsam@example.com'), { name: '', contact: [] }, 'a sentence is not a headline');
+  // From review: none of these may give a name or someone else's contact.
+  for (const t of ['Cover Letter\nQA Analyst\nsam@example.com', 'Acme Corp\nSupport Engineer\nhelp@acme.com | 555-123-4567', 'Sam Sample\nReferences: Jane Roe, QA Manager\njane.roe@example.com | 214-555-0100', 'Sam Sample\nDear Hiring Manager\nsam@example.com', 'Sam Sample\nContact information\nsam@example.com', 'Sam Sample\nManaged support for 3 clusters on EKS\nsam@example.com']) assert.deepEqual(headerOf(t), { name: '', contact: [] }, t);
+  assert.equal(headerOf('Jordan Rivera\nSenior Application Support Analyst\njordan@example.com | (214) 555-0100').name, 'Jordan Rivera');
 });
 
 test('nothing is guessed: titles, labels and body lines are never a name or a contact line (review cases)', () => {

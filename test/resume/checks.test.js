@@ -53,6 +53,21 @@ test('false alarms fixed: a fully described percent unit, and a result clause in
   assert.match(c('Tracked defects to closure, which cut test run time by roughly 25%.').errors.join(' | '), /counts or measures something else/, 'the same 25% moved onto another measure');
   assert.match(c('Tracked defects to closure, which cut repeat defects by roughly 40%.').errors.join(' | '), /"40%" is not in the cited facts/);
   assert.match(c('Tracked defects to closure, which cut repeat defects by 25%.').errors.join(' | '), /must be hedged/, 'an estimate stays hedged');
+  // From review: overclaims the first version of these fixes let through.
+  const F = (id, claim, quote, numbers = []) => ({ id, kind: 'work', roleId: 'qa', status: 'confirmed', claim, source: { quote: quote || claim }, variants: [], tools: [], verbCeiling: 1, numbers });
+  const errsOf = (fs, ids, text) => checkBullet({ text, factIds: ids }, new Map(fs.map((x) => [x.id, x])), {}).errors.join(' | ');
+  assert.match(c('Tracked each defect to closure, which cut repeat customer complaints.').errors.join(' | '), /"cut" claims more ownership/, 'another result after the same verb');
+  assert.match(errsOf([F('F1', 'Worked with a senior engineer that built the framework; I ran its tests.')], ['F1'], 'Ran tests on tooling that built the framework.'), /"built"/, "someone else's action");
+  assert.match(errsOf([F('F1', 'Ran tests.', 'I helped a team that designed the new API and ran tests.')], ['F1'], 'Ran tests for work that designed the new API.'), /"designed"/, "someone else's action, quote only");
+  assert.match(errsOf([F('F1', 'Assisted the QA lead, who ran a program that reduced defect escapes.')], ['F1'], 'Ran regression tests, which reduced defect escapes.'), /"reduced"/, "someone else's result");
+  assert.match(errsOf([F('F1', 'Logged defects for the squad, which led the team to fix the login flow.')], ['F1'], 'Logged defects, which led the team to fix the login flow.'), /"led"/, 'an owning verb is never excused');
+  assert.match(errsOf([F('F2', 'Ran smoke tests on builds.'), f], ['F2', 'F6'], 'Ran smoke tests on builds, which cut repeat defects by roughly 25%.'), /"cut"/, "another fact's result moved onto this task");
+  assert.match(c('Tracked defects to closure, with roughly 25% fewer open defects.').errors.join(' | '), /measures something else/, 'open defects are not repeat defects');
+  assert.match(c('Tracked defects to closure, raising defect closure rate by roughly 25%.').errors.join(' | '), /measures something else/);
+  const auto = new Map([['F7', F('F7', 'Used scripts to cover about 40% of regression test cases.', null, [{ value: 40, unit: '% of test cases automated', estimate: true, atLeast: false }])]]);
+  assert.match(checkBullet({ text: 'Used scripts, with about 40% reduction in regression test time.', factIds: ['F7'] }, auto, {}).errors.join(' | '), /measures something else/);
+  const pts = new Map([['F8', F('F8', 'Used new tests to raise coverage by about 5 percentage points.', null, [{ value: 5, unit: 'percentage points', estimate: true, atLeast: false }])]]);
+  assert.match(checkBullet({ text: 'Used new tests to raise coverage by about 5%.', factIds: ['F8'] }, pts, {}).errors.join(' | '), /5%/, 'percentage points are not percent');
 });
 
 test('phrasing: production you did not run, banned words and a fact\'s own forbidden phrasings fail', () => {

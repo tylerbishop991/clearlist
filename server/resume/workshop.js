@@ -125,17 +125,18 @@ export async function withLock(dir, fn, note) {
   try { return await fn(); } finally { fs.rmSync(lockFile(dir), { force: true }); }
 }
 
-/** The notes files facts are quoted from. None yet is []; a damaged list is refused, never silently replaced. */
 /**
  * What the checks say about a line now. A line still waiting for your decision is checked again, so a
  * fixed false alarm stops showing on lines written before the fix (approving checks again anyway); an
- * approved line keeps what you accepted.
+ * approved line keeps what you accepted. If the check itself fails, what was stored is shown.
  */
-function checksOf(bank, l) {
-  if (l.status !== 'proposed') return { errors: l.checks?.errors || [], flags: l.checks?.flags || [] };
-  try { const c = checkLine(bank, l, new Date()); return { errors: c.errors || [], flags: c.flags || [] }; } catch { return { errors: l.checks?.errors || [], flags: l.checks?.flags || [] }; }
+function checksOf(bank, l, now) {
+  const stored = { errors: l.checks?.errors || [], flags: l.checks?.flags || [] };
+  if (l.status !== 'proposed') return stored;
+  try { const c = checkLine(bank, l, now); return { errors: c.errors || [], flags: c.flags || [] }; } catch { return stored; }
 }
 
+/** The notes files facts are quoted from. None yet is []; a damaged list is refused, never silently replaced. */
 export function knownSources(dir) {
   let raw;
   try { raw = fs.readFileSync(sourcesFile(dir), 'utf8'); } catch (err) { if (err.code === 'ENOENT') return []; throw err; }
@@ -187,7 +188,7 @@ export function workshop({ dir, llm, propose, draft, suggest = null, terms = nul
     const lines = (bank.lines || []).map((l) => ({ id: l.id, kind: l.kind, status: l.status, origin: l.origin, roleId: l.roleId,
       where: roles.get(l.roleId) ? `${roles.get(l.roleId).title}, ${roles.get(l.roleId).employer}` : l.roleId === 'projects' ? 'Projects' : '',
       words: markedWords(bank, l), stale: l.status === 'approved' ? approvalProblem(bank, l, now()) : null,
-      ...checksOf(bank, l), tracks: usedBy.get(l.id) || [],
+      ...checksOf(bank, l, now()), tracks: usedBy.get(l.id) || [],
       quotes: (l.factIds || []).map((id) => bank.facts.find((f) => f.id === id)).filter(Boolean).map((f) => ({ id: f.id, quote: f.source?.quote || f.claim })) }));
     const tracks = (bank.tracks || []).map((t) => {
       let p = null;
@@ -600,7 +601,7 @@ export function workshop({ dir, llm, propose, draft, suggest = null, terms = nul
       } else { words = markAgainst(l.text, new Set()); label = 'new'; }
       return { id: l.id, kind: l.kind, status: l.status, stale: l.status === 'approved' ? approvalProblem(bank, l, now()) : null,
         where: roles.get(l.roleId) ? `${roles.get(l.roleId).title}, ${roles.get(l.roleId).employer}` : l.roleId === 'projects' ? 'Projects' : '',
-        words, ...checksOf(bank, l), label, facts: cited.length,
+        words, ...checksOf(bank, l, now()), label, facts: cited.length,
         from: from.map((n) => cleanNote(olines.find((o) => o.n === n)?.text || '')).filter(Boolean), text: l.text };
     });
     // After a rewrite: pair each new line with the replaced line it most resembles (same kind), so the
