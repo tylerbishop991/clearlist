@@ -27,3 +27,13 @@ test('every résumé tool the tuner can read without case is a tuner term', () =
   assert.ok(findTerms(said('ClickHouse')).ClickHouse);
   assert.equal(Object.keys(findTerms('He was at the helm.')).length, 0, 'Helm is left out: case-insensitive patterns would read the everyday word');
 });
+
+test('a bare vendor name is not the tool: "Oracle Fusion ERP" is not SQL, "Oracle SQL" is', async () => {
+  const { findTerms: terms } = await import('../../server/tune/jd.js');
+  for (const t of ['Experience with Oracle Fusion Cloud ERP', 'Oracle NetSuite administration', 'our oracle of truth']) {
+    assert.ok(!findSkills(t).includes('sql'), t);
+    assert.equal(terms(t)['Oracle SQL'], undefined, t);
+  }
+  assert.ok(findSkills('Oracle SQL queries').includes('sql'));
+  assert.ok(findSkills('Oracle database administration').includes('sql'), 'the hand-kept pattern still reads Oracle database');
+});

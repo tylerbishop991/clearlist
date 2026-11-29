@@ -14,7 +14,8 @@ import { vocabFor } from './vocab.js';
 export const MAX_QUESTIONS = 6;
 const ASK_MIN = 40, ASK_MAX = 400;
 // A yes/no opening asks you to claim the skill instead of describing the work.
-const YES_NO = /^\s*(did|do|does|have|has|had|are|is|were|was|can|could|would|will)\b/i;
+// Also mid-sentence ("When it failed, did you write…?"), but not after a question word ("how did you…").
+const YES_NO = /^\s*(did|do|does|have|has|had|are|is|were|was|can|could|would|will)\b|(?<!\b(?:how|what|which|where|when|why|who)\s+)\b(did|do|have|had|were|could|would)\s+you\b/i;
 
 const str = { type: 'string' };
 const obj = (properties) => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false });
@@ -60,11 +61,15 @@ export function questionProblem(q, { input, vocab, seen }) {
   if (ask.length < ASK_MIN || ask.length > ASK_MAX) return 'too short or too long';
   if (!ask.endsWith('?')) return 'not a question';
   if (YES_NO.test(ask)) return 'a yes/no question';
-  const roleTools = new Set(input.facts.filter((f) => f.roleId === role.id).flatMap((f) => f.tools).map((t) => t.toLowerCase()));
+  // A job's tools include their broader names: a fact naming AWS EKS backs "the Kubernetes cluster".
+  const roleTools = new Set(input.facts.filter((f) => f.roleId === role.id).flatMap((f) => f.tools).flatMap((t) => [t, ...(vocab.broader?.[t] || [])]).map((t) => t.toLowerCase()));
   const named = findTools(ask, vocab).map((m) => m.canon);
   const unbacked = named.find((t) => !roleTools.has(t.toLowerCase()));
   if (unbacked) return `names ${unbacked}, which your facts for that job don't show`;
-  if (new RegExp(`(?<![\\w#+])${String(q.term).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w#+])`, 'i').test(ask)) return `names ${q.term} itself`;
+  // No skill from the gap list, by any of its "A or B" halves: those are tools postings want and your facts don't show.
+  const said = (w) => new RegExp(`(?<![\\w#+])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w#+])`, 'i').test(ask);
+  const gapWord = input.gaps.flatMap((g) => g.term.split(/\s*(?:,|\bor\b)\s*/i)).map((w) => w.trim()).filter(Boolean).find((w) => !roleTools.has(w.toLowerCase()) && said(w));
+  if (gapWord) return `names ${gapWord}, a skill your facts don't show yet`;
   const key = squash(ask);
   if (seen.has(key)) return 'already asked';
   seen.add(key);

@@ -3,7 +3,7 @@
 // shortcut: a hand-kept list covering support, QA, operations and SRE postings; grow it from
 // the requirements the evaluation shows were missed.
 import { findTools } from '../resume/checks.js';
-import { BROADER } from '../resume/vocab.js';
+import { BROADER, VENDOR_ONLY } from '../resume/vocab.js';
 
 export const SKILLS = {
   sql: /\bsql\b|\bt-?sql\b|\bpl\/?sql\b|\bmysql\b|\bpostgres(ql)?\b|\boracle (db|database)\b|\bsql server\b/i,
@@ -59,6 +59,6 @@ function skillsOfTool(canon) {
 export function findSkills(text) {
   const t = String(text || '');
   const ids = new Set(Object.keys(SKILLS).filter((id) => SKILLS[id].test(t)));
-  for (const { canon } of findTools(t)) for (const id of skillsOfTool(canon)) ids.add(id);
+  for (const { canon, surface } of findTools(t)) if (!VENDOR_ONLY.has(surface.toLowerCase())) for (const id of skillsOfTool(canon)) ids.add(id);
   return Object.keys(SKILLS).filter((id) => ids.has(id));
 }

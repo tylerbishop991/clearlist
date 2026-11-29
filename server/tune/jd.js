@@ -6,7 +6,7 @@
 //   missing   nothing in the résumé supports it: never added, listed as a gap
 // Same taxonomy, aliases and IMPLIES as the Python lab, so both give the same answers.
 
-import { ALIASES, CASE_SENSITIVE_TOOLS, CASE_SENSITIVE_SURFACES } from '../resume/vocab.js';
+import { ALIASES, CASE_SENSITIVE_TOOLS, CASE_SENSITIVE_SURFACES, VENDOR_ONLY } from '../resume/vocab.js';
 
 /** canonical -> aliases, matched case-insensitively on word boundaries */
 export const TAXONOMY = {
@@ -121,7 +121,7 @@ const AMBIGUOUS = new Set(['go']); // canonical names too common as English word
     const all = [canon, ...forms];
     if (all.some((f) => known.has(f.toLowerCase()))) continue;
     if (CASE_SENSITIVE_TOOLS.has(canon) || all.some((f) => CASE_SENSITIVE_SURFACES.has(f))) continue;
-    TAXONOMY[canon] = [...new Set(all.map((f) => f.toLowerCase()))];
+    TAXONOMY[canon] = [...new Set(all.map((f) => f.toLowerCase()))].filter((f) => !VENDOR_ONLY.has(f));
   }
 }
 const PATS = Object.entries(TAXONOMY).map(([c, al]) => {

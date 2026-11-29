@@ -4,6 +4,7 @@
 // the plain prompt on its card. Answer in your own words (an answered question is read into facts for
 // you to confirm), or "Not really" (never asked again, no penalty).
 import { esc, pageLayout as layout, plural } from './render.js';
+import { gapKey } from '../resume/gaps.js';
 
 const CSS = `
 .fg { max-width:760px; margin:0 auto; padding:24px 20px 64px; }
@@ -25,12 +26,13 @@ const CSS = `
 @media (max-width:520px) { .fg .row { grid-template-columns:1fr; } }
 `;
 
-const keyOf = (s) => String(s || '').toLowerCase().replace(/\s+/g, ' ').trim();
+// The server's own key, so "A or B" in either order is one skill here too.
+const keyOf = gapKey;
 
 function card(q, i, { roleOpts, hasRoles, asked }) {
   const head = `<h2>${esc(q.term)}</h2><p class="why">Required in ${plural(q.postings, 'posting')} for ${esc(q.versions.map((v) => v.name).join(', '))}.</p>`;
   const notReally = '<button class="ob sm" type="button" data-notreally>Not really</button>';
-  if (asked?.status === 'answered') return `<li data-term="${esc(q.term)}">${head}<p class="ask">${esc(asked.ask)}</p><p class="why">You answered this. Confirm the facts read from your answer in <a href="/resumes/original">What we read</a>; then this skill counts.</p></li>`;
+  if (asked?.status === 'answered') return `<li data-term="${esc(q.term)}" data-qid="${esc(asked.id)}">${head}<p class="ask">${esc(asked.ask)}</p><p class="why">You answered this. Confirm the facts read from your answer in <a href="/resumes/original">What we read</a>; then this skill counts. If nothing came out of it, read it again, or say Not really.</p><div class="btns"><button class="ob sm" type="button" data-reread>Read my answer again</button>${notReally}</div></li>`;
   if (asked) {
     // The interviewer's question, built on a fact you confirmed; your answer is read into facts for you to confirm.
     return `<li data-term="${esc(q.term)}" data-qid="${esc(asked.id)}">${head}<p class="ask">${esc(asked.ask)}</p>
@@ -49,9 +51,11 @@ export function renderGaps({ status, nav, now, nonce, model }) {
   // The latest question per skill (open or answered); skipped ones are gone with their skill.
   const byTerm = new Map(asked.filter((a) => a.status === 'open' || a.status === 'answered').map((a) => [keyOf(a.term), a]));
   const unasked = questions.filter((q) => !byTerm.has(keyOf(q.term))).length;
+  // New questions only once the open ones are answered or skipped (the server refuses otherwise).
+  const openShown = questions.some((q) => byTerm.get(keyOf(q.term))?.status === 'open');
   const items = questions.map((q, i) => card(q, i, { roleOpts, hasRoles: roles.length > 0, asked: byTerm.get(keyOf(q.term)) })).join('');
   const askbar = running ? '<div class="askbar" data-running>Clearlist is working on your last step. This page updates when it finishes.</div>'
-    : unasked && roles.length ? '<div class="askbar"><span>Not sure what to say? Clearlist can ask you one question per skill, built on work you already confirmed, to help you remember.</span><button class="ob sm" type="button" data-ask>Ask me questions</button></div>' : '';
+    : unasked && roles.length && !openShown ? '<div class="askbar"><span>Not sure what to say? Clearlist can ask you one question per skill, built on work you already confirmed, to help you remember.</span><button class="ob sm" type="button" data-ask>Ask me questions</button></div>' : '';
   const body = `<div class="fg"><h1>Fill the gaps</h1>
 <p class="lede">The skills your target postings require most that none of your confirmed facts shows yet. Only answer the ones you've really used; <b>Not really</b> hides a question for good and never lowers your scores.</p>
 ${problem ? `<p class="note">${esc(problem)}</p>` : ''}${questions.length ? `${askbar}<ol>${items}</ol>` : problem ? '' : `<p class="lede">${dismissedAny ? 'No more questions right now: the rest are ones you said Not really to, or your facts already cover them.' : 'No gaps to ask about right now: your facts cover the skills your target postings require most.'}</p>`}
@@ -91,6 +95,14 @@ document.addEventListener('submit', async (e) => {
   location.reload();
 });
 document.addEventListener('click', async (e) => {
+  const again = e.target.closest('button[data-reread]');
+  if (again) {
+    again.disabled = true;
+    try { await post('/api/resume/reread-answer', { id: again.closest('li').dataset.qid }); } catch (err) { toast('Not started: ' + err.message); again.disabled = false; return; }
+    toast('Reading your answer again…');
+    settle();
+    return;
+  }
   const ask = e.target.closest('button[data-ask]');
   if (ask) {
     ask.disabled = true;

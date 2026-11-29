@@ -30,6 +30,9 @@ test('a question must build on a confirmed fact of that job, be open-ended, and 
   assert.match(questionProblem({ ...good, roleId: 'edu' }, ctx()), /confirmed jobs/);
   assert.match(questionProblem({ ...good, term: 'Kotlin' }, ctx()), /gaps/);
   assert.match(questionProblem({ ...good, ask: 'Tell me more about Jenkins.' }, ctx()), /too short|not a question/);
+  assert.match(questionProblem({ ...good, ask: 'When the Jenkins batch jobs you chained with Python failed, did you write anything new to fix them?' }, ctx()), /yes\/no/, 'yes/no in the middle of the sentence');
+  assert.equal(questionProblem({ ...good, ask: 'When you restarted pods on the Kubernetes clusters, how did you decide which ones to restart, and what did you check afterwards?', factId: 'F3' }, ctx()), null, 'AWS EKS on the fact backs Kubernetes in the question');
+  assert.match(questionProblem({ ...good, ask: 'When you chained the Jenkins batch jobs with Python, how did you package and run them, for example in Docker?' }, ctx()), /names Docker/, 'another gap named in the question');
   const c = ctx();
   assert.equal(questionProblem(good, c), null);
   assert.equal(questionProblem(good, c), 'already asked');
@@ -125,4 +128,38 @@ test('Fill the gaps: one card per skill; a question replaces the plain prompt; a
   assert.match(answered, /You answered this\. Confirm the facts read from your answer in <a href="\/resumes\/original">/);
   assert.doesNotMatch(answered, /data-ask>Ask me/, 'every skill already has a question');
   assert.match(page([], true), /data-running/);
+});
+
+test('an answer whose read cannot start stays open; an answered one can be read again or set aside', async () => {
+  const dir = setup();
+  const file = path.join(dir, 'resume', 'bank.json');
+  const broken = JSON.parse(fs.readFileSync(file, 'utf8'));
+  broken.lines.push({ id: 'oops', kind: 'bullet', text: 'x', status: 'proposed' }); // a bank the reader refuses to start on
+  fs.writeFileSync(file, JSON.stringify(broken));
+  let reads = 0;
+  const propose = async (args) => { reads += 1; return { bank: args.previous, added: 0 }; };
+  const w = workshop({ dir, llm: () => ({ spent: 0 }), propose, draft: null, now: () => NOW });
+  const answer = 'They ran the regression suite overnight and I checked each run in the console output.';
+  assert.throws(() => w.answerQuestions([{ id: 'Q1', text: answer }]), /fix the bank first|not saved/);
+  assert.equal(loadBank(dir).interview.questions.find((q) => q.id === 'Q1').status, 'open', 'not stuck as answered');
+  // A good bank: answered, read (nothing found), then read again, then set aside.
+  fs.writeFileSync(file, JSON.stringify({ ...broken, lines: broken.lines.filter((l) => l.id !== 'oops') }));
+  w.answerQuestions([{ id: 'Q1', text: answer }]);
+  await settled(w);
+  assert.match(w.run.message, /^0 new fact/);
+  w.rereadAnswer('Q1');
+  await settled(w);
+  assert.equal(reads, 2);
+  assert.throws(() => w.rereadAnswer('Q2'), /no saved answer/, 'only an answered question');
+  w.skipQuestion('Q1');
+  assert.equal(loadBank(dir).interview.questions.find((q) => q.id === 'Q1').status, 'skipped');
+});
+
+test('Fill the gaps: an answered card offers Read again and Not really; Ask me questions waits while a question is open', () => {
+  const page = (asked) => renderGaps({ status: { problems: [] }, nav: {}, now: NOW.toISOString(), nonce: 'n', model: { questions: [...GAPS, { term: 'Go', postings: 2, versions: [{ id: 'qa', name: 'Backend QA' }] }], roles: [{ id: 'qa', title: 'QA Analyst', employer: 'Acme' }], problem: null, dismissedAny: false, asked } });
+  const answered = page([{ id: 'Q1', ...good, status: 'answered' }]);
+  assert.match(answered, /data-qid="Q1"[\s\S]*?data-reread>Read my answer again<\/button><button class="ob sm" type="button" data-notreally>/);
+  assert.match(answered, /data-ask>Ask me questions/, 'no question is open: more may be asked');
+  assert.doesNotMatch(page([{ id: 'Q1', ...good, status: 'open' }]), /data-ask>Ask me questions/, 'the server would refuse while one is open');
+  assert.match(page([{ id: 'Q1', ...good, term: 'selenium', status: 'open' }]), /data-qid="Q1"/, 'matched by the same key the server uses');
 });

@@ -418,14 +418,34 @@ export function workshop({ dir, llm, propose, draft, suggest = null, terms = nul
     change((bank) => {
       for (const a of saved) { const q = bank.interview.questions.find((x) => x.id === a.id); q.status = 'answered'; q.answerFile = a.file; q.answeredAt = now().toISOString(); }
     });
-    const roles = new Map(bank0.roles.map((r) => [r.id, r]));
-    const context = saved.map((a) => { const q = open.get(a.id); const r = roles.get(q.roleId); return `${a.file} answers this question about ${r ? `${r.title}, ${r.employer} (role id ${r.id})` : 'one of their jobs'}: ${q.ask}`; }).join('\n');
-    return start('propose', { cap, files: saved.map((a) => a.file), context });
+    try {
+      return readAnswers(saved.map((a) => ({ ...open.get(a.id), answerFile: a.file })), bank0, cap);
+    } catch (err) {
+      // The read could not start: the question stays open (your words are kept in their notes file).
+      change((bank) => { for (const a of saved) { const q = bank.interview.questions.find((x) => x.id === a.id); q.status = 'open'; q.answerFile = null; delete q.answeredAt; } });
+      throw err;
+    }
   }
 
-  /** Skip a question: like "Not really", its skill is not asked about again. */
+  /** The reader on answer files only, told which question each one answers (context it can never quote). */
+  function readAnswers(questions, bank, cap) {
+    const roles = new Map(bank.roles.map((r) => [r.id, r]));
+    const context = questions.map((q) => { const r = roles.get(q.roleId); return `${q.answerFile} answers this question about ${r ? `${r.title}, ${r.employer} (role id ${r.id})` : 'one of their jobs'}: ${q.ask}`; }).join('\n');
+    return start('propose', { cap, files: questions.map((q) => q.answerFile), context });
+  }
+
+  /** Read an answered question's answer again (the last read failed or found nothing you kept). */
+  function rereadAnswer(id, { cap = 0.75 } = {}) {
+    if (run?.state === 'running') throw bad('an AI step is already running', 409);
+    const bank = loadBank(dir);
+    const q = (bank.interview?.questions || []).find((x) => x.id === id && x.status === 'answered' && x.answerFile);
+    if (!q) throw bad('that question has no saved answer');
+    return readAnswers([q], bank, cap);
+  }
+
+  /** Skip a question, open or answered: like "Not really", its skill is not asked about again. */
   function skipQuestion(id) {
-    const q = (loadBank(dir).interview?.questions || []).find((x) => x.id === id && x.status === 'open');
+    const q = (loadBank(dir).interview?.questions || []).find((x) => x.id === id && (x.status === 'open' || x.status === 'answered'));
     if (!q) throw bad('that question was already answered or skipped');
     change((bank) => {
       bank.interview.questions.find((x) => x.id === id).status = 'skipped';
@@ -692,13 +712,19 @@ export function workshop({ dir, llm, propose, draft, suggest = null, terms = nul
     if (run?.state === 'running') throw bad('an AI step is already running', 409);
     assertUnlocked(dir);
     const bank0 = loadBank(dir);
-    if ((bank0.interview?.questions || []).some((q) => q.status === 'open')) throw bad('answer or skip the open questions first');
     const g = grade();
     if (!g) throw bad('still reading your job postings: try again in a few seconds');
     const versions = (bank0.tracks || []).map((t) => ({ id: t.id, name: t.name }));
-    // A skill you already answered a question about waits for you to confirm its facts; it isn't asked again.
-    const answered = new Set((bank0.interview?.questions || []).map((q) => gapKey(q.term)));
-    const gaps = gapQuestions(g, versions, { dismissed: Array.isArray(bank0.dismissedGaps) ? bank0.dismissedGaps : [], ...bankTools(bank0) }).filter((x) => !answered.has(gapKey(x.term)));
+    const current = gapQuestions(g, versions, { dismissed: Array.isArray(bank0.dismissedGaps) ? bank0.dismissedGaps : [], ...bankTools(bank0) });
+    const shown = new Set(current.map((x) => gapKey(x.term)));
+    const qs = bank0.interview?.questions || [];
+    // An open question whose skill left the list (covered, or out-ranked) has no card: it expires.
+    const stale = qs.filter((q) => q.status === 'open' && !shown.has(gapKey(q.term))).map((q) => q.id);
+    if (stale.length) change((bank) => { for (const q of bank.interview.questions) if (stale.includes(q.id)) q.status = 'expired'; });
+    if (qs.some((q) => q.status === 'open' && shown.has(gapKey(q.term)))) throw bad('answer or skip the open questions first');
+    // A skill with an answered question waits for you to confirm its facts; it isn't asked again.
+    const answered = new Set(qs.filter((q) => q.status === 'answered').map((q) => gapKey(q.term)));
+    const gaps = current.filter((x) => !answered.has(gapKey(x.term)));
     if (!gaps.length) throw bad('nothing new to ask: answer, confirm or skip the questions you have first');
     const steps = STEPS.interview;
     run = { kind: 'interview', name: null, replace: null, track: null, step: steps[0], state: 'running', message: 'Thinking of questions…', spent: 0, at: now().toISOString() };
@@ -811,5 +837,5 @@ export function workshop({ dir, llm, propose, draft, suggest = null, terms = nul
     change((bank) => { if (bank.suggested?.list) bank.suggested.list = bank.suggested.list.filter((x) => String(x?.name || '').toLowerCase() !== name.trim().toLowerCase()); });
   }
 
-  return { answerQuestions, skipQuestion, dismissGap, showSkill, showSkills, dropSuggestion, grade, gradeSettled, regrading, reviews, state, setIdentity, setRole, addSkill, setGoals, setFact, setLine, confirmAll, reword, approve, addNotes, upload, original, compare, start, get run() { return run; } };
+  return { answerQuestions, rereadAnswer, skipQuestion, dismissGap, showSkill, showSkills, dropSuggestion, grade, gradeSettled, regrading, reviews, state, setIdentity, setRole, addSkill, setGoals, setFact, setLine, confirmAll, reword, approve, addNotes, upload, original, compare, start, get run() { return run; } };
 }

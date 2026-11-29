@@ -159,6 +159,12 @@ export const MAGNITUDE_WORDS = ['half', 'doubled', 'double', 'tripled', 'triple'
 
 /** Tool names that are also everyday words: matched only in their usual capitalisation. */
 export const CASE_SENSITIVE_TOOLS = new Set(['Helm', 'Bash', 'Windows', 'Cypress', 'Prometheus', 'Confluence', 'Oracle', 'Postman']);
+/**
+ * Surface forms that name a vendor with many products. In your own notes "Oracle" is your database
+ * work, but in a posting it may be any Oracle product (Fusion ERP, NetSuite), so job matching and the
+ * tuner never count the bare vendor name as the tool.
+ */
+export const VENDOR_ONLY = new Set(['oracle']);
 /** Single surface forms that are ordinary words in another case ("Elk Grove" is not the ELK stack). */
 export const CASE_SENSITIVE_SURFACES = new Set(['ELK', 'S3', 'Go']);
 
