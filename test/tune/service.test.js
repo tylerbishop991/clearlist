@@ -95,9 +95,10 @@ test('tuned copies last 7 days when never used', () => {
 
 // ---------- over HTTP ----------
 let server, port, origin;
+let csrf = {}; // set from the app under test: its session cookie and token
 const call = (method, p, body) => new Promise((resolve, reject) => {
   const data = body === undefined ? undefined : JSON.stringify(body);
-  const req = http.request({ host: '127.0.0.1', port, path: p, method, headers: { host: `127.0.0.1:${port}`, ...(data ? { origin, 'content-type': 'application/json' } : {}) } }, (res) => {
+  const req = http.request({ host: '127.0.0.1', port, path: p, method, headers: { host: `127.0.0.1:${port}`, ...(data ? { ...csrf, origin, 'content-type': 'application/json' } : {}) } }, (res) => {
     const chunks = [];
     res.on('data', (c) => chunks.push(c));
     res.on('end', () => { const buf = Buffer.concat(chunks); resolve({ status: res.statusCode, headers: res.headers, buf, text: buf.toString('utf8'), json: () => JSON.parse(buf.toString('utf8')) }); });
@@ -115,6 +116,7 @@ test('page and API: in the nav, reached from a job, approve, download, mark used
   port = server.address().port;
   origin = `http://127.0.0.1:${port}`;
   app = createApp({ store, dir, port, now: () => NOW, loadProfile: () => { throw new Error('no profile'); } });
+  csrf = app.csrfHeaders();
   try {
     const jobPage = await call('GET', `/job/${encodeURIComponent(jobKey)}`);
     assert.match(jobPage.text, /id="resume"[\s\S]*Use <b>Backend QA<\/b>[\s\S]*id="t-chg"/, 'the job page shows the résumé, tuned');

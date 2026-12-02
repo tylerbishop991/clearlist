@@ -42,7 +42,7 @@ async function call(method, p, { body, headers = {} } = {}) {
     req.end();
   });
 }
-const post = (p, body, extra = {}) => call('POST', p, { body, headers: { origin: base, 'content-type': 'application/json', ...extra } });
+const post = (p, body, extra = {}) => call('POST', p, { body, headers: { ...app.csrfHeaders(), origin: base, 'content-type': 'application/json', ...extra } });
 
 before(async () => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clearlist-daily-'));
@@ -604,7 +604,7 @@ test('profile editing: preview changes nothing, save keeps a version and rescore
     assert.equal(JSON.parse(fs.readFileSync(path.join(pdir, 'profile.json'), 'utf8')).skills.networking, undefined);
     assert.equal((await post('/api/profile/restore', { version: 'one' })).status, 400);
     assert.equal((await post('/api/profile/save', { draft }, { origin: 'http://evil.example' })).status, 403);
-    assert.equal((await call('POST', '/api/profile/delete', { body: {}, headers: { origin: base, 'content-type': 'application/json' } })).status, 404);
+    assert.equal((await call('POST', '/api/profile/delete', { body: {}, headers: { ...app.csrfHeaders(), origin: base, 'content-type': 'application/json' } })).status, 404);
   } finally {
     app = prev;
     rematch({ store, settings: loadSettings({ dir, env: {} }), profile: PROFILE, now: NOW });
