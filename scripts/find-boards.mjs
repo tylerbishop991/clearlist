@@ -2,14 +2,15 @@
 // and writes them to data/seeds/found-boards.json as unapproved entries. The DFW run takes only
 // entries marked "approved": true (open the sample posting first); deleting or unapproving an entry
 // retires the board on the next run.
-//   node scripts/find-boards.mjs [--db path] [--only slug,slug] [--limit N] [--write]
+//   node scripts/find-boards.mjs [--db path] [--only slug,slug] [--limit N] [--ats a,b] [--interval-ms N] [--write]
+// Workable rate-limits at one request a second: run it on its own with --ats workable --interval-ms 4000.
 // Without --write it only prints what it found. The store is opened read-only.
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { DatabaseSync } from 'node:sqlite';
 import { createHttpClient } from '../server/sourcing/http.js';
-import { findBoard, unreadEmployers, takenBoards } from '../server/sourcing/finder.js';
+import { findBoard, unreadEmployers, takenBoards, FINDER_ADAPTERS } from '../server/sourcing/finder.js';
 import { dataPath, repoRoot } from '../server/config.js';
 
 const { values } = parseArgs({
@@ -18,6 +19,8 @@ const { values } = parseArgs({
     only: { type: 'string' },
     limit: { type: 'string' },
     write: { type: 'boolean', default: false },
+    ats: { type: 'string' },
+    'interval-ms': { type: 'string' },
     out: { type: 'string', default: path.join(repoRoot, 'data', 'seeds', 'found-boards.json') },
   },
 });
@@ -37,7 +40,11 @@ const found = new Map(previous.map((b) => [b.slug, b]));
 // A board already suggested for one employer is never offered for another.
 for (const b of previous) taken.add(`${b.ats}|${b.boardKey}`);
 
-const http = createHttpClient();
+const adapters = values.ats ? Object.fromEntries(values.ats.split(',').map((a) => a.trim()).map((a) => {
+  if (!FINDER_ADAPTERS[a]) throw new Error(`unknown ATS "${a}" (known: ${Object.keys(FINDER_ADAPTERS).join(', ')})`);
+  return [a, FINDER_ADAPTERS[a]];
+})) : FINDER_ADAPTERS;
+const http = createHttpClient(values['interval-ms'] ? { minIntervalMs: Number(values['interval-ms']) } : {});
 const report = { tried: 0, found: 0, errors: [] };
 let next = 0;
 // A few employers at a time: each ATS host is paced by the client, so this only overlaps hosts.
@@ -45,7 +52,7 @@ await Promise.all(Array.from({ length: 4 }, async () => {
   while (next < employers.length) {
     const e = employers[next++];
     const own = found.get(e.slug);
-    const r = await findBoard(e, { http, taken: own ? new Set([...taken].filter((k) => k !== `${own.ats}|${own.boardKey}`)) : taken });
+    const r = await findBoard(e, { http, adapters, taken: own ? new Set([...taken].filter((k) => k !== `${own.ats}|${own.boardKey}`)) : taken });
     report.tried++;
     if (report.tried % 25 === 0) console.error(`… ${report.tried}/${employers.length} employers, ${report.found} found, ${http.stats.requests} requests`);
     if (r?.error) { report.errors.push(`${e.slug}: ${r.error}`); continue; }
