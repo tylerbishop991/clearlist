@@ -69,22 +69,58 @@ const NON_US_RE = new RegExp(`\\b(${[
   'emea|apac|latam|costa rica|colombia|bogot[aá]|medell[ií]n|argentina|buenos aires|chile|peru|lima|uruguay|montevideo',
 ].join('|')})\\b`, 'i');
 // ISO country codes written after a comma at the end ("Budapest, HU", "Quận 10, VN"). Codes that are
-// also US state codes (CO, DE, IL, IN, GA, AR, ID, PA, CA, MA, ...) are left out on purpose.
-const COUNTRY_CODE_RE = /,\s*(AU|BG|HU|RO|VN|SE|NL|FR|ES|PT|PL|CZ|SK|GR|TR|IE|IT|BE|CH|AT|DK|NO|FI|UA|LT|LV|EE|RS|HR|SI|ISR|AE|SA|KR|JP|CN|TW|HK|SG|MY|TH|PH|NZ|ZA|NG|KE|EG|BR|CL|MX|CR|GB|UK)\s*$/;
+// also US state codes (CO, DE, IL, IN, GA, AR, ID, PA, CA, MA, ...) are left out on purpose, and so
+// are SE and IT ("Remote, SE" is the US Southeast; IT is a department).
+const COUNTRY_CODE_RE = /,\s*(AU|BG|HU|RO|VN|NL|FR|ES|PT|PL|CZ|SK|GR|TR|IE|BE|CH|AT|DK|NO|FI|UA|LT|LV|EE|RS|HR|SI|ISR|AE|SA|KR|JP|CN|TW|HK|SG|MY|TH|PH|NZ|ZA|NG|KE|EG|BR|CL|MX|CR|GB|UK)\s*$/;
 const STATE_CODES = 'AL|AK|AZ|AR|CA|CO|CT|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|UT|VT|VA|WA|WV|WI|WY|DC';
-// "McLean VA", "Riverwoods IL": a capitalised place then a state code in capitals, no comma.
-const CITY_STATE_RE = new RegExp(`\\b[A-Z][A-Za-z.'-]+\\s+(${STATE_CODES})\\b(?![a-z])`);
+// "McLean VA", "Riverwoods IL": a capitalised place then a state code in capitals, no comma. Work
+// modes ("Hybrid IN", "Onsite OR", "Office ME") are not places.
+const CITY_STATE_RE = new RegExp(`\\b(?!(?:[Hh]ybrid|[Oo]n-?[Ss]ite|[Oo]ffice|[Ii]n-[Oo]ffice|[Ff]ield|[Rr]emote|HYBRID|ONSITE|OFFICE|REMOTE)\\b)[A-Z][A-Za-z.'-]+\\s+(${STATE_CODES})\\b(?![a-z-])`);
+// What may follow a state for it to end the place: the end, a separator, a ZIP or a country.
+const PLACE_END = '(?=\\s*(?:$|[;|/(),]|\\d{5}|-\\s))';
+// A state right after a place name: case-sensitive codes, so "or", "in", "ok" and "me" are words.
+// "New York" and "Washington" are left out of the names: they are also cities in a list of cities.
+const STATE_AFTER_CODE_RE = new RegExp(`^\\s*,?\\s*(?:TX|${STATE_CODES})\\b${PLACE_END}`);
+// Foreign places that are also US town names ("Athens, GA", "Vienna, VA", "Paris, TX"): only these
+// can be cancelled by a state that follows. "Pune, IN" is India, not Indiana.
+const US_NAMESAKE_RE = /^(london|paris|berlin|dublin|manchester|nottingham|glasgow|edinburgh|athens|vienna|lima|rome|milan|geneva|lisbon|melbourne|sofia|riga|cairo|warsaw|peru|delhi|mexico|wales|scotland|england|sweden|norway|denmark|belgium|poland|vancouver|amsterdam|hamburg|brussels|china|uk)$/i;
+const STATE_AFTER_NAME_RE = new RegExp(`^\\s*,?\\s*(?:${STATE_NAMES.replace(/\|?(new york|washington)/g, '')})\\b${PLACE_END}`, 'i');
+const followedByState = (rest) => STATE_AFTER_CODE_RE.test(rest) || STATE_AFTER_NAME_RE.test(rest);
 // "NC, Raleigh": the state first.
 const STATE_FIRST_RE = new RegExp(`^(${STATE_CODES})\\s*,`);
 // Large US places that postings often name without a state.
 const US_CITY_RE = /\b(san francisco|sf bay area|bay area|palo alto|mountain view|sunnyvale|san jose|menlo park|redwood city|san mateo|santa clara|cupertino|oakland|seattle|bellevue|redmond|kirkland|new york|nyc|brooklyn|manhattan|boston|chicago|atlanta|denver|boulder|los angeles|san diego|irvine|phoenix|scottsdale|tempe|salt lake city|lehi|miami|tampa|orlando|washington,? d\.?c\.?|philadelphia|pittsburgh|detroit|minneapolis|nashville|charlotte|raleigh|durham|portland|mclean|reston|herndon|columbus|cincinnati|cleveland|indianapolis|kansas city|st\.? louis|baltimore|richmond|las vegas|sacramento)\b/i;
-// A DFW city name followed by another state is that state's town ("Arlington, VA", "Plano, IL").
-const OTHER_STATE_AFTER_RE = new RegExp(`^\\s*,?\\s*(?:(?!TX\\b)(?:${STATE_CODES})\\b|(?!texas\\b)(?:${STATE_NAMES})\\b)`, 'i');
+const DFW_ALL_RE = new RegExp(DFW_RE.source, 'gi');
+const NON_US_ALL_RE = new RegExp(NON_US_RE.source, 'gi');
+const TX_AFTER_RE = new RegExp(`^\\s*,?\\s*(?:TX\\b|texas\\b)`, 'i');
 
-/** True when some DFW place in the text is not followed by another state's name or code. */
+/**
+ * True when some DFW place in the text is not another state's town: "Arlington, VA", "Plano, IL",
+ * "Arlington Heights, IL" and "Allen Park, MI" are not DFW; "Dallas, TX; Arlington, VA" is.
+ */
 function namesDfw(l) {
-  for (const m of l.matchAll(new RegExp(DFW_RE.source, 'gi'))) {
-    if (!OTHER_STATE_AFTER_RE.test(l.slice(m.index + m[0].length))) return true;
+  for (const m of l.matchAll(DFW_ALL_RE)) {
+    const rest = l.slice(m.index + m[0].length);
+    if (/^\s+(heights|park)\b/i.test(rest)) continue;
+    if (!TX_AFTER_RE.test(rest) && followedByState(rest)) continue;
+    return true;
+  }
+  return false;
+}
+
+/**
+ * True when the text names a place outside the US. A foreign-sounding US town ("Athens, GA",
+ * "Vienna, VA", "Lima, OH") is followed by its state, and "New England" / "New Mexico" are US.
+ * "Chennai, TN, IN" stays foreign: the code after the state is a country.
+ */
+function namesNonUs(l) {
+  if (COUNTRY_CODE_RE.test(l)) return true;
+  for (const m of l.matchAll(NON_US_ALL_RE)) {
+    // "New England", "New Mexico" (New South Wales stays Australian: "south" comes before "wales").
+    if (/^(england|mexico|wales)$/i.test(m[0]) && /\bnew\s+$/i.test(l.slice(0, m.index))) continue;
+    const rest = l.slice(m.index + m[0].length);
+    if (US_NAMESAKE_RE.test(m[0]) && followedByState(rest) && !/^\s*,?\s*[A-Z]{2}\s*,\s*[A-Z]{2}\b/.test(rest)) continue;
+    return true;
   }
   return false;
 }
@@ -99,7 +135,7 @@ export function classifyLocation(location, { isRemote = false } = {}) {
   const remote = isRemote || REMOTE_RE.test(l);
   if (!l) return remote ? 'remote_us' : 'unknown';
   if (namesDfw(l)) return 'dfw';
-  if ((NON_US_RE.test(l) || COUNTRY_CODE_RE.test(l)) && !US_RE.test(l)) return remote ? 'remote_other' : 'non_us';
+  if (namesNonUs(l) && !US_RE.test(l)) return remote ? 'remote_other' : 'non_us';
   if (remote) return 'remote_us';
   if (TEXAS_RE.test(l)) return 'texas';
   if (US_STATE_RE.test(l) || US_STATE_NAME_RE.test(l) || US_RE.test(l) || CITY_STATE_RE.test(l) || STATE_FIRST_RE.test(l) || US_CITY_RE.test(l)) return 'us_other';

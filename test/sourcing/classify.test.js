@@ -122,6 +122,50 @@ test('state codes that are also country codes stay US', () => {
   }
 });
 
+test('review regressions: words that look like states, cities named after states, US towns with foreign names', () => {
+  const cases = {
+    // Still DFW: "or", "in", "ok", "me" are words; New York and Washington are cities in a list.
+    'Dallas or Houston': 'dfw',
+    'Dallas or Austin, TX': 'dfw',
+    'Plano OR Austin': 'dfw',
+    'Dallas, New York': 'dfw',
+    'Dallas or New York': 'dfw',
+    'Dallas, New York, Chicago': 'dfw',
+    'Dallas, Washington, DC': 'dfw',
+    'Dallas, Washington DC': 'dfw',
+    'Dallas, in-person': 'dfw',
+    'Dallas, IN-office': 'dfw',
+    'Dallas, Ok to relocate': 'dfw',
+    'Dallas OR Remote': 'dfw',
+    'Arlington, VA, USA': 'us_other',
+    'Arlington, VA 22201': 'us_other',
+    'Arlington Heights, IL': 'us_other',
+    'Allen Park, MI': 'us_other',
+    // US towns with foreign names stay US; remote ones stay eligible.
+    'Remote - Athens, GA': 'remote_us',
+    'Remote (Vienna, VA)': 'remote_us',
+    'Remote - Lima, OH': 'remote_us',
+    'Remote, Lisbon ME': 'remote_us',
+    'Remote - New England': 'remote_us',
+    'Remote - Melbourne, FL': 'remote_us',
+    'Athens, GA': 'us_other',
+    'Dublin, OH': 'us_other',
+    'Paris, TX': 'texas',
+    'Albuquerque, New Mexico': 'us_other',
+    'Remote, SE': 'remote_us',
+    // Foreign places followed by a state-like code and then a country stay foreign.
+    'Chennai, TN, IN': 'non_us',
+    'Pune, IN': 'non_us',
+    'Hyderabad IN - Block A': 'non_us',
+    'Sydney, New South Wales': 'non_us',
+    // Work modes are not towns.
+    'Hybrid IN': 'unknown',
+    'Onsite OR': 'unknown',
+    'Office ME': 'unknown',
+  };
+  for (const [loc, want] of Object.entries(cases)) assert.equal(classifyLocation(loc), want, loc);
+});
+
 test('tightened filter: false positives seen in live runs are rejected', () => {
   for (const title of [
     'MD Network Operations - HDQ',
