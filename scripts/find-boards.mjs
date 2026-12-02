@@ -1,5 +1,7 @@
-// Finds boards for the DFW employers Clearlist cannot read yet (server/sourcing/finder.js) and
-// writes them to data/seeds/found-boards.json, which the DFW run adds as seed hints.
+// Finds candidate boards for the DFW employers Clearlist cannot read yet (server/sourcing/finder.js)
+// and writes them to data/seeds/found-boards.json as unapproved entries. The DFW run takes only
+// entries marked "approved": true (open the sample posting first); deleting or unapproving an entry
+// retires the board on the next run.
 //   node scripts/find-boards.mjs [--db path] [--only slug,slug] [--limit N] [--write]
 // Without --write it only prints what it found. The store is opened read-only.
 import fs from 'node:fs';
@@ -7,7 +9,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { DatabaseSync } from 'node:sqlite';
 import { createHttpClient } from '../server/sourcing/http.js';
-import { findBoard, unreadEmployers } from '../server/sourcing/finder.js';
+import { findBoard, unreadEmployers, takenBoards } from '../server/sourcing/finder.js';
 import { dataPath, repoRoot } from '../server/config.js';
 
 const { values } = parseArgs({
@@ -22,6 +24,7 @@ const { values } = parseArgs({
 
 const db = new DatabaseSync(values.db, { readOnly: true });
 let employers = unreadEmployers(db);
+const taken = takenBoards(db);
 db.close();
 if (values.only) {
   const want = new Set(values.only.split(',').map((s) => s.trim()));
@@ -29,22 +32,30 @@ if (values.only) {
 }
 if (values.limit) employers = employers.slice(0, Number(values.limit));
 
-const http = createHttpClient();
 const previous = fs.existsSync(values.out) ? JSON.parse(fs.readFileSync(values.out, 'utf8')).boards || [] : [];
 const found = new Map(previous.map((b) => [b.slug, b]));
+// A board already suggested for one employer is never offered for another.
+for (const b of previous) taken.add(`${b.ats}|${b.boardKey}`);
+
+const http = createHttpClient();
 const report = { tried: 0, found: 0, errors: [] };
-// A few employers at a time: each ATS host is paced by the client, so this only overlaps hosts.
 let next = 0;
+// A few employers at a time: each ATS host is paced by the client, so this only overlaps hosts.
 await Promise.all(Array.from({ length: 4 }, async () => {
   while (next < employers.length) {
     const e = employers[next++];
+    const own = found.get(e.slug);
+    const r = await findBoard(e, { http, taken: own ? new Set([...taken].filter((k) => k !== `${own.ats}|${own.boardKey}`)) : taken });
     report.tried++;
-    const r = await findBoard(e, { http });
+    if (report.tried % 25 === 0) console.error(`… ${report.tried}/${employers.length} employers, ${report.found} found, ${http.stats.requests} requests`);
     if (r?.error) { report.errors.push(`${e.slug}: ${r.error}`); continue; }
     if (!r) continue;
+    taken.add(`${r.ats}|${r.boardKey}`);
     report.found++;
-    found.set(e.slug, { slug: e.slug, name: e.name, ats: r.ats, boardKey: r.boardKey, total: r.total, texasJobs: r.texasJobs, sampleUrl: r.sampleUrl, foundAt: new Date().toISOString() });
-    console.log(`${e.name}: ${r.ats}:${r.boardKey} (${r.total} jobs, ${r.texasJobs} in Texas) ${r.sampleUrl}`);
+    // A re-found board keeps its approval; a different board for the same employer starts unapproved.
+    const approved = own && own.ats === r.ats && own.boardKey === r.boardKey ? own.approved === true : false;
+    found.set(e.slug, { slug: e.slug, name: e.name, ats: r.ats, boardKey: r.boardKey, total: r.total, dfwJobs: r.dfwJobs, sampleUrl: r.sampleUrl, foundAt: new Date().toISOString(), approved });
+    console.log(`${e.name}: ${r.ats}:${r.boardKey} (${r.total} jobs, ${r.dfwJobs} in DFW) ${r.sampleUrl}`);
   }
 }));
 
@@ -52,10 +63,13 @@ console.log(`\ntried ${report.tried} employers, found ${report.found} boards, ${
 for (const err of report.errors) console.log(`  retry: ${err}`);
 if (values.write) {
   const doc = {
-    _comment: 'Written by scripts/find-boards.mjs. Boards found for DFW employers under their own name on a keyless public job API, accepted only when they list a job in DFW or Texas.',
+    _comment: 'Written by scripts/find-boards.mjs. Candidate boards for DFW employers, found under their own name on a keyless public job API and listing jobs in DFW. The DFW run uses only entries with "approved": true; remove or unapprove an entry to retire its board.',
     generatedAt: new Date().toISOString(),
     boards: [...found.values()].sort((a, b) => a.slug.localeCompare(b.slug)),
   };
-  fs.writeFileSync(values.out, JSON.stringify(doc, null, 2) + '\n');
+  // Written beside the target and renamed, so a crash never leaves half a file for the run to read.
+  const tmp = `${values.out}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(doc, null, 2) + '\n');
+  fs.renameSync(tmp, values.out);
   console.log(`wrote ${doc.boards.length} boards to ${values.out}`);
 }

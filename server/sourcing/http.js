@@ -55,6 +55,7 @@ export function createHttpClient({
     const h = new URL(url).host;
     if (/\.myworkday(?:jobs|site)\.com$/i.test(h)) return 'myworkdayjobs.com';
     if (/\.eightfold\.ai$/i.test(h)) return 'eightfold.ai';
+    if (/\.breezy\.hr$/i.test(h)) return 'breezy.hr';
     return h;
   }
 

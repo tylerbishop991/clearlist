@@ -97,7 +97,7 @@ export async function runPipeline({ employers, store, http, logger = silentLogge
         }
         // The national seed list keeps a hint after its board 404s; upserting it would revive the board.
         if (lean && store.boardsFor(employerId).some((b) => b.ats === h.ats && b.board_key === h.boardKey && b.status === 'retired')) continue;
-        store.upsertBoard(employerId, { ats: h.ats, boardKey: h.boardKey, url: h.url, supported: Boolean(getAdapter(h.ats)), discoveredVia: 'seed-hint' });
+        store.upsertBoard(employerId, { ats: h.ats, boardKey: h.boardKey, url: h.url, supported: Boolean(getAdapter(h.ats)), discoveredVia: h.via || 'seed-hint' });
       }
       // A board from a seed hint the seed list no longer has, whose address answers 404, is retired:
       // never fetched again (discovery finding it again brings it back). A board that failed for any
@@ -105,6 +105,9 @@ export async function runPipeline({ employers, store, http, logger = silentLogge
       const hinted = new Set((seed.boardHints || []).map((h) => `${h.ats}|${h.boardKey}`));
       for (const b of store.boardsFor(employerId)) {
         if (b.discovered_via === 'seed-hint' && b.status === 'error' && /HTTP 404\b/.test(b.last_error || '') && !hinted.has(`${b.ats}|${b.board_key}`)) store.retireBoard(b);
+        // A board the finder suggested is retired as soon as its entry leaves found-boards.json (or is
+        // unapproved), whatever its status: that is how a wrong match is undone.
+        else if (b.discovered_via === 'found-board' && b.status !== 'retired' && !hinted.has(`${b.ats}|${b.board_key}`)) store.retireBoard(b);
       }
 
       const hasWorking = () => store.boardsFor(employerId).some((b) => b.supported && b.board_key && b.status !== 'error' && b.status !== 'retired');
