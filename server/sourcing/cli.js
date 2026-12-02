@@ -61,6 +61,14 @@ if (national) {
   const withJobs = new Set(store.db.prepare('SELECT DISTINCT e.slug FROM employers e JOIN sourced_jobs j ON j.employer_id = e.id WHERE j.closed_at IS NULL').all().map((r) => r.slug));
   employers.sort((a, b) => Number(withJobs.has(b.slug)) - Number(withJobs.has(a.slug)));
 }
+if (national) {
+  // A national seed must never take over a DFW employer: upsertEmployer would rename it (changing
+  // its jobs' keys) and mark it national. Such a seed is left out and named in the log.
+  const dfwSlugs = new Set(store.db.prepare(`SELECT slug FROM employers WHERE provenance NOT LIKE '%"source":"national"%'`).all().map((r) => r.slug));
+  const clash = employers.filter((e) => dfwSlugs.has(e.slug));
+  if (clash.length) logger.warn('national seeds skipped: slug already used by a DFW employer', { slugs: clash.map((e) => e.slug) });
+  employers = employers.filter((e) => !dfwSlugs.has(e.slug) && JSON.stringify(e.provenance ?? '').includes('"source":"national"'));
+}
 if (values.limit) employers = employers.slice(0, Number(values.limit));
 
 // A run can end halfway with little or no trace: a promise that never settles (Node exits 13), or

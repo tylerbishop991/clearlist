@@ -90,11 +90,13 @@ export async function runPipeline({ employers, store, http, logger = silentLogge
     try {
       const employerId = store.upsertEmployer(seed);
       for (const h of seed.boardHints || []) {
-        if (lean && boardOwnedElsewhere(store.db, employerId, h)) {
+        if (boardOwnedElsewhere(store.db, employerId, h, { nationalOnly: !lean })) {
           row.boards.push({ ats: h.ats, boardKey: h.boardKey, status: 'owned' });
           totals.boards.owned = (totals.boards.owned || 0) + 1;
           continue;
         }
+        // The national seed list keeps a hint after its board 404s; upserting it would revive the board.
+        if (lean && store.boardsFor(employerId).some((b) => b.ats === h.ats && b.board_key === h.boardKey && b.status === 'retired')) continue;
         store.upsertBoard(employerId, { ats: h.ats, boardKey: h.boardKey, url: h.url, supported: Boolean(getAdapter(h.ats)), discoveredVia: 'seed-hint' });
       }
       // A board from a seed hint the seed list no longer has, whose address answers 404, is retired:
@@ -133,8 +135,16 @@ export async function runPipeline({ employers, store, http, logger = silentLogge
         let ok = 0;
         for (const board of store.boardsFor(employerId)) {
           if (attempted.has(board.id) || board.status === 'retired') continue;
-          // Checked again at read time: a DFW employer may have claimed the board since the hint.
-          if (lean && boardOwnedElsewhere(store.db, employerId, { ats: board.ats, boardKey: board.board_key })) continue;
+          // The first employer to hold a board keeps it, so its jobs never change owner or key: the
+          // national pass leaves any board another employer reads, and the DFW run leaves a board a
+          // national employer already reads (its jobs still show; coverage counts the board as read).
+          // Checked at read time too: discovery may have found the board since the hints.
+          if (boardOwnedElsewhere(store.db, employerId, { ats: board.ats, boardKey: board.board_key }, { nationalOnly: !lean })) {
+            attempted.add(board.id);
+            row.boards.push({ ats: board.ats, boardKey: board.board_key, status: 'owned' });
+            totals.boards.owned = (totals.boards.owned || 0) + 1;
+            continue;
+          }
           attempted.add(board.id);
           if (LANE_ATS.has(board.ats) && board.supported && board.board_key) {
             // Rate-limited ATSs run in their own single lane so they never hold the shared workers.
@@ -249,9 +259,14 @@ export async function runPipeline({ employers, store, http, logger = silentLogge
   return stats;
 }
 
-/** Whether another employer holds this (ats, board_key) and has not retired it. */
-function boardOwnedElsewhere(db, employerId, { ats, boardKey }) {
-  return Boolean(db.prepare("SELECT 1 FROM employer_boards WHERE ats = ? AND board_key = ? AND employer_id <> ? AND status <> 'retired' LIMIT 1").get(ats, boardKey ?? '', employerId));
+/**
+ * Whether another employer holds this (ats, board_key) and has not retired it. nationalOnly: only an
+ * employer from the national seed list counts (the DFW run's own employers keep their behaviour).
+ */
+function boardOwnedElsewhere(db, employerId, { ats, boardKey }, { nationalOnly = false } = {}) {
+  return Boolean(db.prepare(`SELECT 1 FROM employer_boards b JOIN employers e ON e.id = b.employer_id
+    WHERE b.ats = ? AND b.board_key = ? AND b.employer_id <> ? AND b.status <> 'retired'
+      ${nationalOnly ? `AND e.provenance LIKE '%"source":"national"%'` : ''} LIMIT 1`).get(ats, boardKey ?? '', employerId));
 }
 
 /** Map stored jobs onto the candidate shape that discover.js / daily.js already score. */

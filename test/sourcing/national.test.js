@@ -50,6 +50,27 @@ test('a board a DFW employer already reads is skipped, so its jobs never change 
   assert.equal(store.db.prepare("SELECT COUNT(*) n FROM employer_boards WHERE board_key = 'acme'").get().n, 1);
 });
 
+test('a board the national pass read first stays with it when a DFW employer finds it later: no key changes, decisions kept', async () => {
+  const store = openStore(':memory:');
+  const http = fakeHttp({ [greenhouse.feedUrl('acme')]: feed });
+  await runPipeline({ employers: [national('acme')], store, http, discover: noDiscovery, runId: 'n1', lean: true });
+  const before = store.db.prepare('SELECT id, employer_id, dedupe_key, company FROM sourced_jobs ORDER BY id').all();
+  store.recordAction({ dedupeKey: before[0].dedupe_key, action: 'not_for_me' });
+  // The DFW employer's careers page leads to the same board.
+  const dfw = { slug: 'acme-inc', name: 'Acme Inc', domain: 'acme.test', provenance: { source: 'wikipedia' } };
+  const found = async () => ({ status: 'found', visited: [], boards: [{ ats: 'greenhouse', boardKey: 'acme', supported: true }] });
+  const stats = await runPipeline({ employers: [dfw], store, http, discover: found, runId: 'd1' });
+  assert.equal(stats.totals.boards.owned, 1);
+  assert.deepEqual(store.db.prepare('SELECT id, employer_id, dedupe_key, company FROM sourced_jobs ORDER BY id').all(), before);
+  assert.equal(store.db.prepare('SELECT COUNT(*) n FROM user_actions a JOIN sourced_jobs j ON j.dedupe_key = a.dedupe_key').get().n, 1);
+  // Two DFW employers sharing a board keep today's behaviour: both still read it.
+  const twin = { slug: 'acme-tx', name: 'Acme Inc', domain: 'acme2.test', provenance: { source: 'sec-edgar' }, boardHints: [{ ats: 'greenhouse', boardKey: 'beta' }] };
+  const dfw2 = { ...dfw, boardHints: [{ ats: 'greenhouse', boardKey: 'beta' }] };
+  const http2 = fakeHttp({ [greenhouse.feedUrl('beta')]: feed });
+  const s2 = await runPipeline({ employers: [dfw2, twin], store, http: http2, discover: noDiscovery, runId: 'd2' });
+  assert.equal(s2.totals.boards.ok, 2);
+});
+
 test('a national board that answers 404 is retired at once and its jobs close', async () => {
   const store = openStore(':memory:');
   const routes = { [greenhouse.feedUrl('acme')]: feed };
@@ -60,6 +81,12 @@ test('a national board that answers 404 is retired at once and its jobs close', 
   assert.equal(stats.totals.boards.retired, 1);
   assert.equal(store.db.prepare('SELECT status FROM employer_boards').get().status, 'retired');
   assert.equal(store.db.prepare('SELECT COUNT(*) n FROM sourced_jobs WHERE closed_at IS NULL').get().n, 0);
+  // The seed list still hints it the next night: it stays retired and is not fetched.
+  const http3 = fakeHttp(routes);
+  const s3 = await runPipeline({ employers: [national('acme')], store, http: http3, discover: noDiscovery, runId: 'n3', lean: true });
+  assert.equal(http3.calls.length, 0);
+  assert.equal(s3.totals.boards.error, 0);
+  assert.equal(store.db.prepare('SELECT status FROM employer_boards').get().status, 'retired');
 });
 
 test('Companies, coverage and board health leave national employers out', async () => {
