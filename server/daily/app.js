@@ -19,7 +19,7 @@ import { renderResumes } from './resumes-page.js';
 import { jobBoard, listingSignals, jobTexts, jobByKey, searchJobs, companies, coverage, companyBySlug, insightsInputs } from '../sourcing/reads.js';
 import { SKILL_NAMES } from '../matching/summary.js';
 import { DatabaseSync } from 'node:sqlite';
-import { createCsrf, withToken } from './csrf.js';
+import { createCsrf, withToken, redactSecrets } from './csrf.js';
 import { annualPay } from './pay.js';
 import { renderApplications } from './applications-page.js';
 import { resultsByVersion } from './results.js';
@@ -817,12 +817,17 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         return send(res, 404, 'text/plain', 'not found');
       }
       if (req.method !== 'GET') return send(res, 405, 'text/plain', 'method not allowed');
+      // Another site may link here (a top-level navigation), but may not load our pages into its own
+      // (<img>, <script>, fetch): that would let it run our heavier pages or the posting re-check.
+      const site = req.headers['sec-fetch-site'];
+      const fromElsewhere = site === 'cross-site' || site === 'same-site';
+      if (fromElsewhere && req.headers['sec-fetch-mode'] !== 'navigate') return send(res, 403, 'text/plain', 'forbidden');
       if (FONTS.has(url.pathname)) {
         if (!fontCache.has(url.pathname)) fontCache.set(url.pathname, fs.readFileSync(FONTS.get(url.pathname)));
         res.writeHead(200, { 'content-type': 'font/woff2', 'cache-control': 'public, max-age=31536000, immutable', 'x-content-type-options': 'nosniff' });
         return res.end(fontCache.get(url.pathname));
       }
-      if (url.pathname === '/api/resume/run') { const r = shop().run; return json(res, 200, { ok: true, run: r ? { ...r } : null }); }
+      if (url.pathname === '/api/resume/run') { const r = shop().run; return json(res, 200, { ok: true, run: r ? { ...r, message: redactSecrets(r.message) } : null }); }
       const bm = url.pathname.match(/^[/]resumes[/]base[/]([a-z0-9-]{1,80})$/);
       if (bm) {
         const b = tuner.bases().bases.find((x) => x.id === bm[1]);
@@ -841,7 +846,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
       const nonce = crypto.randomBytes(16).toString('base64');
       const status = runStatus({ dir, now: now() });
       // Every page carries the CSRF token for its session; the first page view starts the session.
-      const session = csrf.session(req);
+      const session = csrf.session(req, { issue: !fromElsewhere });
       const html = (body) => send(res, 200, 'text/html; charset=utf-8', withToken(body, csrf.token(session.id)), nonce, session.setCookie ? { 'set-cookie': session.setCookie } : {});
       const t = now();
       // Today and Done need the store. The nav counts on other pages are a nicety: a store problem
@@ -904,7 +909,8 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         const key = decodePath(url.pathname.slice(5));
         let m = key == null ? null : jobByKey(store.db, key);
         if (!m) return send(res, 404, 'text/plain', 'job not found');
-        if (await recheckOnOpen(m.job)) m = jobByKey(store.db, key) || m;
+        // Only our own pages trigger the outbound re-check: never a link from another site.
+        if (!fromElsewhere && await recheckOnOpen(m.job)) m = jobByKey(store.db, key) || m;
         return html(renderJob({ ...page, model: { ...m, summary: safeSummary(m.job) }, resume: resumePanel(key) }));
       }
       if (url.pathname === '/jobs') {
