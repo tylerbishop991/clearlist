@@ -4,11 +4,14 @@
 import http from 'node:http';
 import { parseArgs } from 'node:util';
 import { openStore } from '../server/sourcing/store.js';
-import { dataDir, dataPath } from '../server/config.js';
+import { dataDir, dataPath, dataDirProblem } from '../server/config.js';
 import { createApp } from '../server/daily/app.js';
 import { createHttpClient } from '../server/sourcing/http.js';
 import { checkPosting } from '../server/sourcing/liveness.js';
 
+// Refuse a data folder in OneDrive before opening anything (auto-apply plan H).
+const oneDrive = dataDirProblem(dataDir());
+if (oneDrive) { console.error(oneDrive); process.exit(1); }
 const { values } = parseArgs({ options: { port: { type: 'string', default: '4318' }, db: { type: 'string', default: dataPath('sourcing.db') } } });
 const port = Number(values.port);
 const store = openStore(values.db);

@@ -13,6 +13,22 @@ export function dataDir(env = process.env) {
   return path.resolve(env.CLEARLIST_DATA || path.join(repoRoot, 'data'));
 }
 
+/**
+ * Why a data folder must not be used, or null. OneDrive is refused (auto-apply plan H): the store,
+ * screenshots and application records would be copied to the cloud and synced mid-write.
+ * Checked against the OneDrive folders Windows names in the environment, and any path segment
+ * called "OneDrive" or "OneDrive - <organisation>".
+ */
+export function dataDirProblem(dir, env = process.env) {
+  const norm = (p) => String(p).replace(/[\\/]+/g, '/').replace(/\/$/, '').toLowerCase();
+  const d = norm(dir);
+  const roots = [env.OneDrive, env.OneDriveConsumer, env.OneDriveCommercial].filter(Boolean).map(norm);
+  const inRoot = roots.some((r) => d === r || d.startsWith(`${r}/`));
+  const segment = d.split('/').some((s) => s === 'onedrive' || s.startsWith('onedrive - '));
+  if (!inRoot && !segment) return null;
+  return `Clearlist's data folder (${dir}) is inside OneDrive. Keep it out of synced folders: set CLEARLIST_DATA to a local folder such as %LOCALAPPDATA%\\Clearlist, move the data there, and start again.`;
+}
+
 /** A path inside the data folder, e.g. dataPath('logs', 'run.json'). */
 export function dataPath(...parts) {
   return path.join(dataDir(), ...parts);
