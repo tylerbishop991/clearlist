@@ -198,3 +198,46 @@ test('rejection reasons and near-misses', async () => {
   assert.equal(rejectionFor('Customer Support Representative').nearMiss, true);
   assert.equal(rejectionFor('Pastry Chef').reason, 'no target role family');
 });
+
+test('national boards: a remote flag never makes a foreign place US-remote', () => {
+  const cases = [
+    // Foreign places the list did not know, seen with a remote flag on national boards.
+    ['Colombo', true, 'remote_other'],
+    ['Espoo', true, 'remote_other'],
+    ['European Union', true, 'remote_other'],
+    ['Europe (+/- 3 hours)', true, 'remote_other'],
+    ['Utrecht', true, 'remote_other'],
+    ['Cochabamba, Bolivia', true, 'remote_other'],
+    ['Tegucigalpa, Honduras', true, 'remote_other'],
+    ['PHL Remote', false, 'remote_other'],
+    // PHL with a US word is Philadelphia.
+    ['Remote - PHL, United States', false, 'remote_us'],
+    ['PHL Remote, PA', false, 'remote_us'],
+    // A flag with a place that names no foreign country stays US-remote (Workday site names).
+    ['Corporate Headquarters', true, 'remote_us'],
+    ['U.S.', true, 'remote_us'],
+    ['Nationwide', true, 'remote_us'],
+    ['St. Louis', true, 'remote_us'],
+    ['Panama City, FL', true, 'remote_us'],
+    ['Remote', false, 'remote_us'],
+    ['', true, 'remote_us'],
+    // The text says hybrid or on-site: the flag does not make it remote.
+    ['New York, NY (Hybrid)', true, 'us_other'],
+    ['On-site - Austin, TX', true, 'texas'],
+    ['Dallas, TX (Hybrid)', true, 'dfw'],
+  ];
+  for (const [loc, isRemote, want] of cases) assert.equal(classifyLocation(loc, { isRemote }), want, `${loc} (${isRemote})`);
+});
+
+test('a DFW or foreign-sounding town followed by another state and "or"/"and" is that state', () => {
+  assert.equal(classifyLocation('Arlington, VA or Pensacola, FL'), 'us_other');
+  assert.equal(classifyLocation('Arlington, VA OR Pensacola, FL'), 'us_other');
+  assert.equal(classifyLocation('Arlington, VA and/or Pensacola, FL'), 'us_other');
+  assert.equal(classifyLocation('Plano, IL and Remote'), 'remote_us');
+  assert.equal(classifyLocation('Arlington, TX or Remote'), 'dfw');
+  assert.equal(classifyLocation('Irving or Plano'), 'dfw');
+  assert.equal(classifyLocation('Paris, TX or Remote'), 'remote_us');
+  assert.equal(classifyLocation('Vienna, VA or Remote'), 'remote_us');
+  assert.equal(classifyLocation('Athens, GA and Atlanta, GA'), 'us_other');
+  assert.equal(classifyLocation('Berlin, DE or Remote'), 'remote_other');
+});
