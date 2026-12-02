@@ -18,6 +18,7 @@ public sources (Wikipedia pages, SEC EDGAR, known ATS boards)  ->  seed list wit
 | `npm run source:dfw -- --only copart,alkami-technology` | Runs selected employers |
 | `npm run source:dfw -- --rediscover` | Re-runs careers discovery even where a working board is known |
 | `npm run source:report` | Writes a coverage report to `data/reports/coverage-<date>.md` |
+| `node scripts/funnel-report.mjs [--db path] [--days 12] [--date YYYY-MM-DD] [--json] [--out file]` | Funnel by employer source and by ATS: boards read, postings, role-family and DFW/remote-US jobs, shown and hidden (by reason), new jobs shown per day, posting checks, run times and store size. Opens the store read-only, so it is safe on the live store |
 | `npm test` | Unit tests (`node:test`, fixtures in `test/fixtures/`) |
 
 `npm run daily` picks up sourced jobs automatically when `data/sourcing.db` exists.
