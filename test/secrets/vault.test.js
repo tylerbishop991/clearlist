@@ -9,7 +9,8 @@ import crypto from 'node:crypto';
 import { createVault, memoryBackend, winCredBackend, nameProblem, PREFIX, VaultError } from '../../server/secrets/vault.js';
 import { dataDirProblem, repoRoot } from '../../server/config.js';
 import { spawnSync } from 'node:child_process';
-import { main, keyStep, normalisePiped } from '../../tools/vault.js';
+import { EventEmitter } from 'node:events';
+import { main, keyStep, normalisePiped, readHidden } from '../../tools/vault.js';
 
 const canary = () => `canary-${crypto.randomUUID()}`;
 
@@ -215,6 +216,96 @@ test('wincred.ps1 refuses bad targets and never echoes a secret in an error', { 
   assert.match(broken.reply.error, /not JSON/);
   assert.ok(!broken.stdout.includes(s), 'broken JSON is refused without being repeated');
   assert.match(ask({ op: 'export', target: 'Clearlist/x' }).reply.error, /unknown op/);
+});
+
+test('hidden prompt keys: Windows F1-F5, SS3 keys and a lone Esc never change the secret', () => {
+  const type = (keys) => {
+    let st = { text: '', esc: null };
+    for (const k of keys) st = keyStep(st, k);
+    return st.text;
+  };
+  for (const f of ['A', 'B', 'C', 'D', 'E']) assert.equal(type([...`pw\u001b[[${f}`]), 'pw', `F-key ESC [ [ ${f}`);
+  assert.equal(type([...'pw\u001bOP']), 'pw', 'F1 as ESC O P');
+  assert.equal(type([...'pw\u001b[15~x']), 'pwx', 'F5 with parameters');
+  assert.equal(type([...'p\u001bw']), 'pw', 'a lone Esc keeps the next key');
+});
+
+test('tools/vault.js: --stdin at a terminal is refused, since the keyboard would echo', async () => {
+  const v = createVault({ backend: memoryBackend() });
+  let read = false;
+  const t = io(v, { isTTY: true, readPipe: async () => { read = true; return 'x'; } });
+  assert.equal(await main(['set', 'mail:gmail', '--stdin'], t.io), 1);
+  assert.match(t.err.join(), /hidden prompt/);
+  assert.equal(read, false);
+  assert.deepEqual(v.list(), []);
+});
+
+function fakeTerminal() {
+  const stdin = new EventEmitter();
+  stdin.raw = false;
+  stdin.paused = true;
+  stdin.setRawMode = (on) => { stdin.raw = on; };
+  stdin.setEncoding = () => {};
+  stdin.resume = () => { stdin.paused = false; };
+  stdin.pause = () => { stdin.paused = true; };
+  const shown = [];
+  return { stdin, stdout: { write: (s) => shown.push(s) }, shown };
+}
+
+test('hidden prompt: typed-ahead input carries to the second prompt, a split CR LF is one Enter, raw mode always ends', async () => {
+  // Pasted "abc<CR>abc<CR>" in one chunk: both prompts are answered.
+  let term = fakeTerminal();
+  const carry = { rest: '' };
+  let p = readHidden('Secret: ', carry, term);
+  term.stdin.emit('data', 'abc\rab');
+  assert.equal(await p, 'abc');
+  assert.equal(term.stdin.raw, false, 'raw mode off between prompts');
+  assert.equal(term.stdin.listenerCount('data'), 0, 'no listener left behind');
+  p = readHidden('Again: ', carry, term);
+  term.stdin.emit('data', 'c\r');
+  assert.equal(await p, 'abc');
+  assert.ok(!term.shown.join('').includes('abc'), 'nothing typed is shown');
+
+  // CR and LF in separate chunks: the LF does not answer the second prompt with nothing.
+  term = fakeTerminal();
+  const c2 = { rest: '' };
+  p = readHidden('Secret: ', c2, term);
+  term.stdin.emit('data', 'xy\r');
+  assert.equal(await p, 'xy');
+  p = readHidden('Again: ', c2, term);
+  term.stdin.emit('data', '\n');
+  term.stdin.emit('data', 'xy\r');
+  assert.equal(await p, 'xy');
+
+  // Ctrl+C and a closed input both reject and leave the terminal in normal mode.
+  for (const end of [(s) => s.emit('data', 'ab\u0003'), (s) => s.emit('end')]) {
+    term = fakeTerminal();
+    p = readHidden('Secret: ', { rest: '' }, term);
+    assert.equal(term.stdin.raw, true);
+    end(term.stdin);
+    await assert.rejects(p, /nothing was stored/);
+    assert.equal(term.stdin.raw, false);
+    assert.equal(term.stdin.listenerCount('data') + term.stdin.listenerCount('end'), 0);
+  }
+
+  // setRawMode throwing (not really a terminal) rejects instead of reading with echo on.
+  term = fakeTerminal();
+  term.stdin.setRawMode = (on) => { if (on) throw new Error('not a TTY'); };
+  await assert.rejects(readHidden('Secret: ', { rest: '' }, term), /not a TTY/);
+  assert.equal(term.stdin.listenerCount('data'), 0);
+});
+
+test('a data folder not created yet, under a link into OneDrive, is refused', { skip: process.platform !== 'win32' && 'Windows only' }, () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'clearlist-od-'));
+  try {
+    fs.mkdirSync(path.join(base, 'OneDrive'), { recursive: true });
+    const link = path.join(base, 'local');
+    fs.symlinkSync(path.join(base, 'OneDrive'), link, 'junction');
+    assert.match(dataDirProblem(path.join(link, 'new', 'deeper'), {}), /OneDrive/);
+    assert.equal(dataDirProblem(path.join(base, 'plain', 'new'), {}), null);
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
 });
 
 // The acceptance round trip on this PC: a real Credential Manager entry, then gone. Also checks a

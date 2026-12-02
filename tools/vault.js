@@ -18,13 +18,20 @@ const USAGE = 'usage: node tools/vault.js list | show <name> | set <name> [--std
  * One step of the hidden prompt, as a pure function so it can be tested: the typed text so far,
  * the pending escape sequence state, and the next character. Returns the new state, plus
  * `done` (Enter), `cancel` (Ctrl+C) or `eof` (Ctrl+D / Ctrl+Z on an empty line).
- * Arrow keys and other escape sequences (ESC [ ... final byte) are skipped, not stored.
+ * Arrow keys and other escape sequences (ESC [ ... final byte, ESC O x, and Windows' F1-F5 as
+ * ESC [ [ x) are skipped, not stored. A lone Esc followed by an ordinary key keeps that key.
  * Backspace removes one whole character, even one outside the Basic Multilingual Plane.
  */
 export function keyStep(state, ch) {
   const { text, esc } = state;
-  if (esc === 'start') return { text, esc: ch === '[' || ch === 'O' ? 'csi' : null };
-  if (esc === 'csi') return { text, esc: ch >= '@' && ch <= '~' ? null : 'csi' };
+  if (esc === 'start') {
+    if (ch === '[') return { text, esc: 'csi' };
+    if (ch === 'O') return { text, esc: 'ss3' };
+    return keyStep({ text, esc: null }, ch);
+  }
+  if (esc === 'ss3') return { text, esc: null };
+  if (esc === 'csi' && ch === '[') return { text, esc: 'ss3' };
+  if (esc === 'csi' || esc === 'csi-params') return { text, esc: ch >= '@' && ch <= '~' ? null : 'csi-params' };
   if (ch === '\u001b') return { text, esc: 'start' };
   if (ch === '\r' || ch === '\n') return { text, esc: null, done: true };
   if (ch === '\u0003') return { text, esc: null, cancel: true };
@@ -39,7 +46,7 @@ export function keyStep(state, ch) {
  * `carry` holds what was typed or pasted after Enter, for the next prompt; a newline straight
  * after the carriage return that ended the last line is the same keypress and is dropped.
  */
-function readHidden(prompt, carry, { stdin = process.stdin, stdout = process.stdout } = {}) {
+export function readHidden(prompt, carry, { stdin = process.stdin, stdout = process.stdout } = {}) {
   return new Promise((resolve, reject) => {
     stdout.write(prompt);
     let state = { text: '', esc: null };
@@ -94,9 +101,9 @@ function readHidden(prompt, carry, { stdin = process.stdin, stdout = process.std
  */
 export function normalisePiped(buf) {
   let s = Buffer.from(buf).toString('utf8');
-  if (s.startsWith('﻿')) s = s.slice(1);
+  if (s.startsWith('\uFEFF')) s = s.slice(1);
   s = s.split(/\r?\n/)[0];
-  if (s.includes('�')) throw new Error('The piped secret is not valid UTF-8, so the shell probably re-encoded it. Type it at the prompt instead: node tools/vault.js set <name>');
+  if (s.includes('\uFFFD')) throw new Error('The piped secret is not valid UTF-8, so the shell probably re-encoded it. Type it at the prompt instead: node tools/vault.js set <name>');
   if (/[\u0000-\u001f\u007f]/.test(s)) throw new Error('The piped secret holds control characters; type it at the prompt instead.');
   return s;
 }
@@ -143,7 +150,11 @@ export async function main(argv, io = {}) {
     const isTTY = io.isTTY ?? process.stdin.isTTY;
     let secret;
     if (io.readSecret) secret = await io.readSecret();
-    else if (fromStdin) secret = await (io.readPipe || readPiped)();
+    else if (fromStdin) {
+      // At a terminal, --stdin would read the keyboard with echo on: the secret would show.
+      if (isTTY) { err('--stdin is for a piped secret. At a terminal, leave it off and type the secret at the hidden prompt.'); return 1; }
+      secret = await (io.readPipe || readPiped)();
+    }
     else if (isTTY) {
       const carry = { rest: '' };
       secret = await readHidden(`Secret for ${name} (not shown): `, carry);
