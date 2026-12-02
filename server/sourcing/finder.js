@@ -19,13 +19,16 @@ export const FINDER_ADAPTERS = { greenhouse, lever, ashby, workable, breezy };
 const SUFFIX = /\b(inc|incorporated|corp|corporation|co|company|llc|lp|llp|ltd|plc|holdings?|group|the|n\.?a\.?)\b\.?/gi;
 // Second-level suffixes whose registrable label is one further left (acme.co.uk -> acme).
 const SECOND_LEVEL = new Set(['co', 'com', 'net', 'org', 'gov', 'ac']);
+const GENERIC_LABELS = new Set(['global', 'office', 'investors', 'careers', 'jobs', 'www', 'corporate', 'group', 'home', 'about', 'info']);
 
 /** The registrable label of a website: "investors.michaels.com" -> "michaels", "acme.co.uk" -> "acme". */
 export function domainLabel(domain) {
   const parts = String(domain || '').toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '').split('.').filter(Boolean);
   if (parts.length < 2) return '';
   const i = parts.length >= 3 && SECOND_LEVEL.has(parts.at(-2)) && parts.at(-1).length === 2 ? parts.length - 3 : parts.length - 2;
-  return parts[i].replace(/[^a-z0-9-]/g, '');
+  const label = parts[i].replace(/[^a-z0-9-]/g, '');
+  // Brand TLDs ("global.fujitsu") leave a generic word where the name should be.
+  return GENERIC_LABELS.has(label) ? '' : label;
 }
 
 /**

@@ -24,6 +24,7 @@ test('website label is the registrable one, not a subdomain', () => {
   assert.equal(domainLabel('www.acme.co.uk'), 'acme');
   assert.equal(domainLabel('tylertech.com'), 'tylertech');
   assert.equal(domainLabel(''), '');
+  assert.equal(domainLabel('global.fujitsu'), '', 'a brand TLD leaves a generic word');
 });
 
 test('candidate keys: full name (strong when two or more words) and the website label (weak); short keys left out', () => {
