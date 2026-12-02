@@ -50,7 +50,12 @@ export function searchJobs(db, { q = '', loc = '', status = 'open', shown = '', 
   return { total, rows, runDate: run };
 }
 
-/** Every employer with its open-job count and board health. */
+// Employers from the national pass (data/seeds/national-employers.json) are read for jobs only: the
+// Companies page, its counts and the board health stay about the DFW employer list.
+// Provenance is JSON written by JSON.stringify (an object, or an array of them when sources merged).
+const NOT_NATIONAL = `provenance NOT LIKE '%"source":"national"%'`;
+
+/** Every DFW-list employer with its open-job count and board health. */
 export function companies(db) {
   return db.prepare(`
     SELECT e.id, e.slug, e.name, e.city, e.state, e.domain,
@@ -58,7 +63,7 @@ export function companies(db) {
       (SELECT COUNT(*) FROM sourced_jobs j WHERE j.employer_id = e.id) AS all_jobs,
       (SELECT COUNT(*) FROM employer_boards b WHERE b.employer_id = e.id AND b.status = 'ok') AS boards_ok,
       (SELECT COUNT(*) FROM employer_boards b WHERE b.employer_id = e.id) AS boards
-    FROM employers e ORDER BY open_jobs DESC, e.name`).all();
+    FROM employers e WHERE ${NOT_NATIONAL} ORDER BY open_jobs DESC, e.name`).all();
 }
 
 // Why Clearlist is not reading an employer, in plain words. The first that fits wins: a known job
@@ -123,7 +128,7 @@ export function coverage(db) {
   const employers = db.prepare(`SELECT id, slug, name, domain, city, state,
       (SELECT detail FROM discovery_attempts a WHERE a.employer_id = employers.id ORDER BY created_at DESC, id DESC LIMIT 1) AS detail,
       (SELECT status FROM discovery_attempts a WHERE a.employer_id = employers.id ORDER BY created_at DESC, id DESC LIMIT 1) AS dstatus
-    FROM employers WHERE updated_at >= strftime('%Y-%m-%dT%H:%M:%fZ', (SELECT MAX(updated_at) FROM employers), '-3 days')
+    FROM employers WHERE ${NOT_NATIONAL} AND updated_at >= strftime('%Y-%m-%dT%H:%M:%fZ', (SELECT MAX(updated_at) FROM employers WHERE ${NOT_NATIONAL}), '-3 days')
     ORDER BY name COLLATE NOCASE`).all();
   // The seed list has some employers twice (a national and a local entry, or two spellings): an
   // employer whose board or name matches one that is read counts as read, and the rest once each.
@@ -164,7 +169,7 @@ export function insightsInputs(db) {
   const funnel = run ? db.prepare(`SELECT status, COUNT(*) AS n FROM match_results WHERE run_date = ? GROUP BY status`).all(run) : [];
   const actions = db.prepare(`SELECT action, COUNT(*) AS n FROM (SELECT a.action FROM user_actions a WHERE a.id = (SELECT MAX(id) FROM user_actions b WHERE b.dedupe_key = a.dedupe_key)) GROUP BY action`).all();
   const runs = db.prepare('SELECT run_id, started_at, finished_at, stats FROM sourcing_runs ORDER BY started_at DESC LIMIT 10').all().map((r) => ({ ...r, stats: parse(r.stats, {}) }));
-  const boards = db.prepare('SELECT status, COUNT(*) AS n FROM employer_boards GROUP BY status').all();
+  const boards = db.prepare(`SELECT status, COUNT(*) AS n FROM employer_boards WHERE employer_id IN (SELECT id FROM employers WHERE ${NOT_NATIONAL}) GROUP BY status`).all();
   return { jobs, runDate: run, funnel, actions, runs, boards };
 }
 
