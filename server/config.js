@@ -21,7 +21,10 @@ export function dataDir(env = process.env) {
  */
 export function dataDirProblem(dir, env = process.env) {
   const norm = (p) => String(p).replace(/[\\/]+/g, '/').replace(/\/$/, '').toLowerCase();
-  const d = norm(dir);
+  // Follow a junction or symlink when the folder exists, so a link into OneDrive is caught too.
+  let real = dir;
+  try { real = fs.realpathSync.native(dir); } catch { /* not created yet: check the name given */ }
+  const d = norm(real);
   const roots = [env.OneDrive, env.OneDriveConsumer, env.OneDriveCommercial].filter(Boolean).map(norm);
   const inRoot = roots.some((r) => d === r || d.startsWith(`${r}/`));
   const segment = d.split('/').some((s) => s === 'onedrive' || s.startsWith('onedrive - '));

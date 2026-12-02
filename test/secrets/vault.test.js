@@ -8,7 +8,8 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { createVault, memoryBackend, winCredBackend, nameProblem, PREFIX, VaultError } from '../../server/secrets/vault.js';
 import { dataDirProblem, repoRoot } from '../../server/config.js';
-import { main } from '../../tools/vault.js';
+import { spawnSync } from 'node:child_process';
+import { main, keyStep, normalisePiped } from '../../tools/vault.js';
 
 const canary = () => `canary-${crypto.randomUUID()}`;
 
@@ -54,21 +55,24 @@ test('the Credential Manager backend sends the secret on stdin, never as an argu
     if (req.op === 'delete') return { status: 0, stdout: JSON.stringify({ ok: true, deleted: true }) };
     return { status: 0, stdout: '{"ok":true}' };
   };
-  const b = winCredBackend({ run, platform: 'win32' });
+  const b = winCredBackend({ run, platform: 'win32', env: { SystemRoot: 'C:\\Windows' } });
   const s = canary();
   b.set('Clearlist/a', s);
-  assert.equal(calls[0].cmd, 'powershell');
+  assert.equal(calls[0].cmd, path.join('C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), 'the full path, never PATH');
+  assert.ok(calls[0].args.join(' ').includes('-ExecutionPolicy Bypass'));
   assert.ok(!calls[0].args.join(' ').includes(s), 'not on the command line');
   assert.deepEqual(JSON.parse(calls[0].opts.input), { op: 'set', target: 'Clearlist/a', secret: s });
   assert.ok(calls[0].args.includes('-NonInteractive') && calls[0].args.some((a) => a.endsWith('wincred.ps1')));
   assert.equal(b.get('Clearlist/a'), 'S');
-  assert.deepEqual(b.list('Clearlist/'), ['Clearlist/a']);
+  assert.deepEqual(b.list(), ['Clearlist/a']);
+  assert.deepEqual(JSON.parse(calls.at(-1).opts.input), { op: 'list' });
   assert.equal(b.delete('Clearlist/a'), true);
 });
 
 test('backend failures are clear errors, never a silent empty answer', () => {
   assert.throws(() => winCredBackend({ platform: 'linux' }).get('Clearlist/a'), /Windows only/);
   assert.throws(() => winCredBackend({ platform: 'win32', run: () => ({ status: 1, stdout: 'garbage' }) }).get('Clearlist/a'), /no answer \(exit 1\)/);
+  assert.throws(() => winCredBackend({ platform: 'win32', run: () => ({ status: 1, stdout: '', stderr: '\r\nAdd-Type : compile failed\r\nmore' }) }).get('Clearlist/a'), /exit 1\): Add-Type : compile failed$/, 'the first stderr line says why');
   assert.throws(() => winCredBackend({ platform: 'win32', run: () => ({ status: 0, stdout: '{"ok":false,"error":"CredRead failed: 5"}' }) }).get('Clearlist/a'), /CredRead failed: 5/);
   assert.throws(() => winCredBackend({ platform: 'win32', run: () => ({ error: new Error('ENOENT') }) }).get('Clearlist/a'), /Could not start PowerShell/);
 });
@@ -131,11 +135,86 @@ test('tools/vault.js: never takes a secret from the command line; bad names and 
   assert.equal(await main(['set', 'x'], t.io), 1, 'an empty secret is refused');
 });
 
-test('tools/vault.js refuses to run with the data folder in OneDrive', async () => {
+test('a link into a OneDrive folder is followed and refused', { skip: process.platform !== 'win32' && 'Windows only' }, () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'clearlist-od-'));
+  try {
+    fs.mkdirSync(path.join(base, 'OneDrive', 'data'), { recursive: true });
+    const link = path.join(base, 'local-data');
+    fs.symlinkSync(path.join(base, 'OneDrive', 'data'), link, 'junction');
+    assert.match(dataDirProblem(link, {}), /OneDrive/);
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test('tools/vault.js: piped input needs --stdin; without it and without a terminal, nothing is read', async () => {
   const v = createVault({ backend: memoryBackend() });
-  const t = io(v, { env: { CLEARLIST_DATA: 'C:\\Users\\t\\OneDrive\\clearlist-data', OneDrive: 'C:\\Users\\t\\OneDrive' } });
-  assert.equal(await main(['list'], t.io), 1);
-  assert.match(t.err.join(), /OneDrive/);
+  const s = canary();
+  let t = io(v, { isTTY: false, readPipe: async () => s });
+  assert.equal(await main(['set', 'mail:gmail'], t.io), 1, 'no silent fallback to an echoing read');
+  assert.match(t.err.join(), /not a terminal/);
+  assert.deepEqual(v.list(), []);
+  t = io(v, { isTTY: false, readPipe: async () => s });
+  assert.equal(await main(['set', 'mail:gmail', '--stdin'], t.io), 0, t.err.join());
+  assert.equal(v.get('mail:gmail'), s);
+  assert.ok(t.out[0].includes(`(${s.length} characters)`), 'says how much was stored, never what');
+  assert.ok(!t.out.join().includes(s));
+  t = io(v);
+  assert.equal(await main(['list', '--stdin'], t.io), 2, '--stdin is for set only');
+});
+
+test('piped secrets: decoded once as UTF-8, BOM and line ending dropped, re-encoded input refused', () => {
+  const s = 'pä55✓';
+  const bytes = Buffer.from(`\uFEFF${s}\r\n`, 'utf8');
+  assert.equal(normalisePiped(bytes), s);
+  // A character split across chunks still decodes, because the whole input is decoded at once.
+  assert.equal(normalisePiped(Buffer.concat([bytes.subarray(0, 5), bytes.subarray(5)])), s);
+  assert.equal(normalisePiped(Buffer.from('first\nsecond')), 'first');
+  assert.throws(() => normalisePiped(Buffer.from([0x70, 0xe4, 0x35])), /not valid UTF-8/, 'Latin-1 bytes from a re-encoding shell');
+  assert.throws(() => normalisePiped(Buffer.from('a\tb')), /control characters/);
+});
+
+test('hidden prompt keys: escape sequences skipped, backspace removes a whole character, Enter, Ctrl+C, EOF', () => {
+  const type = (keys) => {
+    let st = { text: '', esc: null };
+    for (const k of keys) { st = keyStep(st, k); if (st.done || st.cancel || st.eof) break; }
+    return st;
+  };
+  assert.equal(type([...'ab\u001b[Dc\r']).text, 'abc', 'left arrow is not part of the secret');
+  assert.equal(type([...'a\u001b[3~b\r']).text, 'ab', 'delete key sequence skipped');
+  assert.equal(type([...'a😀', '\u007f', '\r']).text, 'a', 'backspace removes the emoji, not half of it');
+  assert.equal(type([...'ab', '\u0008', '\r']).text, 'a');
+  assert.ok(type([...'x\r']).done);
+  assert.ok(type([...'x\u0003']).cancel);
+  assert.ok(type(['\u0004']).eof, 'Ctrl+D on an empty line');
+  assert.ok(type(['\u001a']).eof, 'Ctrl+Z on an empty line');
+  assert.equal(type([...'x\u0004\r']).text, 'x', 'Ctrl+D after text is ignored');
+});
+
+// The script itself, run for real: bad targets are refused inside the script, and a failed set
+// never repeats the secret.
+test('wincred.ps1 refuses bad targets and never echoes a secret in an error', { skip: process.platform !== 'win32' && 'Windows only' }, () => {
+  const ps = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  const script = path.join(repoRoot, 'server', 'secrets', 'wincred.ps1');
+  const ask = (req) => {
+    const input = typeof req === 'string' ? req : JSON.stringify(req);
+    const r = spawnSync(ps, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script], { input, encoding: 'utf8', windowsHide: true, timeout: 60_000 });
+    return { reply: JSON.parse(r.stdout), stdout: r.stdout, stderr: r.stderr };
+  };
+  const s = canary();
+  for (const target of ['Clearlist/Upper', 'Other/x', 'Clearlist/../x', 'Clearlist/x\n', undefined]) {
+    const { reply, stdout, stderr } = ask({ op: 'set', target, secret: s });
+    assert.equal(reply.ok, false, String(target));
+    assert.match(reply.error, /bad target/);
+    assert.ok(!stdout.includes(s) && !stderr.includes(s), 'the secret is not repeated');
+  }
+  const big = ask({ op: 'set', target: 'Clearlist/test:too-big', secret: `${s}${'x'.repeat(2600)}` });
+  assert.equal(big.reply.ok, false);
+  assert.ok(!big.stdout.includes(s) && !big.stderr.includes(s));
+  const broken = ask(`{"op":"set","secret":"${s}"`);
+  assert.match(broken.reply.error, /not JSON/);
+  assert.ok(!broken.stdout.includes(s), 'broken JSON is refused without being repeated');
+  assert.match(ask({ op: 'export', target: 'Clearlist/x' }).reply.error, /unknown op/);
 });
 
 // The acceptance round trip on this PC: a real Credential Manager entry, then gone. Also checks a

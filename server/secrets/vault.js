@@ -29,15 +29,21 @@ function check(name) {
 }
 
 const script = path.join(path.dirname(fileURLToPath(import.meta.url)), 'wincred.ps1');
+// The full path, so a powershell.exe earlier on PATH (or in the working folder) is never run.
+const powershell = (env = process.env) => path.join(env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
 
 /** The Credential Manager backend: one PowerShell run per call, request on stdin. */
-export function winCredBackend({ run = spawnSync, platform = process.platform } = {}) {
+export function winCredBackend({ run = spawnSync, platform = process.platform, env = process.env } = {}) {
   function call(req) {
     if (platform !== 'win32') throw new VaultError('The secret store uses Windows Credential Manager, so it works on Windows only.');
-    const r = run('powershell', ['-NoProfile', '-NonInteractive', '-File', script], { input: JSON.stringify(req), encoding: 'utf8', windowsHide: true, timeout: 60_000 });
+    const r = run(powershell(env), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script], { input: JSON.stringify(req), encoding: 'utf8', windowsHide: true, timeout: 60_000 });
     if (r.error) throw new VaultError(`Could not start PowerShell: ${r.error.message}`);
     let reply;
-    try { reply = JSON.parse(String(r.stdout || '').trim()); } catch { throw new VaultError(`Credential Manager gave no answer (exit ${r.status}).`); }
+    try { reply = JSON.parse(String(r.stdout || '').trim()); } catch {
+      // stderr carries PowerShell's own error (policy, Add-Type), never the request.
+      const why = String(r.stderr || '').split(/\r?\n/).find((l) => l.trim());
+      throw new VaultError(`Credential Manager gave no answer (exit ${r.status})${why ? `: ${why.trim().slice(0, 200)}` : '.'}`);
+    }
     if (!reply.ok) throw new VaultError(`Credential Manager: ${reply.error}`);
     return reply;
   }
@@ -45,7 +51,8 @@ export function winCredBackend({ run = spawnSync, platform = process.platform } 
     set: (target, secret) => { call({ op: 'set', target, secret }); },
     get: (target) => { const r = call({ op: 'get', target }); return r.found ? r.secret : null; },
     delete: (target) => call({ op: 'delete', target }).deleted === true,
-    list: (prefix) => call({ op: 'list', prefix }).targets || [],
+    // The script lists only Clearlist/ entries, so no prefix is sent.
+    list: () => call({ op: 'list' }).targets || [],
   };
 }
 

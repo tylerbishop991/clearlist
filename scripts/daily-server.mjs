@@ -2,6 +2,7 @@
 //   node scripts/daily-server.mjs [--port 4318] [--db <sourcing.db>]
 // Reads the store on every request, so it can stay running while the daily task refreshes data.
 import http from 'node:http';
+import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { openStore } from '../server/sourcing/store.js';
 import { dataDir, dataPath, dataDirProblem } from '../server/config.js';
@@ -9,10 +10,10 @@ import { createApp } from '../server/daily/app.js';
 import { createHttpClient } from '../server/sourcing/http.js';
 import { checkPosting } from '../server/sourcing/liveness.js';
 
-// Refuse a data folder in OneDrive before opening anything (auto-apply plan H).
-const oneDrive = dataDirProblem(dataDir());
-if (oneDrive) { console.error(oneDrive); process.exit(1); }
 const { values } = parseArgs({ options: { port: { type: 'string', default: '4318' }, db: { type: 'string', default: dataPath('sourcing.db') } } });
+// Refuse a data folder (or a --db) in OneDrive before opening anything (auto-apply plan H).
+const oneDrive = dataDirProblem(dataDir()) || dataDirProblem(path.dirname(path.resolve(values.db)));
+if (oneDrive) { console.error(oneDrive); process.exit(1); }
 const port = Number(values.port);
 const store = openStore(values.db);
 // Opening a job page re-checks its posting with the same polite client the daily run uses.
