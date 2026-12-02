@@ -5,7 +5,7 @@
 //  - Key: RAPIDAPI_KEY from the environment, else a `RAPIDAPI_KEY=` line in <data folder>/.env.
 //    It is sent only as a request header, never logged (redact() covers error text).
 //  - robots.txt: jsearch.p.rapidapi.com disallows everything. The owner approved one exception
-//    (2026-12-02): GET /search on that exact host, only with the key set. JSEARCH_ROBOTS_EXCEPTION.
+//    (2026-12-02): GET /search-v2 on that exact host, only with the key set. JSEARCH_ROBOTS_EXCEPTION.
 //  - Quota: the free plan allows 200 requests a month. Every request attempted is recorded in
 //    api_requests before it is sent; at the cap (default 150 over a rolling 31 days) nothing is sent.
 //    One page per query (each page is one request credit), no retries, no redirects.
@@ -28,7 +28,7 @@ export const WINDOW_DAYS = 31;
 export const MIN_REMAINING = 10;
 /** A feed job whose employer-board copy closed this recently is not stored: the employer took it down. */
 export const BOARD_CLOSED_DAYS = 30;
-export const JSEARCH_ROBOTS_EXCEPTION = Object.freeze({ host: JSEARCH_HOST, path: '/search', method: 'GET', header: 'X-RapidAPI-Key' });
+export const JSEARCH_ROBOTS_EXCEPTION = Object.freeze({ host: JSEARCH_HOST, path: '/search-v2', method: 'GET', header: 'X-RapidAPI-Key' });
 
 /** One query per role family, in DFW and US-remote: 10 queries, each run about every 2.5 days at 4 a day. */
 export const QUERIES = [
@@ -88,9 +88,10 @@ export function redact(text, key) {
 }
 
 export function searchUrl({ query, remote }) {
-  const p = new URLSearchParams({ query, page: '1', num_pages: '1', country: 'us', date_posted: 'week' });
+  // GET /search-v2 (JSearch removed /search in 2026): one page of 10 results, one request credit.
+  const p = new URLSearchParams({ query, num_pages: '1', country: 'us', date_posted: 'week' });
   if (remote) p.set('work_from_home', 'true');
-  return `https://${JSEARCH_HOST}/search?${p}`;
+  return `https://${JSEARCH_HOST}/search-v2?${p}`;
 }
 
 /** Requests recorded for the service over the rolling window (failed ones included). */
@@ -249,8 +250,12 @@ export async function runJsearch({ store, http, key, maxRequests = 4, cap = DEFA
     const remaining = remainingHeader != null && /^\d+$/.test(remainingHeader) ? Number(remainingHeader) : null;
     let data = [];
     try {
-      data = JSON.parse(res.text)?.data;
-      if (!Array.isArray(data)) data = [];
+      // /search-v2 answers { data: { jobs: [...], cursor } }; the old /search answered { data: [...] }.
+      const body = JSON.parse(res.text)?.data;
+      data = Array.isArray(body?.jobs) ? body.jobs : Array.isArray(body) ? body : [];
+      if (!data.length && body && !Array.isArray(body) && !Array.isArray(body.jobs)) {
+        logger?.warn?.('jsearch answer has no job list', { query: q.key, fields: Object.keys(body).slice(0, 10) });
+      }
     } catch {
       logger?.warn?.('jsearch answer was not JSON', { query: q.key });
     }

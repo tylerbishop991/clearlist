@@ -1,102 +1,140 @@
 {
-  "_comment": "Built by hand in the shape JSearch documents for GET /search (OpenWeb Ninja, RapidAPI). Company names and URLs are made up.",
+  "_comment": "Built by hand in the shape JSearch answers GET /search-v2 (data.jobs and a cursor; RapidAPI). Company names and URLs are made up.",
   "status": "OK",
   "request_id": "test-1",
-  "parameters": { "query": "application support analyst in Dallas, TX", "page": 1, "num_pages": 1, "date_posted": "week", "country": "us" },
-  "data": [
-    {
-      "job_id": "gh-1",
-      "employer_name": "Acme Co",
-      "employer_website": "https://www.acmeco.com",
-      "job_publisher": "LinkedIn",
-      "job_employment_type": "FULLTIME",
-      "job_title": "Application Support Analyst",
-      "job_apply_link": "https://www.linkedin.com/jobs/view/111",
-      "job_apply_is_direct": false,
-      "apply_options": [
-        { "publisher": "LinkedIn", "apply_link": "https://www.linkedin.com/jobs/view/111", "is_direct": false },
-        { "publisher": "Acme Co Careers", "apply_link": "https://job-boards.greenhouse.io/acmeco/jobs/123", "is_direct": true }
-      ],
-      "job_description": "Support our production applications.",
-      "job_is_remote": false,
-      "job_posted_at_datetime_utc": "2026-11-30T15:00:00.000Z",
-      "job_city": "Plano",
-      "job_state": "TX",
-      "job_country": "US"
-    },
-    {
-      "job_id": "icims-1",
-      "employer_name": "Big Bank",
-      "employer_website": "https://www.bigbank.com",
-      "job_publisher": "Big Bank Careers",
-      "job_employment_type": "FULLTIME",
-      "job_title": "Production Support Analyst",
-      "job_apply_link": "https://careers-bigbank.icims.com/jobs/4567/production-support-analyst/job",
-      "job_apply_is_direct": true,
-      "apply_options": [
-        { "publisher": "Big Bank Careers", "apply_link": "https://careers-bigbank.icims.com/jobs/4567/production-support-analyst/job", "is_direct": true },
-        { "publisher": "Indeed", "apply_link": "https://www.indeed.com/viewjob?jk=abc", "is_direct": false }
-      ],
-      "job_description": "Production support for banking systems.",
-      "job_is_remote": false,
-      "job_posted_at_datetime_utc": "2026-12-01T12:00:00.000Z",
-      "job_city": "Irving",
-      "job_state": "TX",
-      "job_country": "US"
-    },
-    {
-      "job_id": "site-1",
-      "employer_name": "TechCo",
-      "employer_website": "https://www.techco.com",
-      "job_publisher": "TechCo",
-      "job_employment_type": "FULLTIME",
-      "job_title": "QA Test Engineer",
-      "job_apply_link": "https://careers.techco.com/job/789",
-      "job_apply_is_direct": true,
-      "apply_options": [{ "publisher": "TechCo", "apply_link": "https://careers.techco.com/job/789", "is_direct": true }],
-      "job_description": "Test our software.",
-      "job_is_remote": false,
-      "job_posted_at_datetime_utc": "2026-12-01T09:00:00.000Z",
-      "job_city": "Dallas",
-      "job_state": "TX",
-      "job_country": "US"
-    },
-    {
-      "job_id": "agg-1",
-      "employer_name": "Mystery Inc",
-      "employer_website": null,
-      "job_publisher": "Indeed",
-      "job_employment_type": "FULLTIME",
-      "job_title": "Site Reliability Engineer",
-      "job_apply_link": "https://www.indeed.com/viewjob?jk=zzz",
-      "job_apply_is_direct": true,
-      "apply_options": [
-        { "publisher": "Indeed", "apply_link": "https://www.indeed.com/viewjob?jk=zzz", "is_direct": true },
-        { "publisher": "ZipRecruiter", "apply_link": "https://www.ziprecruiter.com/c/Mystery/Job/SRE", "is_direct": false }
-      ],
-      "job_description": "Keep things up.",
-      "job_is_remote": true,
-      "job_posted_at_datetime_utc": "2026-12-01T09:00:00.000Z",
-      "job_city": null,
-      "job_state": null,
-      "job_country": "US"
-    },
-    {
-      "job_id": "sales-1",
-      "employer_name": "Acme Co",
-      "employer_website": "https://www.acmeco.com",
-      "job_publisher": "Acme Co Careers",
-      "job_employment_type": "FULLTIME",
-      "job_title": "Account Executive",
-      "job_apply_link": "https://job-boards.greenhouse.io/acmeco/jobs/999",
-      "job_apply_is_direct": true,
-      "apply_options": [],
-      "job_description": "Sell things.",
-      "job_is_remote": false,
-      "job_posted_at_datetime_utc": "2026-12-01T09:00:00.000Z",
-      "job_city": "Dallas",
-      "job_state": "TX",
-      "job_country": "US"
-    }
-  ]
+  "parameters": {
+    "query": "application support analyst in Dallas, TX",
+    "num_pages": 1,
+    "date_posted": "week",
+    "country": "us"
+  },
+  "data": {
+    "jobs": [
+      {
+        "job_id": "gh-1",
+        "employer_name": "Acme Co",
+        "employer_website": "https://www.acmeco.com",
+        "job_publisher": "LinkedIn",
+        "job_employment_type": "FULLTIME",
+        "job_title": "Application Support Analyst",
+        "job_apply_link": "https://www.linkedin.com/jobs/view/111",
+        "job_apply_is_direct": false,
+        "apply_options": [
+          {
+            "publisher": "LinkedIn",
+            "apply_link": "https://www.linkedin.com/jobs/view/111",
+            "is_direct": false
+          },
+          {
+            "publisher": "Acme Co Careers",
+            "apply_link": "https://job-boards.greenhouse.io/acmeco/jobs/123",
+            "is_direct": true
+          }
+        ],
+        "job_description": "Support our production applications.",
+        "job_is_remote": false,
+        "job_posted_at_datetime_utc": "2026-11-30T15:00:00.000Z",
+        "job_city": "Plano",
+        "job_state": "TX",
+        "job_country": "US"
+      },
+      {
+        "job_id": "icims-1",
+        "employer_name": "Big Bank",
+        "employer_website": "https://www.bigbank.com",
+        "job_publisher": "Big Bank Careers",
+        "job_employment_type": "FULLTIME",
+        "job_title": "Production Support Analyst",
+        "job_apply_link": "https://careers-bigbank.icims.com/jobs/4567/production-support-analyst/job",
+        "job_apply_is_direct": true,
+        "apply_options": [
+          {
+            "publisher": "Big Bank Careers",
+            "apply_link": "https://careers-bigbank.icims.com/jobs/4567/production-support-analyst/job",
+            "is_direct": true
+          },
+          {
+            "publisher": "Indeed",
+            "apply_link": "https://www.indeed.com/viewjob?jk=abc",
+            "is_direct": false
+          }
+        ],
+        "job_description": "Production support for banking systems.",
+        "job_is_remote": false,
+        "job_posted_at_datetime_utc": "2026-12-01T12:00:00.000Z",
+        "job_city": "Irving",
+        "job_state": "TX",
+        "job_country": "US"
+      },
+      {
+        "job_id": "site-1",
+        "employer_name": "TechCo",
+        "employer_website": "https://www.techco.com",
+        "job_publisher": "TechCo",
+        "job_employment_type": "FULLTIME",
+        "job_title": "QA Test Engineer",
+        "job_apply_link": "https://careers.techco.com/job/789",
+        "job_apply_is_direct": true,
+        "apply_options": [
+          {
+            "publisher": "TechCo",
+            "apply_link": "https://careers.techco.com/job/789",
+            "is_direct": true
+          }
+        ],
+        "job_description": "Test our software.",
+        "job_is_remote": false,
+        "job_posted_at_datetime_utc": "2026-12-01T09:00:00.000Z",
+        "job_city": "Dallas",
+        "job_state": "TX",
+        "job_country": "US"
+      },
+      {
+        "job_id": "agg-1",
+        "employer_name": "Mystery Inc",
+        "employer_website": null,
+        "job_publisher": "Indeed",
+        "job_employment_type": "FULLTIME",
+        "job_title": "Site Reliability Engineer",
+        "job_apply_link": "https://www.indeed.com/viewjob?jk=zzz",
+        "job_apply_is_direct": true,
+        "apply_options": [
+          {
+            "publisher": "Indeed",
+            "apply_link": "https://www.indeed.com/viewjob?jk=zzz",
+            "is_direct": true
+          },
+          {
+            "publisher": "ZipRecruiter",
+            "apply_link": "https://www.ziprecruiter.com/c/Mystery/Job/SRE",
+            "is_direct": false
+          }
+        ],
+        "job_description": "Keep things up.",
+        "job_is_remote": true,
+        "job_posted_at_datetime_utc": "2026-12-01T09:00:00.000Z",
+        "job_city": null,
+        "job_state": null,
+        "job_country": "US"
+      },
+      {
+        "job_id": "sales-1",
+        "employer_name": "Acme Co",
+        "employer_website": "https://www.acmeco.com",
+        "job_publisher": "Acme Co Careers",
+        "job_employment_type": "FULLTIME",
+        "job_title": "Account Executive",
+        "job_apply_link": "https://job-boards.greenhouse.io/acmeco/jobs/999",
+        "job_apply_is_direct": true,
+        "apply_options": [],
+        "job_description": "Sell things.",
+        "job_is_remote": false,
+        "job_posted_at_datetime_utc": "2026-12-01T09:00:00.000Z",
+        "job_city": "Dallas",
+        "job_state": "TX",
+        "job_country": "US"
+      }
+    ],
+    "cursor": null
+  }
 }

@@ -33,22 +33,23 @@ function fakeFetch(routes = {}) {
 }
 const client = (fetchImpl, exceptions) => createHttpClient({ fetchImpl, sleep: async () => {}, minIntervalMs: 0, maxRetries: 0, robotsExceptions: exceptions });
 
-test('the robots.txt exception covers only GET /search on the JSearch host with the key header', () => {
+test('the robots.txt exception covers only GET /search-v2 on the JSearch host with the key header', () => {
   const ok = (url, method = 'GET', headers = { 'X-RapidAPI-Key': KEY }) => robotsExceptionApplies(JSEARCH_ROBOTS_EXCEPTION, new URL(url), method, headers);
-  assert.equal(ok('https://jsearch.p.rapidapi.com/search?query=x'), true);
-  assert.equal(ok('https://jsearch.p.rapidapi.com/search', 'GET', { 'x-rapidapi-key': KEY }), true, 'header names are case-insensitive');
+  assert.equal(ok('https://jsearch.p.rapidapi.com/search-v2?query=x'), true);
+  assert.equal(ok('https://jsearch.p.rapidapi.com/search-v2', 'GET', { 'x-rapidapi-key': KEY }), true, 'header names are case-insensitive');
   assert.equal(ok('https://jsearch.p.rapidapi.com/job-details?job_id=1'), false);
-  assert.equal(ok('https://jsearch.p.rapidapi.com/search/'), false);
-  assert.equal(ok('http://jsearch.p.rapidapi.com/search'), false);
-  assert.equal(ok('https://evil.p.rapidapi.com/search'), false);
-  assert.equal(ok('https://jsearch.p.rapidapi.com/search', 'POST'), false);
-  assert.equal(ok('https://jsearch.p.rapidapi.com/search', 'GET', {}), false);
-  assert.equal(ok('https://jsearch.p.rapidapi.com/search', 'GET', { 'X-RapidAPI-Key': '' }), false);
+  assert.equal(ok('https://jsearch.p.rapidapi.com/search?query=x'), false, 'the removed /search is not covered');
+  assert.equal(ok('https://jsearch.p.rapidapi.com/search-v2/'), false);
+  assert.equal(ok('http://jsearch.p.rapidapi.com/search-v2'), false);
+  assert.equal(ok('https://evil.p.rapidapi.com/search-v2'), false);
+  assert.equal(ok('https://jsearch.p.rapidapi.com/search-v2', 'POST'), false);
+  assert.equal(ok('https://jsearch.p.rapidapi.com/search-v2', 'GET', {}), false);
+  assert.equal(ok('https://jsearch.p.rapidapi.com/search-v2', 'GET', { 'X-RapidAPI-Key': '' }), false);
 });
 
 test('the polite client still obeys robots.txt without the exception, and on every other host or hop', async () => {
   const { fetchImpl, calls } = fakeFetch({
-    'jsearch.p.rapidapi.com/search': { body: { data: [] } },
+    'jsearch.p.rapidapi.com/search-v2': { body: { data: [] } },
     'jsearch.p.rapidapi.com/bounce': () => new Response('', { status: 302, headers: { location: 'https://other.example/search' } }),
   });
   const headers = { 'X-RapidAPI-Key': KEY };
@@ -105,7 +106,7 @@ test('queries run least recently used first, all ten before any repeats', () => 
 });
 
 test('each feed job is traced to the employer\'s own posting, never to an aggregator', () => {
-  const [gh, icims, site, agg] = fixture.data;
+  const [gh, icims, site, agg] = fixture.data.jobs;
   assert.deepEqual(resolveEmployerPosting(gh), { state: 'board', url: 'https://job-boards.greenhouse.io/acmeco/jobs/123', ats: 'greenhouse', boardKey: 'acmeco' });
   assert.deepEqual(resolveEmployerPosting(icims), { state: 'employer_posting', url: icims.job_apply_link, ats: 'icims' });
   assert.deepEqual(resolveEmployerPosting(site), { state: 'employer_posting', url: 'https://careers.techco.com/job/789', ats: null });
@@ -116,7 +117,7 @@ test('each feed job is traced to the employer\'s own posting, never to an aggreg
 });
 
 function searchFetch({ remaining = '150', status = 200 } = {}) {
-  return fakeFetch({ 'jsearch.p.rapidapi.com/search': () => new Response(JSON.stringify(fixture), { status, headers: { 'x-ratelimit-requests-remaining': remaining } }) });
+  return fakeFetch({ 'jsearch.p.rapidapi.com/search-v2': () => new Response(JSON.stringify(fixture), { status, headers: { 'x-ratelimit-requests-remaining': remaining } }) });
 }
 
 test('a pass stores employer postings, turns board links into boards, keeps every lead, and closes nothing it cannot see', async () => {
@@ -128,7 +129,7 @@ test('a pass stores employer postings, turns board links into boards, keeps ever
   assert.deepEqual(r.leads, { board_added: 1, employer_posting: 2, employer_posting_not_found: 1, filtered: 1 });
   assert.deepEqual(r.boards.map((b) => `${b.ats}:${b.boardKey}`), ['greenhouse:acmeco']);
   const rows = store.db.prepare("SELECT external_id, url, loc_class, employer_id FROM sourced_jobs WHERE ats = 'jsearch' ORDER BY external_id").all();
-  assert.deepEqual(rows.map((x) => [x.external_id, x.url, x.loc_class]), [['icims-1', fixture.data[1].job_apply_link, 'dfw'], ['site-1', 'https://careers.techco.com/job/789', 'dfw']]);
+  assert.deepEqual(rows.map((x) => [x.external_id, x.url, x.loc_class]), [['icims-1', fixture.data.jobs[1].job_apply_link, 'dfw'], ['site-1', 'https://careers.techco.com/job/789', 'dfw']]);
   assert.equal(store.db.prepare("SELECT state FROM aggregator_leads WHERE external_id = 'agg-1'").get().state, 'employer_posting_not_found');
   const req = calls.find((c) => c.url.includes('/search'));
   assert.equal(req.headers['X-RapidAPI-Key'], KEY);

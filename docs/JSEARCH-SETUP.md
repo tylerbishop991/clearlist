@@ -107,7 +107,7 @@ To use fewer requests, lower the cap. For example, `JSEARCH_MONTHLY_CAP=100` in 
 
 `jsearch.p.rapidapi.com/robots.txt` says `Disallow: /`. On 2026-12-02 you approved one exception, and only for this API:
 
-- only `GET /search` on that exact host;
+- only `GET /search-v2` on that exact host (JSearch removed its old `/search` in 2026);
 - only when your key is set;
 - never an HTML page;
 - never past the monthly cap.
