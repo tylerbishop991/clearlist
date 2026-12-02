@@ -81,3 +81,51 @@ test('rejection reasons and near-misses', async () => {
   assert.equal(rejectionFor('Customer Support Representative').nearMiss, true);
   assert.equal(rejectionFor('Pastry Chef').reason, 'no target role family');
 });
+
+test('wider families: implementation, integration, application analyst, production and operations engineers', () => {
+  const cases = {
+    // Real titles the title filter used to reject (live store, 2026-11-21 to 12-02).
+    'Integration Engineer 4 IBM MQ': 'app_support',
+    'Integrations Engineer 2': 'app_support',
+    'Solutions Integration Engineer III': 'app_support',
+    'Sr. Implementation Engineer (MANTL)': 'app_support',
+    'Microsoft Applications Administrator': 'app_support',
+    'Senior Application Analyst': 'app_support',
+    'Technical Implementation Specialist': 'app_support',
+    'Operations Engineer, BizTech': 'sre_devops',
+    'Technical Operations Engineer': 'sre_devops',
+    'Data Center Operations Engineer': 'sre_devops',
+    'Senior Production Engineer - Realtime Products': 'sre_devops',
+    'Product Support Analyst': 'tech_support',
+    'Operations Support Analyst 2': 'tech_support',
+    'Production Support Analyst': 'app_support',
+    // Already matched before; kept as a guard.
+    'Integration Test Engineer': 'qa_test',
+    'NOC Engineer': 'it_ops',
+    'Network Operations Center Technician': 'it_ops',
+  };
+  for (const [title, family] of Object.entries(cases)) assert.equal(classifyRole(title).family, family, title);
+});
+
+test('wider families leave out look-alikes', () => {
+  for (const title of [
+    // Sales-side onboarding and non-IT support analysts.
+    'Implementation Consultant',
+    'Implementation Specialist - Enterprise',
+    'Credit Support Analyst (LSCS05)',
+    'Banking Support Analyst',
+    'Statistical & Claim Data Support Analyst',
+    // Semiconductor and hardware integration.
+    'PIC Process Integration Engineer',
+    'Hybrid C2C - BEOL Module Integration Engineer',
+    'Staff Device Integration Engineer',
+    'HV Battery Integration Engineer II',
+    'RTL Design Engineer, Networking / NoC',
+    // Still out of scope.
+    'Implementation Manager',
+    'Software Engineer, Build Platform',
+    'Business Analyst',
+  ]) {
+    assert.equal(classifyRole(title).family, null, title);
+  }
+});
