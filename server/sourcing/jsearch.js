@@ -178,25 +178,42 @@ export function resolveEmployerPosting(item) {
   return { state: 'employer_posting_not_found' };
 }
 
-// Words that say nothing about which employer it is.
-const GENERIC_WORDS = new Set(['the', 'inc', 'llc', 'ltd', 'corp', 'corporation', 'company', 'group', 'holdings', 'international', 'services', 'solutions', 'technologies', 'technology', 'systems', 'health', 'healthcare', 'university', 'college', 'bank', 'financial', 'global', 'staffing', 'consulting', 'partners']);
+// Legal forms and joining words: left out of the name a domain is compared with.
+const LEGAL_WORDS = new Set(['the', 'inc', 'llc', 'llp', 'lp', 'ltd', 'co', 'corp', 'corporation', 'company', 'plc', 'of', 'and', 'a', 'at']);
+// First words that are places or common words: a domain that is only this word is someone else's
+// (texas.gov for Texas Instruments, united.com for United Rentals).
+const COMMON_FIRST_WORDS = new Set(['texas', 'dallas', 'plano', 'irving', 'frisco', 'arlington', 'denton', 'american', 'america', 'united', 'first', 'national', 'general', 'global', 'premier', 'southwest', 'southern', 'north', 'south', 'east', 'west', 'central', 'remote', 'health', 'care', 'bank', 'city', 'state', 'county', 'university', 'college', 'jobs', 'careers', 'staffing', 'tech']);
+// What may follow the full name on an employer's own careers domain ("acmecareers").
+const CAREERS_SUFFIX = /^(careers?|jobs|hr|talent|recruiting|work)$/;
 const squash = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]/g, '');
 
 /**
- * True when a domain's registrable name is the employer's name: "childrens" for "Children's Health",
- * "christushealth" for "CHRISTUS Health". At least 4 letters, and a generic first word never counts.
+ * True when a domain's registrable name is the employer's own: the full name ("christushealth"),
+ * the full name plus a careers word ("acmecareers"), or a leading part of the name that goes past
+ * its first word ("ecuhealth" for ECU Health Medical Center). The first word alone counts only when
+ * it is 5+ letters and not a place or common word ("childrens" for Children's Health; not "texas").
+ * Job boards named after a place or word ("dallasjobs", "texasjobs", "hcareers") never match, and
+ * "Jobs via Dice"-style relay names are never an employer.
  */
 export function namedAfter(domainName, employerName) {
   const d = squash(domainName);
   if (d.length < 4) return false;
-  const words = String(employerName || '').toLowerCase().normalize('NFKD').split(/[^a-z0-9']+/).map((w) => w.replace(/'/g, '')).filter(Boolean);
-  const first = words.find((w) => !GENERIC_WORDS.has(w));
-  if (!first) return false;
-  const whole = squash(words.join(''));
-  // The domain is the name or its start ("childrens", "christushealth"), or the name plus a word
-  // ("acmecareers"); "texasjobsnow" is not "Texas Health".
-  const core = squash(words.filter((w) => !GENERIC_WORDS.has(w)).join(''));
-  return d.startsWith(first) && (whole.startsWith(d) || d.startsWith(core));
+  if (/\bvia\b/i.test(String(employerName || ''))) return false;
+  const all = String(employerName || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '')
+    .split(/[^a-z0-9']+/).map((w) => w.replace(/'/g, '')).filter(Boolean);
+  const words = all.filter((w) => !LEGAL_WORDS.has(w));
+  if (!words.length) return false;
+  const first = words[0];
+  // The name with its joining words ("bankofamerica") and without them or legal forms ("acme").
+  const withJoins = all.filter((w, i) => !LEGAL_WORDS.has(w) || (['of', 'and'].includes(w) && i > 0 && i < all.length - 1)).join('');
+  for (const full of new Set([words.join(''), withJoins])) {
+    if (d === full) return full.length >= 4;
+    if (d.startsWith(full) && CAREERS_SUFFIX.test(d.slice(full.length))) return true;
+  }
+  const full = words.join('');
+  if (!full.startsWith(d)) return false;
+  if (d.length > first.length) return d.length >= 5 && d.startsWith(first);
+  return d === first && first.length >= 5 && !COMMON_FIRST_WORDS.has(first);
 }
 
 /** "Plano, TX" / "Remote" / "Toronto, ON, CA" from a feed item's place fields. */

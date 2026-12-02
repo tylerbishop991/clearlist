@@ -296,10 +296,15 @@ test("an employer's own talent. or careers. subdomain is not mistaken for an agg
 
 test('search-v2 leaves employer_website empty: a domain named after the employer is its own posting', async () => {
   const { namedAfter } = await import('../../server/sourcing/jsearch.js');
-  for (const [domain, name] of [['childrens', "Children's Health"], ['christushealth', 'CHRISTUS Health'], ['ecuhealth', 'ECU Health Medical Center'], ['acmecareers', 'Acme Corp'], ['texashealth', 'Texas Health Resources']]) {
+  for (const [domain, name] of [['childrens', "Children's Health"], ['christushealth', 'CHRISTUS Health'], ['ecuhealth', 'ECU Health Medical Center'], ['acmecareers', 'Acme Corp'], ['texashealth', 'Texas Health Resources'], ['bankofamerica', 'Bank of America'], ['nestle', 'Nestlé USA'], ['nestleusa', 'Nestlé USA'], ['jobot', 'Jobot']]) {
     assert.equal(namedAfter(domain, name), true, `${domain} / ${name}`);
   }
-  for (const [domain, name] of [['texasjobsnow', 'Texas Health Resources'], ['children', "Children's Health"], ['health', 'The Health Group'], ['abc', 'ABC Inc'], ['jobleads', 'Bright Vision Technologies'], ['', 'Acme']]) {
+  // Job boards named after a place or word, a first word that is a place, relay names (review cases).
+  for (const [domain, name] of [['texasjobsnow', 'Texas Health Resources'], ['children', "Children's Health"], ['health', 'The Health Group'], ['abc', 'ABC Inc'], ['jobleads', 'Bright Vision Technologies'], ['', 'Acme'],
+    ['hcareers', 'HCA Healthcare'], ['gettinghired', 'GE HealthCare'], ['geebo', 'GE HealthCare'], ['dallasnews', 'Dallas College'], ['dallasjobs', 'Dallas College'],
+    ['texasjobs', 'Texas Health'], ['firstjobs', 'First Financial Bank'], ['americanjobs', 'American Healthcare'], ['nationaljobs', 'National Health Services Inc'],
+    ['nursejobs', 'Nurse Staffing Partners'], ['attorneyjobs', 'AT&T'], ['remoteok', 'Remote'], ['jobsviadice', 'Jobs via Dice'], ['texas', 'Texas Instruments'],
+    ['united', 'United Rentals'], ['american', 'American Airlines'], ['ofamerica', 'Bank of America'], [null, null], ['acme', undefined]]) {
     assert.equal(namedAfter(domain, name), false, `${domain} / ${name}`);
   }
   const item = (link, employer) => ({ employer_name: employer, employer_website: null, job_apply_link: link, apply_options: [{ publisher: 'x', apply_link: link, is_direct: true }] });
