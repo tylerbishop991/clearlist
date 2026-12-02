@@ -161,3 +161,41 @@ test('wide phrases never take a title from a core family, and skip plant, hardwa
     'RTL Design Engineer, Networking / NoC',
   ]) assert.equal(classifyRole(title).family, null, title);
 });
+
+test('re-review regressions: domain words only bar the wide pass, and the wide exclusions are phrases', () => {
+  const families = {
+    // A team or industry word after a core title does not make it a domain-analyst job.
+    'Site Reliability Engineer, Finance Platform': 'sre_devops',
+    'DevOps Engineer - Finance Technology': 'sre_devops',
+    'Cloud Engineer, Financial Services': 'sre_devops',
+    'QA Engineer - Payroll': 'qa_test',
+    'Help Desk Analyst - Payroll Systems': 'tech_support',
+    'IT Support Specialist, Finance Department': 'tech_support',
+    'Production Support Analyst - Finance Technology': 'app_support',
+    'Application Support Engineer - Workday': 'app_support',
+    'Systems Administrator - Radiology': 'it_ops',
+    'Linux Systems Engineer - Finance': 'it_ops',
+    'Sr. Systems Analyst, Finance, Enterprise Apps': 'it_ops',
+    // IT integration titles the old bare words blocked.
+    'Power Platform Integration Engineer': 'app_support',
+    'AD Integration Engineer (Active Directory)': 'app_support',
+    'Device Management Integration Engineer': 'app_support',
+    'Event Platform Integration Engineer': 'app_support',
+  };
+  for (const [title, family] of Object.entries(families)) assert.equal(classifyRole(title).family, family, title);
+  for (const title of [
+    // Clinical systems named before the role word.
+    'PACS Application Administrator',
+    'Radiology Applications Analyst',
+    'Application Analyst - Imaging',
+    'Application Analyst - Lab Systems',
+    // Security operations is SOC work, not SRE.
+    'Senior Security Operations Engineer, Incident Response',
+    'Security Operations Engineer I',
+    // Field, automotive and defense engineering.
+    'Field Operations Engineer',
+    'Integration Engineer - Automotive',
+    'Integration Engineer (Aerospace)',
+    'Defense Systems Integration Engineer',
+  ]) assert.equal(classifyRole(title).family, null, title);
+});

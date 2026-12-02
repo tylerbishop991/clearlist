@@ -21,8 +21,10 @@ const WIDE_FAMILIES = [
   ['sre_devops', /\b(production|operations) engineer\b/i],
   ['tech_support', /\b(production|product|technical|application|operations) support analyst\b/i],
 ];
-// Plant, hardware, broadcast and field engineering that reuses those phrases.
-const WIDE_EXCLUDE = /\b(plant|power|grid|utility|utilities|water|wastewater|refinery|petroleum|oil|gas|upstream|drilling|broadcast|audio|video|av|events?|flight|rail|airline|satellite|spacecraft|mission|wind|solar|molding|plastics|food|pharma|hotel|building|stationary|hardware|rack|vehicle|payload|weapons?|robotics|controls|packaging|powertrain|ran|5g|lte|optical|firmware|yield|semiconductor|ev|ad|adas|hv|battery|silicon|photonics?|propulsion|asic|fpga|rtl|process|module|device|systems integration|mortgage|loan|credit|banking|claims?)\b/i;
+// Plant, hardware, broadcast, field and security engineering that reuses those phrases, and analysts
+// of domain systems (clinical, imaging, HR, payroll, finance) whichever word comes first. These apply
+// to the wide pass only, so "Help Desk Analyst - Payroll Systems" still matches its core family.
+const WIDE_EXCLUDE = /\b(plant|power plant|power systems|grid|utility|utilities|water|wastewater|refinery|petroleum|oil|gas|upstream|drilling|broadcast|audio|video|av|live events?|flight|rail|airline|satellite|spacecraft|mission|wind|solar|molding|plastics|food|pharma|hotel|building|stationary|hardware|rack|vehicle|payload|weapons?|robotics|controls|packaging|powertrain|ran|5g|lte|optical|firmware|yield|semiconductor|ev|adas|hv|battery|silicon|photonics?|propulsion|asic|fpga|rtl|process integration|module|device integration|systems integration|field|automotive|aerospace|defen[cs]e|security|mortgage|loan|credit|banking|claims?|epic|cerner|meditech|ehr|emr|pacs|beaker|clinical|imaging|lab systems?|laboratory|radiology|revenue cycle|hcm|hris|payroll|kronos|workday|sap fico|finance|financials?|accounting)\b/i;
 
 // Titles that look like a family match but are out of scope for this candidate.
 const EXCLUDE_TITLE = new RegExp([
@@ -32,8 +34,7 @@ const EXCLUDE_TITLE = new RegExp([
   // Engineering disciplines and trades whose titles reuse "support engineer", "systems", "test".
   '\\b(construction|mechanical|electrical|civil|structural|chemical|manufacturing|maintenance technician|facilities|hvac|welding|welder|environmental|biomedical|avionics|aircraft|flight test|test pilot|hardware test|rf test|pcb|semiconductor process|process engineer|field service|rtl design|asic design|fpga design|silicon (design|validation))\\b',
   // Business-system analyst roles that need domain expertise (HR, payroll, finance, clinical).
-  '\\b(hr|hris|human resources|payroll|finance|financials?|accounting|benefits|tax|treasury|procurement|supply chain|clinical|ehr|epic|revenue cycle|actuarial)\\b[^,]*\\b(analyst|specialist|engineer|administrator)\\b',
-  '\\b(analyst|specialist|engineer|administrator)\\b.*\\b(epic|cerner|meditech|ehr|emr|pacs|beaker|clinical|revenue cycle|hcm|hris|payroll|kronos|workday|sap fico|finance|financials?|accounting|radiology)\\b',
+  '\\b(hr|hris|human resources|payroll|finance|financial|accounting|benefits|tax|treasury|procurement|supply chain|clinical|ehr|epic|revenue cycle|actuarial)\\b[^,]*\\b(analyst|specialist|engineer|administrator)\\b',
   '\\b(sales|account executive|recruit(er|ing)|marketing|legal|attorney|paralegal)\\b',
   '\\b(nurse|rn|clinical|patient|pharmac\\w*|physician|therapist|medical assistant)\\b',
   '\\b(driver|mechanic|warehouse|forklift|janitor|custodian|cook|bartender|expeditor|dishwasher|busser|restaurant)\\b',
