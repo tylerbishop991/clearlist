@@ -156,6 +156,8 @@ test('review regressions: words that look like states, cities named after states
     // Foreign places followed by a state-like code and then a country stay foreign.
     'Chennai, TN, IN': 'non_us',
     'Pune, IN': 'non_us',
+    'Berlin, DE': 'non_us',
+    'Dallas, OK': 'dfw',
     'Hyderabad IN - Block A': 'non_us',
     'Sydney, New South Wales': 'non_us',
     // Work modes are not towns.

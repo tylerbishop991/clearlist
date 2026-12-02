@@ -102,7 +102,8 @@ function namesDfw(l) {
   for (const m of l.matchAll(DFW_ALL_RE)) {
     const rest = l.slice(m.index + m[0].length);
     if (/^\s+(heights|park)\b/i.test(rest)) continue;
-    if (!TX_AFTER_RE.test(rest) && followedByState(rest)) continue;
+    // "Dallas, OK" is "remote OK" or "OK to relocate": there is no Dallas, Oklahoma.
+    if (!TX_AFTER_RE.test(rest) && !/^\s*,?\s*OK\b/.test(rest) && followedByState(rest)) continue;
     return true;
   }
   return false;
@@ -119,7 +120,8 @@ function namesNonUs(l) {
     // "New England", "New Mexico" (New South Wales stays Australian: "south" comes before "wales").
     if (/^(england|mexico|wales)$/i.test(m[0]) && /\bnew\s+$/i.test(l.slice(0, m.index))) continue;
     const rest = l.slice(m.index + m[0].length);
-    if (US_NAMESAKE_RE.test(m[0]) && followedByState(rest) && !/^\s*,?\s*[A-Z]{2}\s*,\s*[A-Z]{2}\b/.test(rest)) continue;
+    // DE after a foreign city is Germany ("Berlin, DE"), not Delaware.
+    if (US_NAMESAKE_RE.test(m[0]) && followedByState(rest) && !/^\s*,?\s*DE\b/.test(rest) && !/^\s*,?\s*[A-Z]{2}\s*,\s*[A-Z]{2}\b/.test(rest)) continue;
     return true;
   }
   return false;
