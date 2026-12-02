@@ -52,8 +52,42 @@ const TEXAS_RE = /\b(tx|texas|austin|houston|san antonio|el paso)\b/i;
 const REMOTE_RE = /\b(remote|work from home|wfh|anywhere|telecommute|virtual)\b/i;
 const US_RE = /\b(united states|usa|u\.s\.a?\.?|us|north america)\b/i;
 const US_STATE_RE = /,\s*(al|ak|az|ar|ca|co|ct|de|fl|ga|hi|id|il|in|ia|ks|ky|la|me|md|ma|mi|mn|ms|mo|mt|ne|nv|nh|nj|nm|ny|nc|nd|oh|ok|or|pa|ri|sc|sd|tn|ut|vt|va|wa|wv|wi|wy|dc)\b/i;
-const US_STATE_NAME_RE = /\b(alabama|alaska|arizona|arkansas|california|colorado|connecticut|delaware|florida|georgia|hawaii|idaho|illinois|indiana|iowa|kansas|kentucky|louisiana|maine|maryland|massachusetts|michigan|minnesota|mississippi|missouri|montana|nebraska|nevada|new hampshire|new jersey|new mexico|new york|north carolina|north dakota|ohio|oklahoma|oregon|pennsylvania|rhode island|south carolina|south dakota|tennessee|utah|vermont|virginia|washington|west virginia|wisconsin|wyoming)\b/i;
-const NON_US_RE = /\b(india|hyderabad|bangalore|bengaluru|pune|chennai|noida|gurgaon|mumbai|canada|toronto|vancouver|mexico|brazil|united kingdom|uk|london|ireland|dublin|germany|berlin|france|paris|poland|netherlands|spain|portugal|philippines|manila|singapore|japan|tokyo|china|australia|emea|apac|latam|costa rica|colombia|argentina)\b/i;
+const STATE_NAMES = 'alabama|alaska|arizona|arkansas|california|colorado|connecticut|delaware|florida|georgia|hawaii|idaho|illinois|indiana|iowa|kansas|kentucky|louisiana|maine|maryland|massachusetts|michigan|minnesota|mississippi|missouri|montana|nebraska|nevada|new hampshire|new jersey|new mexico|new york|north carolina|north dakota|ohio|oklahoma|oregon|pennsylvania|rhode island|south carolina|south dakota|tennessee|texas|utah|vermont|virginia|washington|west virginia|wisconsin|wyoming';
+const US_STATE_NAME_RE = new RegExp(`\\b(${STATE_NAMES})\\b`, 'i');
+const NON_US_RE = new RegExp(`\\b(${[
+  'india|hyderabad|bangalore|bengaluru|pune|chennai|noida|gurgaon|mumbai|delhi|kolkata|ahmedabad',
+  'canada|toronto|vancouver|montreal|ottawa|calgary|quebec|mexico|guadalajara|monterrey|brazil|s[aã]o paulo|rio de janeiro',
+  'united kingdom|uk|england|scotland|wales|london|manchester|nottingham|edinburgh|glasgow|belfast|ireland|dublin',
+  'germany|berlin|munich|hamburg|frankfurt|france|paris|poland|warsaw|krak[oó]w|wroc[lł]aw|netherlands|amsterdam|spain|madrid|barcelona',
+  'portugal|lisbon|italy|milan|rome|switzerland|zurich|geneva|austria|vienna|belgium|brussels|luxembourg|denmark|copenhagen',
+  'sweden|stockholm|uppsala|j[aä]rf[aä]lla|gothenburg|norway|oslo|finland|helsinki|iceland|czech|prague|slovakia|hungary|budapest',
+  'romania|bucharest|cluj|bulgaria|sofia|serbia|belgrade|croatia|zagreb|slovenia|greece|athens|cyprus|malta|ukraine|kyiv',
+  'lithuania|vilnius|latvia|riga|estonia|tallinn|turkey|istanbul|israel|tel aviv|haifa|jerusalem|saudi arabia|riyadh|uae|dubai|abu dhabi',
+  'qatar|doha|egypt|cairo|morocco|nigeria|lagos|kenya|nairobi|south africa|johannesburg|cape town|pakistan|karachi|lahore|bangladesh|dhaka|sri lanka',
+  'philippines|manila|cebu|singapore|malaysia|kuala lumpur|penang|perai|thailand|bangkok|vietnam|ho chi minh|hanoi|indonesia|jakarta',
+  'japan|tokyo|osaka|korea|seoul|china|beijing|shanghai|shenzhen|hong kong|taiwan|taipei|australia|sydney|melbourne|brisbane|nsw|new zealand|auckland',
+  'emea|apac|latam|costa rica|colombia|bogot[aá]|medell[ií]n|argentina|buenos aires|chile|peru|lima|uruguay|montevideo',
+].join('|')})\\b`, 'i');
+// ISO country codes written after a comma at the end ("Budapest, HU", "Quận 10, VN"). Codes that are
+// also US state codes (CO, DE, IL, IN, GA, AR, ID, PA, CA, MA, ...) are left out on purpose.
+const COUNTRY_CODE_RE = /,\s*(AU|BG|HU|RO|VN|SE|NL|FR|ES|PT|PL|CZ|SK|GR|TR|IE|IT|BE|CH|AT|DK|NO|FI|UA|LT|LV|EE|RS|HR|SI|ISR|AE|SA|KR|JP|CN|TW|HK|SG|MY|TH|PH|NZ|ZA|NG|KE|EG|BR|CL|MX|CR|GB|UK)\s*$/;
+const STATE_CODES = 'AL|AK|AZ|AR|CA|CO|CT|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|UT|VT|VA|WA|WV|WI|WY|DC';
+// "McLean VA", "Riverwoods IL": a capitalised place then a state code in capitals, no comma.
+const CITY_STATE_RE = new RegExp(`\\b[A-Z][A-Za-z.'-]+\\s+(${STATE_CODES})\\b(?![a-z])`);
+// "NC, Raleigh": the state first.
+const STATE_FIRST_RE = new RegExp(`^(${STATE_CODES})\\s*,`);
+// Large US places that postings often name without a state.
+const US_CITY_RE = /\b(san francisco|sf bay area|bay area|palo alto|mountain view|sunnyvale|san jose|menlo park|redwood city|san mateo|santa clara|cupertino|oakland|seattle|bellevue|redmond|kirkland|new york|nyc|brooklyn|manhattan|boston|chicago|atlanta|denver|boulder|los angeles|san diego|irvine|phoenix|scottsdale|tempe|salt lake city|lehi|miami|tampa|orlando|washington,? d\.?c\.?|philadelphia|pittsburgh|detroit|minneapolis|nashville|charlotte|raleigh|durham|portland|mclean|reston|herndon|columbus|cincinnati|cleveland|indianapolis|kansas city|st\.? louis|baltimore|richmond|las vegas|sacramento)\b/i;
+// A DFW city name followed by another state is that state's town ("Arlington, VA", "Plano, IL").
+const OTHER_STATE_AFTER_RE = new RegExp(`^\\s*,?\\s*(?:(?!TX\\b)(?:${STATE_CODES})\\b|(?!texas\\b)(?:${STATE_NAMES})\\b)`, 'i');
+
+/** True when some DFW place in the text is not followed by another state's name or code. */
+function namesDfw(l) {
+  for (const m of l.matchAll(new RegExp(DFW_RE.source, 'gi'))) {
+    if (!OTHER_STATE_AFTER_RE.test(l.slice(m.index + m[0].length))) return true;
+  }
+  return false;
+}
 
 /**
  * Classify a location string. Remote postings are only "remote_us" when nothing
@@ -64,11 +98,11 @@ export function classifyLocation(location, { isRemote = false } = {}) {
   const l = String(location || '').trim();
   const remote = isRemote || REMOTE_RE.test(l);
   if (!l) return remote ? 'remote_us' : 'unknown';
-  if (DFW_RE.test(l)) return 'dfw';
-  if (NON_US_RE.test(l) && !US_RE.test(l)) return remote ? 'remote_other' : 'non_us';
+  if (namesDfw(l)) return 'dfw';
+  if ((NON_US_RE.test(l) || COUNTRY_CODE_RE.test(l)) && !US_RE.test(l)) return remote ? 'remote_other' : 'non_us';
   if (remote) return 'remote_us';
   if (TEXAS_RE.test(l)) return 'texas';
-  if (US_STATE_RE.test(l) || US_STATE_NAME_RE.test(l) || US_RE.test(l)) return 'us_other';
+  if (US_STATE_RE.test(l) || US_STATE_NAME_RE.test(l) || US_RE.test(l) || CITY_STATE_RE.test(l) || STATE_FIRST_RE.test(l) || US_CITY_RE.test(l)) return 'us_other';
   return 'unknown';
 }
 

@@ -51,6 +51,77 @@ test('location classes', () => {
   assert.equal(classifyLocation('Atlantis'), 'unknown');
 });
 
+test('a DFW city name in another state is not DFW', () => {
+  const cases = {
+    'Arlington, VA': 'us_other',
+    'Arlington VA': 'us_other',
+    'Arlington, Virginia': 'us_other',
+    'Mansfield, OH': 'us_other',
+    'Plano, IL': 'us_other',
+    'Garland, Utah': 'us_other',
+    'Remote - Arlington, VA': 'remote_us',
+    'Arlington, TX': 'dfw',
+    'Arlington, Texas': 'dfw',
+    'Plano': 'dfw',
+    'Dallas, TX; Arlington, VA': 'dfw',
+    'Arlington, VA; Irving, TX': 'dfw',
+    'Irving, TX, US': 'dfw',
+  };
+  for (const [loc, want] of Object.entries(cases)) assert.equal(classifyLocation(loc), want, loc);
+});
+
+test('locations the live store left as unknown', () => {
+  const cases = {
+    // US places written without a comma-separated state, or with no state at all.
+    'McLean VA': 'us_other',
+    'Riverwoods IL': 'us_other',
+    'Richmond VA': 'us_other',
+    'NC, Raleigh': 'us_other',
+    'San Francisco': 'us_other',
+    'San Francisco - SF9': 'us_other',
+    'Palo Alto': 'us_other',
+    'STORE SUPPORT CENTER, ATLANTA - 9090': 'us_other',
+    'Seattle': 'us_other',
+    'New York City': 'us_other',
+    // Places outside the US the patterns did not know.
+    'Perai, Penang, Malaysia': 'non_us',
+    'Jarfalla, Sweden': 'non_us',
+    'Uppsala': 'non_us',
+    'Nottingham, England': 'non_us',
+    'Greece': 'non_us',
+    'Thailand': 'non_us',
+    'Sofia, Bulgaria': 'non_us',
+    'Sofia, Sofia City Province,BG, BG': 'non_us',
+    'PL-Warsaw-Lixa C': 'non_us',
+    'North Ryde, NSW,AU, AU': 'non_us',
+    'Ho Chi Minh, Vietnam, Vietnam': 'non_us',
+    'Quận 10, VN': 'non_us',
+    'Budapest, HU': 'non_us',
+    'Amsterdam': 'non_us',
+    'Tel Aviv-Yafo Municipality, ISR': 'non_us',
+    'Taipei,Taiwan': 'non_us',
+    'Taikoo Shing, 12 Taikoo Wan Road, Hong Kong': 'non_us',
+    'São Paulo': 'non_us',
+    'Switzerland': 'non_us',
+    'Seoul, Korea, Korea, Republic of': 'non_us',
+    'Saudi Arabia': 'non_us',
+    'Bucharest, Bucharest,RO, RO': 'non_us',
+    'Johannesburg, GP,ZA, ZA': 'non_us',
+    'Remote - Poland': 'remote_other',
+    // Still unknown: nothing says where.
+    Hybrid: 'unknown',
+    'In-Office': 'unknown',
+    'King Abdullah Economic City, 02': 'unknown',
+  };
+  for (const [loc, want] of Object.entries(cases)) assert.equal(classifyLocation(loc), want, loc);
+});
+
+test('state codes that are also country codes stay US', () => {
+  for (const loc of ['Denver, CO', 'Wilmington, DE', 'Boise, ID', 'Chicago, IL', 'Indianapolis, IN', 'Atlanta, GA', 'Little Rock, AR', 'Pittsburgh, PA']) {
+    assert.equal(classifyLocation(loc), 'us_other', loc);
+  }
+});
+
 test('tightened filter: false positives seen in live runs are rejected', () => {
   for (const title of [
     'MD Network Operations - HDQ',
