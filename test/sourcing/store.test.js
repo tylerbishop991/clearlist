@@ -369,3 +369,23 @@ test('openJobs leaves out jobs from ATSs it cannot confirm when no board read ha
   // The window is an option; 0 turns the guard off.
   assert.equal(store.openJobs({ maxAgeDays: 45, staleDays: 0 }).length, 5);
 });
+
+test('the stale guard keeps jobs whose board was read lately but lists only its newest jobs, and only saved or applied as the latest action exempts', () => {
+  const { store, employerId } = setup();
+  const daysAgo = (n) => new Date(Date.now() - n * 86400000).toISOString();
+  const wd = (id, title, boardKey) => job(id, { ats: 'oracle_hcm', boardKey, title });
+  // An Oracle board read today that no longer lists W1 among its newest results: W1 stays.
+  store.syncBoardJobs(employerId, 'oracle_hcm', 'acme-a', [wd('W1', 'Support Engineer', 'acme-a')], daysAgo(5));
+  const a = store.upsertBoard(employerId, { ats: 'oracle_hcm', boardKey: 'acme-a', supported: true, discoveredVia: 'seed-hint' });
+  store.markBoard(a.id, { status: 'ok', jobCount: 50 });
+  // A board whose last read failed is not a read.
+  store.syncBoardJobs(employerId, 'oracle_hcm', 'acme-b', [wd('W2', 'SRE', 'acme-b'), wd('W3', 'QA Engineer', 'acme-b'), wd('W4', 'NOC Analyst', 'acme-b')], daysAgo(5));
+  const b = store.upsertBoard(employerId, { ats: 'oracle_hcm', boardKey: 'acme-b', supported: true, discoveredVia: 'seed-hint' });
+  store.markBoard(b.id, { status: 'error', error: 'HTTP 503' });
+  const key = (id) => store.db.prepare('SELECT dedupe_key FROM sourced_jobs WHERE external_id = ?').get(id).dedupe_key;
+  store.recordAction({ dedupeKey: key('W2'), action: 'applied' });
+  store.recordAction({ dedupeKey: key('W3'), action: 'saved' });
+  store.recordAction({ dedupeKey: key('W3'), action: 'not_for_me' });
+  const titles = store.openJobs({ maxAgeDays: 45 }).map((j) => j.title).sort();
+  assert.deepEqual(titles, ['SRE', 'Support Engineer']);
+});

@@ -395,19 +395,24 @@ export function openStore(file) {
   /**
    * Open, eligible jobs, one row per dedupe key (the earliest-seen copy wins).
    * A job listed only on ATSs whose posting pages cannot confirm the job (STALE_GUARD_ATS) is left
-   * out once no board read has listed it for `staleDays`: its posting check can say "live" while the
-   * board read, the only thing that closes it, has not happened. Saved and applied jobs stay.
-   * `staleDays: 0` turns the guard off.
+   * out when, for `staleDays`, no board read has listed it and its board has not been read
+   * successfully: its posting check can say "live" while the board read, the only thing that closes
+   * it, has not happened. A board that is read but only partly (Oracle and search-only Workday
+   * boards list their newest results) keeps its unlisted jobs; the slow closure handles those.
+   * Saved and applied jobs stay. `staleDays: 0` turns the guard off.
    */
-  function openJobs({ locClasses = ['dfw', 'remote_us'], maxAgeDays = 45, staleDays = 3 } = {}) {
+  function openJobs({ locClasses = ['dfw', 'remote_us'], maxAgeDays = 45, staleDays = 3, asOf = now() } = {}) {
     const placeholders = locClasses.map(() => '?').join(',');
     const cutoff = new Date(Date.now() - maxAgeDays * 86400000).toISOString();
     const guarded = staleDays > 0;
     const guard = guarded ? `
         AND (EXISTS (SELECT 1 FROM sourced_jobs d WHERE d.dedupe_key = j.dedupe_key AND d.closed_at IS NULL
-                     AND (d.ats NOT IN (SELECT value FROM json_each(?)) OR d.last_seen_at >= ?))
+                     AND (d.ats NOT IN (SELECT value FROM json_each(?)) OR d.last_seen_at >= ?
+                          OR EXISTS (SELECT 1 FROM employer_boards b WHERE b.employer_id = d.employer_id AND b.ats = d.ats
+                                     AND b.board_key = d.board_key AND b.status = 'ok' AND b.last_checked_at >= ?)))
              OR (SELECT a.action FROM user_actions a WHERE a.dedupe_key = j.dedupe_key ORDER BY a.id DESC LIMIT 1) IN ('saved', 'applied'))` : '';
-    const guardArgs = guarded ? [JSON.stringify(STALE_GUARD_ATS), new Date(Date.now() - staleDays * 86400000).toISOString()] : [];
+    const staleCut = new Date(Date.parse(asOf) - staleDays * 86400000).toISOString();
+    const guardArgs = guarded ? [JSON.stringify(STALE_GUARD_ATS), staleCut, staleCut] : [];
     return db.prepare(`
       SELECT j.*, e.slug AS employer_slug FROM sourced_jobs j
       LEFT JOIN employers e ON e.id = j.employer_id
