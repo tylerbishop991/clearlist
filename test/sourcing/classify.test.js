@@ -129,3 +129,35 @@ test('wider families leave out look-alikes', () => {
     assert.equal(classifyRole(title).family, null, title);
   }
 });
+
+test('wide phrases never take a title from a core family, and skip plant, hardware and domain-system work', () => {
+  const families = {
+    'IT Operations Engineer': 'it_ops',
+    'Network Operations Engineer': 'it_ops',
+    'IT Support / Operations Engineer': 'tech_support',
+    'QA Integration Engineer': 'qa_test',
+    'SDET - Integrations Engineer': 'qa_test',
+    'Silicon Valley Bank Support Engineer': 'app_support',
+    'QA Engineer, Battery Management Software': 'qa_test',
+    'DevOps Engineer - FPGA tooling': 'sre_devops',
+    'Production Support Engineer, RTL Services': 'app_support',
+  };
+  for (const [title, family] of Object.entries(families)) assert.equal(classifyRole(title).family, family, title);
+  for (const title of [
+    'Application Analyst - Epic Beaker',
+    'Application Analyst II (EHR)',
+    'Application Administrator - Cerner',
+    'Workday Integration Engineer 3 Finance',
+    'Application Analyst - Oracle Financials',
+    'Global AV Events and Production Engineer',
+    'Production Engineer, AD / ADAS',
+    'Hardware Operations Engineer',
+    'Plant Operations Engineer',
+    'Power Plant Production Engineer',
+    'Vehicle Integration Engineer',
+    'Systems Integration Engineer',
+    'Sr./Staff Optical Firmware Integration Engineer',
+    'Operations Support Analyst - Mortgage',
+    'RTL Design Engineer, Networking / NoC',
+  ]) assert.equal(classifyRole(title).family, null, title);
+});

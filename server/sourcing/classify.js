@@ -3,19 +3,26 @@
 
 // Order matters: the first family whose pattern matches wins.
 export const ROLE_FAMILIES = [
-  // Implementation, integration and application-analyst roles keep a customer's or the company's
-  // applications running and connected: application support in all but name. A bare
-  // "Implementation Consultant/Specialist" is often a sales-side onboarding role, so it needs
-  // "technical" or "engineer".
-  ['app_support', /\b(application|applications|app|production|prod|platform|systems?)\s+support\b|\bl2 support\b|\bsupport engineer\b|\b(implementation|integrations?) engineer\b|\btechnical implementation (specialist|consultant|analyst|engineer)\b|\bapplications? (analyst|administrator)\b/i],
-  ['sre_devops', /\b(site reliability|sre|devops|dev ops|reliability engineer|platform engineer|cloud (engineer|operations)|observability|release engineer|build engineer|production engineer|operations engineer)\b/i],
+  ['app_support', /\b(application|applications|app|production|prod|platform|systems?)\s+support\b|\bl2 support\b|\bsupport engineer\b/i],
+  ['sre_devops', /\b(site reliability|sre|devops|dev ops|reliability engineer|platform engineer|cloud (engineer|operations)|observability|release engineer|build engineer)\b/i],
   ['qa_test', /\b(qa|quality assurance|software quality|sdet|software (development )?engineer in test|test (automation )?(engineer|analyst|lead)|software tester|tester|testing analyst|automation tester)\b/i],
-  // A bare "Support Specialist" or "Support Analyst" is too often billing, credit, sales or admin
-  // support: require an IT or product qualifier.
-  ['tech_support', /\b(technical support|tech support|it support|help ?desk|service ?desk|desktop support|end[- ]user (support|computing|services)|(it|computer|software|systems?|network|technology) support (analyst|specialist|technician|engineer|representative|associate)|it technician|deskside|it specialist|it analyst|field (it|technology) technician|(production|product|technical|application|operations) support analyst)\b/i],
+  // A bare "Support Specialist" is too often billing, sales or admin support: require an IT qualifier.
+  ['tech_support', /\b(technical support|tech support|it support|help ?desk|service ?desk|desktop support|end[- ]user (support|computing|services)|(it|computer|software|systems?|network|technology) support (analyst|specialist|technician|engineer|representative|associate)|it technician|deskside|it specialist|it analyst|field (it|technology) technician)\b/i],
   // A bare "Systems Engineer" is usually aerospace/defense systems engineering in DFW: require an IT qualifier.
   ['it_ops', /\b(systems? administrator|sysadmin|it operations|noc|network operations|operations center|systems? analyst|(it|windows|linux|unix|cloud|network|infrastructure|server|storage|vmware|citrix|microsoft|m365|o365|endpoint|desktop|identity|iam|active directory) (systems? )?engineer|infrastructure (analyst|engineer)|(windows|linux|unix)( server)? (administrator|engineer)|server administrator|monitoring analyst|it operations analyst)\b/i],
 ];
+
+// Titles that are the target work under another name. Tried only after every core family, so
+// "IT Operations Engineer" stays it_ops and "QA Integration Engineer" stays qa_test. A bare
+// "Implementation Consultant/Specialist" is often a sales-side onboarding role, and a bare
+// "Support Analyst" is often credit or billing support, so both need a qualifier.
+const WIDE_FAMILIES = [
+  ['app_support', /\b(implementation|integrations?) engineer\b|\btechnical implementation (specialist|consultant|analyst|engineer)\b|\bapplications? (analyst|administrator)\b/i],
+  ['sre_devops', /\b(production|operations) engineer\b/i],
+  ['tech_support', /\b(production|product|technical|application|operations) support analyst\b/i],
+];
+// Plant, hardware, broadcast and field engineering that reuses those phrases.
+const WIDE_EXCLUDE = /\b(plant|power|grid|utility|utilities|water|wastewater|refinery|petroleum|oil|gas|upstream|drilling|broadcast|audio|video|av|events?|flight|rail|airline|satellite|spacecraft|mission|wind|solar|molding|plastics|food|pharma|hotel|building|stationary|hardware|rack|vehicle|payload|weapons?|robotics|controls|packaging|powertrain|ran|5g|lte|optical|firmware|yield|semiconductor|ev|ad|adas|hv|battery|silicon|photonics?|propulsion|asic|fpga|rtl|process|module|device|systems integration|mortgage|loan|credit|banking|claims?)\b/i;
 
 // Titles that look like a family match but are out of scope for this candidate.
 const EXCLUDE_TITLE = new RegExp([
@@ -23,9 +30,10 @@ const EXCLUDE_TITLE = new RegExp([
   '\\b(director|vice president|vp|head of|chief|manager|principal|distinguished|architect|supervisor|managing director|superintendent)\\b',
   '^md\\b',
   // Engineering disciplines and trades whose titles reuse "support engineer", "systems", "test".
-  '\\b(construction|mechanical|electrical|civil|structural|chemical|manufacturing|maintenance technician|facilities|hvac|welding|welder|environmental|biomedical|avionics|aircraft|flight test|test pilot|hardware test|rf test|pcb|semiconductor process|process engineer|field service|battery|silicon|photonics?|propulsion|asic|fpga|rtl|process integration|module integration|device integration)\\b',
+  '\\b(construction|mechanical|electrical|civil|structural|chemical|manufacturing|maintenance technician|facilities|hvac|welding|welder|environmental|biomedical|avionics|aircraft|flight test|test pilot|hardware test|rf test|pcb|semiconductor process|process engineer|field service|rtl design|asic design|fpga design|silicon (design|validation))\\b',
   // Business-system analyst roles that need domain expertise (HR, payroll, finance, clinical).
-  '\\b(hr|hris|human resources|payroll|finance|financial|accounting|benefits|tax|treasury|procurement|supply chain|clinical|ehr|epic|revenue cycle|actuarial)\\b[^,]*\\b(analyst|specialist|engineer|administrator)\\b',
+  '\\b(hr|hris|human resources|payroll|finance|financials?|accounting|benefits|tax|treasury|procurement|supply chain|clinical|ehr|epic|revenue cycle|actuarial)\\b[^,]*\\b(analyst|specialist|engineer|administrator)\\b',
+  '\\b(analyst|specialist|engineer|administrator)\\b.*\\b(epic|cerner|meditech|ehr|emr|pacs|beaker|clinical|revenue cycle|hcm|hris|payroll|kronos|workday|sap fico|finance|financials?|accounting|radiology)\\b',
   '\\b(sales|account executive|recruit(er|ing)|marketing|legal|attorney|paralegal)\\b',
   '\\b(nurse|rn|clinical|patient|pharmac\\w*|physician|therapist|medical assistant)\\b',
   '\\b(driver|mechanic|warehouse|forklift|janitor|custodian|cook|bartender|expeditor|dishwasher|busser|restaurant)\\b',
@@ -41,6 +49,11 @@ export function classifyRole(title) {
   if (ex) return { family: null, excluded: true, reason: `excluded title term "${ex[0]}"` };
   for (const [family, re] of ROLE_FAMILIES) {
     if (re.test(t)) return { family, excluded: false, reason: null };
+  }
+  if (!WIDE_EXCLUDE.test(t)) {
+    for (const [family, re] of WIDE_FAMILIES) {
+      if (re.test(t)) return { family, excluded: false, reason: null };
+    }
   }
   return { family: null, excluded: true, reason: 'no target role family' };
 }
