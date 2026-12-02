@@ -180,6 +180,43 @@ const POSTING_CHECKS = `
   ALTER TABLE sourced_jobs ADD COLUMN check_reason TEXT;
 `;
 
+// Keyed job-feed APIs (JSearch): every request made, for the monthly cap, and every feed job
+// with where its employer's own posting was found (aggregator_leads.state).
+const JOB_FEEDS = `
+  CREATE TABLE IF NOT EXISTS api_requests (
+    id        INTEGER PRIMARY KEY,
+    service   TEXT NOT NULL,
+    query_key TEXT,
+    at        TEXT NOT NULL,
+    status    TEXT NOT NULL DEFAULT 'pending',
+    results   INTEGER,
+    remaining INTEGER
+  );
+  CREATE INDEX IF NOT EXISTS api_requests_service_at ON api_requests (service, at);
+  CREATE TABLE IF NOT EXISTS aggregator_leads (
+    source           TEXT NOT NULL,
+    external_id      TEXT NOT NULL,
+    query_key        TEXT,
+    employer_name    TEXT,
+    employer_website TEXT,
+    title            TEXT,
+    location         TEXT,
+    posted_at        TEXT,
+    apply_options    TEXT,
+    state            TEXT NOT NULL,
+    employer_url     TEXT,
+    ats              TEXT,
+    board_key        TEXT,
+    dedupe_key       TEXT,
+    first_seen_at    TEXT NOT NULL,
+    last_seen_at     TEXT NOT NULL,
+    PRIMARY KEY (source, external_id)
+  );
+`;
+
+/** Feed jobs (ats 'jsearch') leave Today when neither a check found them live nor the feed listed them for this long. */
+export const FEED_STALE_DAYS = 3;
+
 /** Close nothing when this share or more of a board's open jobs would close in one read. */
 export const MAX_CLOSE_SHARE = 0.5;
 /** A read this much smaller than the board's last good read is treated as partial. */
@@ -196,6 +233,7 @@ export const MIGRATIONS = [
   { version: 4, name: 'careful closing', sql: CAREFUL_CLOSING },
   { version: 5, name: 'resume used', sql: RESUME_USED },
   { version: 6, name: 'posting checks', sql: POSTING_CHECKS },
+  { version: 7, name: 'job feeds', sql: JOB_FEEDS },
 ];
 
 export function openStore(file) {
@@ -298,7 +336,10 @@ export function openStore(file) {
     const event = db.prepare('INSERT INTO job_events (job_id, event, at) VALUES (?, ?, ?)');
     // A repost: the same role under a new ID after an earlier copy closed, or while it is missing
     // (taken down and posted again between two reads).
-    const closedTwin = db.prepare("SELECT 1 FROM sourced_jobs WHERE dedupe_key = ? AND ((closed_at IS NOT NULL AND closed_reason IS NOT 'filtered') OR (closed_at IS NULL AND missing_since IS NOT NULL)) LIMIT 1");
+    const closedTwin = db.prepare("SELECT 1 FROM sourced_jobs WHERE dedupe_key = ? AND ats <> 'jsearch' AND ((closed_at IS NOT NULL AND closed_reason IS NOT 'filtered') OR (closed_at IS NULL AND missing_since IS NOT NULL)) LIMIT 1");
+    // A job feed's copy of a job an employer board now lists closes: the board copy is the one shown and checked.
+    const feedCopies = db.prepare("SELECT id FROM sourced_jobs WHERE ats = 'jsearch' AND dedupe_key = ? AND closed_at IS NULL");
+    const closeFeedCopy = db.prepare("UPDATE sourced_jobs SET closed_at = ?, closed_reason = 'filtered' WHERE id = ?");
     const ins = db.prepare(`
       INSERT INTO sourced_jobs (employer_id, ats, board_key, external_id, company, title, role_family, seniority, location, loc_class,
         is_remote, url, posted_at, description, department, employment_type, dedupe_key, first_seen_at, last_seen_at)
@@ -316,6 +357,12 @@ export function openStore(file) {
         const ids = [...new Set([j.externalId, ...(j.aliases || [])].map(String))];
         const row = find.get(ats, boardKey, JSON.stringify(ids), String(j.externalId));
         const common = [j.company, j.title, j.roleFamily, j.seniority, j.location, j.locClass, j.isRemote ? 1 : 0, j.url, j.postedAt, j.description, j.department, j.employmentType, j.dedupeKey];
+        if (ats !== 'jsearch') {
+          for (const c of feedCopies.all(j.dedupeKey)) {
+            closeFeedCopy.run(seenAt, c.id);
+            event.run(c.id, 'filtered', seenAt);
+          }
+        }
         if (row) {
           upd.run(...common, seenAt, row.id);
           // A filtered or removed (our posting check) job listed again is not the employer reposting it.
@@ -387,16 +434,21 @@ export function openStore(file) {
   }
 
   /** Open, eligible jobs, one row per dedupe key (the earliest-seen copy wins). */
-  function openJobs({ locClasses = ['dfw', 'remote_us'], maxAgeDays = 45 } = {}) {
+  function openJobs({ locClasses = ['dfw', 'remote_us'], maxAgeDays = 45, feedStaleDays = FEED_STALE_DAYS } = {}) {
     const placeholders = locClasses.map(() => '?').join(',');
     const cutoff = new Date(Date.now() - maxAgeDays * 86400000).toISOString();
+    // A feed job's own posting is often on a host whose robots.txt forbids checking it (iCIMS,
+    // Taleo): it stays only while the feed keeps listing it, or once a check found it live.
+    const feedCut = new Date(Date.now() - feedStaleDays * 86400000).toISOString();
     return db.prepare(`
       SELECT j.*, e.slug AS employer_slug FROM sourced_jobs j
       LEFT JOIN employers e ON e.id = j.employer_id
       WHERE j.closed_at IS NULL AND j.loc_class IN (${placeholders}) AND (j.posted_at IS NULL OR j.posted_at >= ?)
-        AND j.id = (SELECT MIN(id) FROM sourced_jobs d WHERE d.dedupe_key = j.dedupe_key AND d.closed_at IS NULL)
+        -- One copy per job; an employer board's copy wins over a feed copy.
+        AND j.id = (SELECT id FROM sourced_jobs d WHERE d.dedupe_key = j.dedupe_key AND d.closed_at IS NULL ORDER BY (d.ats = 'jsearch'), d.id LIMIT 1)
+        AND (j.ats <> 'jsearch' OR j.check_state = 'live' OR j.last_seen_at >= ?)
       ORDER BY j.posted_at DESC
-    `).all(...locClasses, cutoff);
+    `).all(...locClasses, cutoff, feedCut);
   }
 
   /** One row per dedupe key, open or closed (the earliest-seen copy wins), for labelled samples. */
