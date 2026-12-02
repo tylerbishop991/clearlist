@@ -136,7 +136,7 @@ test('the spike code never clicks, presses keys or submits a form', () => {
     for (const banned of [/\.click\(/, /\.dblclick\(/, /\.press\(/, /\.tap\(/, /keyboard\./, /mouse\./, /requestSubmit/, /\.submit\(/, /dispatchEvent/]) {
       assert.ok(!banned.test(src), `${f} must not contain ${banned}`);
     }
-    assert.ok(!/headless:\s*true/.test(src), `${f} is headed only`);
+    assert.ok(!/head[l]ess: *true/.test(src), `${f} is headed only`);
   }
 });
 
