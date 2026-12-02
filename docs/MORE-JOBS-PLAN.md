@@ -44,7 +44,8 @@ Signed off by Fable on 2026-12-02. That covers WI-0 to WI-6 and WI-G. WI-7 to WI
 | WI-3 Lean national pass | `sourcing/national-boards` | Built, reviewed, findings fixed; no seed list yet (waits on D8 or D9) |
 | WI-R globalwork.ai research | (this document) | Done; see "Replicating globalwork.ai's supply" |
 | WI-F Board finder | `sourcing/board-finder` (on top of WI-3) | Built; live run done, see the report |
-| WI-4 to WI-10 | | Not started |
+| WI-5 part: Workday list-only reads | `sourcing/workday-list-only` | Built, reviewed, findings fixed. Found in the trial pass: a read without the detail page overwrote 7 multi-city DFW Workday jobs with their first city (3 were on Today) and blanked 25 descriptions. Such a read now only marks the job seen. |
+| WI-4, the rest of WI-5, WI-6 to WI-10 | | Not started |
 
 ## Replicating globalwork.ai's supply (added 2026-12-02 at Tyler's request)
 
@@ -513,7 +514,6 @@ Build `compactClosedJobs` and run pruning and near-miss expiry only if the funne
 | D6 | Accept that national jobs hidden by location never appear on Filtered out? | Yes |
 | D7 | Keep national employers off the Companies page? | Yes |
 | D8 | Allow the one-off discovery script to query Common Crawl's index? See below. | Yes, for the discovery script only |
-
 | D9 | Download the published ATS slug lists once (feashliaa, LastRound) as the national seed list? Each slug is validated live before use. | Yes |
 | D10 | Sign up for JSearch (free tier first; Pro $25 a month) and Fantastic.jobs' 14-day trial ($45 a month after)? | JSearch yes; Fantastic.jobs only if needed |
 
