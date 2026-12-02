@@ -5,6 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { migrate } from '../db/migrations.js';
 import { APPLICATIONS_SQL, applicationsApi, inTransaction } from './applications.js';
+import { classifyLocation, classifyRole, seniorityOf } from './classify.js';
+import { dedupeKey } from './normalize.js';
 
 // Migration 1 is the schema as it stood before versioning. Every statement is IF NOT EXISTS, so a
 // store created before then upgrades to version 1 without any change.
@@ -289,12 +291,13 @@ export function openStore(file) {
    * A complete read that would close half or more of the board's open jobs (5 or more) closes none
    * of the next-day closures: that is far likelier a bad read than a mass removal.
    * A job may carry `aliases`: other IDs the same posting goes by (Workday), so a read that names
-   * it differently finds the stored row. Returns { inserted, updated, closed, filtered, missing, held }.
+   * it differently finds the stored row. A `listOnly` job (Workday read without its detail page)
+   * only marks a row that has a description as seen. Returns { inserted, updated, closed, filtered, missing, held }.
    */
   function syncBoardJobs(employerId, ats, boardKey, jobs, seenAt = now(), { seen = [], complete = true } = {}) {
     let inserted = 0;
     let updated = 0;
-    const find = db.prepare('SELECT id, closed_at, closed_reason FROM sourced_jobs WHERE ats = ? AND board_key = ? AND external_id IN (SELECT value FROM json_each(?)) ORDER BY (external_id = ?) DESC, (closed_at IS NULL) DESC, id LIMIT 1');
+    const find = db.prepare('SELECT id, closed_at, closed_reason, title, location, is_remote, (LENGTH(description) > 0 OR location LIKE \'%;%\') AS detailed FROM sourced_jobs WHERE ats = ? AND board_key = ? AND external_id IN (SELECT value FROM json_each(?)) ORDER BY (external_id = ?) DESC, (closed_at IS NULL) DESC, id LIMIT 1');
     const event = db.prepare('INSERT INTO job_events (job_id, event, at) VALUES (?, ?, ?)');
     // A repost: the same role under a new ID after an earlier copy closed, or while it is missing
     // (taken down and posted again between two reads).
@@ -310,6 +313,20 @@ export function openStore(file) {
         last_seen_at = ?, closed_at = NULL, closed_reason = NULL, missing_since = NULL, missed_reads = 0
       WHERE id = ?
     `);
+    // A list-only job (read without its detail page) never overwrites the title, location,
+    // description, URL or posting date an earlier full read stored. What is derived from them is
+    // still worked out again, so classifier changes and a company rename reach the row.
+    const touch = db.prepare(`
+      UPDATE sourced_jobs SET company = ?, role_family = ?, seniority = ?, loc_class = ?, dedupe_key = ?,
+        posted_at = COALESCE(posted_at, ?),
+        last_seen_at = ?, closed_at = NULL, closed_reason = NULL, missing_since = NULL, missed_reads = 0
+      WHERE id = ?
+    `);
+    const touchRow = (row, j) => {
+      const role = classifyRole(row.title);
+      touch.run(j.company, role.family, seniorityOf(row.title), classifyLocation(row.location, { isRemote: Boolean(row.is_remote) }),
+        dedupeKey({ company: j.company, title: row.title, location: row.location }), j.postedAt, seenAt, row.id);
+    };
     db.exec('BEGIN');
     try {
       for (const j of jobs) {
@@ -317,7 +334,8 @@ export function openStore(file) {
         const row = find.get(ats, boardKey, JSON.stringify(ids), String(j.externalId));
         const common = [j.company, j.title, j.roleFamily, j.seniority, j.location, j.locClass, j.isRemote ? 1 : 0, j.url, j.postedAt, j.description, j.department, j.employmentType, j.dedupeKey];
         if (row) {
-          upd.run(...common, seenAt, row.id);
+          if (j.listOnly && row.detailed) touchRow(row, j);
+          else upd.run(...common, seenAt, row.id);
           // A filtered or removed (our posting check) job listed again is not the employer reposting it.
           // A removed one keeps check_state 'dead', so it stays off the pages until a check finds it live.
           if (row.closed_at && row.closed_reason !== 'filtered' && row.closed_reason !== 'removed') event.run(row.id, 'reopened', seenAt);

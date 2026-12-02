@@ -78,7 +78,7 @@ export function parseDetail(stub, detailRaw, { boardKey, company, now }) {
   const country = info.country?.descriptor;
   if (country && !/united states/i.test(country)) locs[0] = `${locs[0] || ''}, ${country}`;
   const remoteType = String(info.remoteType || '');
-  return makeJob({
+  const job = makeJob({
     ats,
     boardKey,
     externalId: (looksId(info.jobReqId) && info.jobReqId) || stub.reqId || stub.externalPath,
@@ -91,6 +91,10 @@ export function parseDetail(stub, detailRaw, { boardKey, company, now }) {
     description: info.jobDescription,
     employmentType: info.timeType,
   });
+  // Without the detail, the location is only the first city in the URL and there is no
+  // description, so the store keeps what an earlier full read found.
+  job.listOnly = !detailRaw?.jobPostingInfo;
+  return job;
 }
 
 export function sitemapUrl(boardKey) {
