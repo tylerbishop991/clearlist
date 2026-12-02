@@ -1,6 +1,6 @@
 // Local CI: the same gates GitHub Actions ran, on this PC, at no cost (the repo stays private and
 // Actions stays off). Stops at the first failing gate.
-//   node scripts/ci/local.mjs            quick: syntax, deps, secrets (files + history), tests with
+//   node scripts/ci/local.mjs            quick: syntax, deps, forbidden automation techniques, secrets (files + history), tests with
 //                                        the coverage floor, deploy script tests
 //   node scripts/ci/local.mjs --full     quick + the visual gate + its planted-defect check
 //   node scripts/ci/local.mjs --title "feat: x"   also checks a PR title
@@ -28,6 +28,7 @@ export function plan({ full = false, title = null, approve = false, platform = p
   steps.push(
     { name: 'Syntax', cmd: node, args: ['scripts/ci/checks.mjs', 'syntax'] },
     { name: 'No runtime dependencies', cmd: node, args: ['scripts/ci/checks.mjs', 'deps'], env: { ALLOW_DEPENDENCY: '0' } },
+    { name: 'No forbidden automation techniques', cmd: node, args: ['scripts/ci/forbidden.mjs'] },
     { name: 'Secrets scan (files)', cmd: node, args: ['scripts/scan-secrets.mjs', '--tree', '.'] },
     { name: 'Secrets scan (history)', cmd: node, args: ['scripts/scan-secrets.mjs', '--history', '.'] },
     { name: 'Tests with coverage floor', cmd: node, args: ['--test', '--experimental-test-coverage', '--test-coverage-include=server/**', '--test-coverage-lines=90', '--test-coverage-branches=70', 'test/**/*.test.js'] },

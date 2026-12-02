@@ -6,7 +6,7 @@ Clearlist is a private repo, and GitHub bills every Actions minute on private re
 
 | When | Command | What runs |
 |---|---|---|
-| Every `git push` (pre-push hook) | `node scripts/ci/local.mjs` | Syntax, no runtime dependencies, secrets scan (files and history), tests with the coverage floor (lines 90, branches 70), sandboxed updater and cutover tests |
+| Every `git push` (pre-push hook) | `node scripts/ci/local.mjs` | Syntax, no runtime dependencies, no forbidden automation techniques (`scripts/ci/forbidden.mjs`: stealth, CAPTCHA-solving or patched-browser packages, headless mode, a remote debugging port, evasion flags), secrets scan (files and history), tests with the coverage floor (lines 90, branches 70), sandboxed updater and cutover tests |
 | Before a merge or a release | `node scripts/ci/local.mjs --full` | The above, plus the visual gate (every page × light/dark × desktop/phone, strict checks and a screenshot comparison) and the planted-defect check |
 | PR title | `node scripts/ci/local.mjs --title "feat: …"` | Adds the Conventional Commit check |
 
