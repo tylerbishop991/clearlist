@@ -16,10 +16,11 @@ import readline from 'node:readline/promises';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
-import { urlProblem, atsOf, challengesIn, classifyPage, keyForLabel, backgroundPost, looksLikeUpload, guardDecision, renderResults, SENSITIVE } from './lib.mjs';
+import { urlProblem, atsOf, challengesIn, classifyPage, keyForLabel, backgroundPost, looksLikeUpload, guardDecision, recordUrl, scrubError, renderResults, SENSITIVE } from './lib.mjs';
 
 const repoRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const SETTLE_MS = 5000;
+const FILL_TIMEOUT_MS = 5000;
 const FIELDS = 'input:not([type=hidden]):not([type=submit]):not([type=button]), textarea, select';
 
 /** Visible form fields with their labels and state; indexes line up with locator(FIELDS).nth(i). */
@@ -44,11 +45,13 @@ async function visibleChallenge(page) {
   return false;
 }
 
-async function pageState(page, status) {
+// baseline: the page text at load, so the job description is never read as an outcome.
+async function pageState(page, status, { baseline = '', startUrl = '' } = {}) {
   const text = await page.locator('body').innerText({ timeout: 5000 }).catch(() => '');
   const fields = await readFields(page).catch(() => []);
   const challengeVisible = await visibleChallenge(page);
-  return { text, fields, challengeVisible, outcome: classifyPage({ text, url: page.url(), invalid: fields.filter((f) => f.invalid).length, challengeVisible, status }) };
+  const formPresent = fields.some((f) => f.visible && f.type !== 'file');
+  return { text, fields, challengeVisible, outcome: classifyPage({ text, baseline, url: page.url(), startUrl, invalid: fields.filter((f) => f.invalid).length, challengeVisible, status, formPresent }) };
 }
 
 async function hasSubmitButton(page) {
@@ -63,30 +66,45 @@ async function ask(rl, msg) {
   await rl.question(`${msg}\n  Press Enter here when done. `);
 }
 
+const hostOf = (u) => { try { return new URL(u).host; } catch { return '?'; } };
+const portOf = (u) => { try { return new URL(u).port; } catch { return ''; } };
+
 /** One posting, start to stop. Returns the record written to result.json. */
 export async function runPosting(browser, posting, { profile, dir, rl = null, waitMs = 10 * 60_000, log = console.log }) {
   const mode = posting.mode === 'hand-submit' ? 'hand-submit' : 'fill';
   const { ats, hosted } = atsOf(posting.url);
-  const rec = { url: posting.url, host: new URL(posting.url).host, ats, hosted, mode, startedAt: new Date().toISOString(), widgetsOnLoad: [], widgetsAfterFill: [], challengeDuringFill: false, emailCodePrompt: false, filled: [], leftForYou: [], sensitiveSkipped: [], uploadOnChoose: null, uploadRequests: [], backgroundPosts: [], blocked: [], reachedSubmit: false, outcome: null, confirmationEmail: null, screenshots: [], notes: posting.note || '' };
+  const rec = { url: recordUrl(posting.url), host: hostOf(posting.url), ats, hosted, mode, startedAt: new Date().toISOString(), widgetsOnLoad: [], widgetsAfterFill: [], challengeDuringFill: false, emailCodePrompt: false, filled: [], fillErrors: [], leftForYou: [], sensitiveSkipped: [], uploadOnChoose: null, uploadRequests: [], backgroundPosts: [], websockets: [], blocked: [], reachedSubmit: false, submitted: false, outcome: null, confirmationEmail: null, screenshots: [], notes: posting.note || '' };
   fs.mkdirSync(dir, { recursive: true });
-  const context = await browser.newContext({ viewport: null });
-  let armed = false;
+  // Service workers are blocked so that every request passes the route below.
+  const context = await browser.newContext({ viewport: null, serviceWorkers: 'block' });
+  let phase = 'filling'; // filling | armed | human: see guardDecision in lib.mjs
   let fileChosenAt = null;
   const resourceUrls = [];
   await context.route('**/*', (route) => {
     const req = route.request();
-    if (guardDecision({ armed, method: req.method(), url: req.url() }) === 'abort') {
-      const p = backgroundPost({ method: req.method(), url: req.url(), resourceType: req.resourceType() }) || { method: req.method(), host: (() => { try { return new URL(req.url()).host; } catch { return '?'; } })(), path: '', type: req.resourceType() };
-      rec.blocked.push({ ...p, at: new Date().toISOString() });
+    if (guardDecision({ phase, method: req.method(), url: req.url(), resourceType: req.resourceType() }) === 'abort') {
+      const p = backgroundPost({ method: req.method(), url: req.url(), resourceType: req.resourceType() }) || { method: req.method(), host: hostOf(req.url()), path: '', type: req.resourceType() };
+      rec.blocked.push({ ...p, phase, at: new Date().toISOString() });
       return route.abort('blockedbyclient');
     }
     return route.continue();
   });
+  // WebSockets are not routed above: record them, and close them once the guard is armed.
+  await context.routeWebSocket(/.*/, (ws) => {
+    const host = hostOf(ws.url());
+    if (phase === 'armed' || portOf(ws.url()) === '4318') {
+      rec.blocked.push({ method: 'WEBSOCKET', host, path: '', type: 'websocket', phase, at: new Date().toISOString() });
+      return ws.close();
+    }
+    rec.websockets.push(host);
+    return ws.connectToServer();
+  });
   context.on('request', (req) => {
-    if (['script', 'document', 'sub_frame', 'subdocument'].includes(req.resourceType()) || /frame/i.test(req.resourceType())) resourceUrls.push(req.url());
+    if (['script', 'document'].includes(req.resourceType()) || /frame/i.test(req.resourceType())) resourceUrls.push(req.url());
     const p = backgroundPost({ method: req.method(), url: req.url(), resourceType: req.resourceType() });
-    if (!p || armed) return;
-    const entry = { ...p, at: new Date().toISOString(), afterFileChosen: fileChosenAt != null };
+    if (!p || phase === 'armed') return;
+    // Every non-GET before arming is logged with its time, so a page that sends on its own shows.
+    const entry = { ...p, phase, at: new Date().toISOString(), afterFileChosen: fileChosenAt != null };
     rec.backgroundPosts.push(entry);
     if (looksLikeUpload(p, { sawFileChosen: fileChosenAt != null })) rec.uploadRequests.push(entry);
   });
@@ -99,6 +117,7 @@ export async function runPosting(browser, posting, { profile, dir, rl = null, wa
     rec.widgetsOnLoad = challengesIn([...resourceUrls, ...page.frames().map((f) => f.url())]);
     await shot('loaded');
     const first = await pageState(page, rec.httpStatus);
+    const ctx = { baseline: first.text, startUrl: page.url() };
     if (first.outcome === 'blocked' || first.outcome === 'human_step_captcha') {
       rec.outcome = first.outcome;
       rec.challengeDuringFill = first.outcome === 'human_step_captcha';
@@ -115,24 +134,31 @@ export async function runPosting(browser, posting, { profile, dir, rl = null, wa
       const key = keyForLabel(f.label);
       const value = key === 'fullName' ? [profile.firstName, profile.lastName].filter(Boolean).join(' ') : key ? profile[key] : null;
       if (!value || !['input', 'textarea'].includes(f.tag) || !['', 'text', 'email', 'tel', 'url'].includes(f.type)) continue;
-      await all.nth(f.i).fill(String(value));
-      rec.filled.push({ label: f.label, key });
+      try {
+        await all.nth(f.i).fill(String(value), { timeout: FILL_TIMEOUT_MS });
+        rec.filled.push({ label: f.label, key });
+      } catch { rec.fillErrors.push(f.label); } // read-only, disabled or re-rendered: left for you
     }
     const files = fields.filter((f) => f.type === 'file');
     const resumeInput = files.find((f) => /resume|résumé|cv/i.test(f.label)) || files[0];
     if (resumeInput && profile.resumePath) {
       fileChosenAt = Date.now();
-      await all.nth(resumeInput.i).setInputFiles(profile.resumePath);
-      rec.filled.push({ label: resumeInput.label || 'file', key: 'resume' });
-      await page.waitForTimeout(SETTLE_MS);
-      rec.uploadOnChoose = rec.uploadRequests.length > 0;
+      try {
+        await all.nth(resumeInput.i).setInputFiles(profile.resumePath, { timeout: FILL_TIMEOUT_MS });
+        rec.filled.push({ label: resumeInput.label || 'file', key: 'resume' });
+        await page.waitForTimeout(SETTLE_MS);
+        rec.uploadOnChoose = rec.uploadRequests.length > 0;
+      } catch { rec.fillErrors.push(resumeInput.label || 'file'); }
     }
-    if (mode === 'fill') { armed = true; log('  Guard armed: nothing can be sent from this page now.'); }
+    if (mode === 'fill') { phase = 'armed'; log('  Guard armed: nothing can be sent from this page now.'); }
     await shot('auto-filled');
 
     if (mode === 'fill') await ask(rl, '  Fill anything still empty by hand if you like. Do NOT press Submit (it is blocked anyway).');
-    else await ask(rl, '  Check every field. Then press Submit YOURSELF in the browser, wait for the next page, and come back.');
-    const after = await pageState(page, rec.httpStatus);
+    else {
+      phase = 'human';
+      await ask(rl, '  Check every field. Then press Submit YOURSELF in the browser, wait for the next page, and come back.');
+    }
+    const after = await pageState(page, rec.httpStatus, ctx);
     rec.widgetsAfterFill = challengesIn([...resourceUrls, ...page.frames().map((f) => f.url())]);
     rec.leftForYou = after.fields.filter((f) => f.visible && f.required && f.empty).map((f) => f.label);
 
@@ -147,21 +173,23 @@ export async function runPosting(browser, posting, { profile, dir, rl = null, wa
     // Hand-submit: wait for the page to move on (Tyler pressed Submit), up to waitMs.
     let state = after;
     const until = Date.now() + waitMs;
-    while (state.outcome === 'form' && Date.now() < until && !rl) { await page.waitForTimeout(3000); state = await pageState(page, rec.httpStatus); }
+    while (state.outcome === 'form' && Date.now() < until && !rl) { await page.waitForTimeout(3000); state = await pageState(page, rec.httpStatus, ctx); }
     rec.outcome = state.outcome;
     rec.emailCodePrompt = state.outcome === 'human_step_email_code';
     rec.reachedSubmit = true;
+    // Only a page that moved on counts as submitted; Enter pressed early leaves the form showing.
+    rec.submitted = !['form', 'rejected_validation', 'blocked'].includes(state.outcome);
     await shot(`after-submit-${state.outcome}`);
     if (rec.emailCodePrompt && rl) {
       await ask(rl, '  An emailed code was asked for. Type it yourself in the browser, then come back.');
-      const later = await pageState(page, rec.httpStatus);
+      const later = await pageState(page, rec.httpStatus, ctx);
       rec.outcomeAfterCode = later.outcome;
       await shot(`after-code-${later.outcome}`);
     }
     return rec;
   } catch (err) {
     rec.outcome = 'error';
-    rec.error = String(err.message || err).split('\n')[0].slice(0, 300);
+    rec.error = scrubError(err.message || err);
     await shot('error');
     return rec;
   } finally {
@@ -172,9 +200,7 @@ export async function runPosting(browser, posting, { profile, dir, rl = null, wa
 }
 
 function slug(url, i) {
-  let host = 'x';
-  try { host = new URL(url).host.replace(/[^a-z0-9.-]+/gi, '_'); } catch { /* listed as a problem first */ }
-  return `${String(i + 1).padStart(2, '0')}-${host}`;
+  return `${String(i + 1).padStart(2, '0')}-${hostOf(url).replace(/[^a-z0-9.-]+/gi, '_')}`;
 }
 
 function writeSummary(outDir, results) {
@@ -185,15 +211,17 @@ function writeSummary(outDir, results) {
 export async function run({ postings, profile, outDir, watching = false, channel = 'chrome', interactive = process.stdin.isTTY, log = console.log, waitMs }) {
   const problems = postings.map((p) => urlProblem(p.url, { watching })).filter(Boolean);
   if (profile.resumePath && !fs.existsSync(profile.resumePath)) problems.push(`no résumé file at ${profile.resumePath}`);
+  if (fs.existsSync(path.join(outDir, 'results.json'))) problems.push(`${outDir} already holds a run: pass --out with a new folder, so recorded emails are not lost`);
   if (problems.length) throw new Error(problems.join('\n'));
   fs.mkdirSync(outDir, { recursive: true });
   const rl = interactive ? readline.createInterface({ input: process.stdin, output: process.stdout }) : null;
+  if (watching && !rl) log('WARNING: this terminal is not interactive (Git Bash without winpty?), so the script cannot pause for you. Use PowerShell or Windows Terminal.');
   // Always headed, unmodified: the installed Chrome (or Playwright's Chromium), default pipe.
   const browser = await chromium.launch({ headless: false, ...(channel === 'chromium' ? {} : { channel }) });
   const results = [];
   try {
     for (const [i, p] of postings.entries()) {
-      log(`\n[${i + 1}/${postings.length}] ${p.mode === 'hand-submit' ? 'HAND-SUBMIT' : 'fill'}: ${p.url}`);
+      log(`\n[${i + 1}/${postings.length}] ${p.mode === 'hand-submit' ? 'HAND-SUBMIT' : 'fill'}: ${recordUrl(p.url)}`);
       const rec = await runPosting(browser, p, { profile, dir: path.join(outDir, slug(p.url, i)), rl, log, waitMs });
       results.push(rec);
       log(`  -> ${rec.outcome}; widgets: ${rec.widgetsOnLoad.join(', ') || 'none'}; résumé up on choose: ${rec.uploadOnChoose ?? '?'}; blocked: ${rec.blocked.length}`);
@@ -213,6 +241,7 @@ export function recordEmail(outDir, n, answer) {
   const r = results[n - 1];
   if (!r) throw new Error(`no posting #${n} in ${file}`);
   if (!/^(yes|no)$/i.test(answer)) throw new Error('answer yes or no');
+  if (!r.submitted) throw new Error(`posting #${n} was not submitted, so no confirmation email is expected`);
   r.confirmationEmail = /^yes$/i.test(answer);
   writeSummary(outDir, results);
   return r;

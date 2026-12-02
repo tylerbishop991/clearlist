@@ -56,20 +56,31 @@ export function challengesIn(urls) {
 
 // A challenge the person must act on, as opposed to a widget merely loaded (invisible scoring).
 const VISIBLE_CHALLENGE = /\b(i'?m not a robot|verify (that )?you are (a )?human|select all (the )?images|press and hold|complete the (security )?check)\b/i;
-const EMAIL_CODE = /\b(verification code|security code|one[- ]time (pass)?code|enter the (\d+[- ]digit )?code|we('ve| have)? (sent|emailed) (you )?a code|code (was )?sent to your email|check your email for a code)\b/i;
+const EMAIL_CODE = /\b(verification code|one[- ]time (pass)?code|enter the (\d+[- ]digit )?code|we('ve| have)? (sent|emailed) (you )?a code|code (was )?sent to your email|check your email for a code)\b/i;
 const CONFIRMED = /\b(thank you for (applying|your application|your interest)|application (has been |was )?(received|submitted)|we('ve| have) received your application|successfully (applied|submitted))\b/i;
 const BLOCKED = /\b(access denied|request blocked|you have been blocked|unusual traffic|too many requests)\b/i;
 
+/** Lines of the page that were not there before (the job description and form labels drop out). */
+export function newText(text, baseline = '') {
+  if (!baseline) return String(text || '');
+  const seen = new Set(String(baseline).split(/\r?\n/).map((l) => l.trim()));
+  return String(text || '').split(/\r?\n/).filter((l) => l.trim() && !seen.has(l.trim())).join('\n');
+}
+
 /**
- * What a page shows, in the plan's post-click terms (C4 step 7), from its text, URL, how many
- * fields are marked invalid and whether a visible challenge frame is up. One answer.
+ * What a page shows, in the plan's post-click terms (C4 step 7). One answer.
+ * Text is only trusted where it can't be the posting itself: lines that appeared since
+ * `baseline` (the text at load), or, with no baseline, a page with no form on it. A Greenhouse
+ * page shows the job description beside the form, and a QA posting may well say "429 Too Many
+ * Requests" or "Thank you for your interest".
  */
-export function classifyPage({ text = '', url = '', invalid = 0, challengeVisible = false, status = 200 } = {}) {
-  const t = String(text);
-  if (status === 403 || status === 429 || BLOCKED.test(t)) return 'blocked';
+export function classifyPage({ text = '', baseline = '', url = '', startUrl = '', invalid = 0, challengeVisible = false, status = 200, formPresent = false } = {}) {
+  const t = baseline ? newText(text, baseline) : (formPresent ? '' : String(text));
+  const moved = Boolean(startUrl) && url !== startUrl;
+  if (status === 403 || status === 429 || (!formPresent && BLOCKED.test(t))) return 'blocked';
   if (challengeVisible || VISIBLE_CHALLENGE.test(t)) return 'human_step_captcha';
   if (EMAIL_CODE.test(t)) return 'human_step_email_code';
-  if (CONFIRMED.test(t) || /\/(confirmation|thank[-_]?you|thanks|submitted)\b/i.test(url)) return 'submitted_page';
+  if ((CONFIRMED.test(t) && (moved || !formPresent)) || (moved && /\/(confirmation|thank[-_]?you|thanks|submitted)\b/i.test(url))) return 'submitted_page';
   if (invalid > 0) return 'rejected_validation';
   return 'form';
 }
@@ -78,10 +89,10 @@ export function classifyPage({ text = '', url = '', invalid = 0, challengeVisibl
 export const FIELD_RULES = Object.freeze([
   { key: 'firstName', re: /^(legal )?first name|^given name|^preferred first name/i },
   { key: 'lastName', re: /^(legal )?last name|^surname|^family name/i },
-  { key: 'fullName', re: /^(full )?name\b(?!.*(company|employer|school|reference))/i },
-  { key: 'email', re: /^e-?mail( address)?\b/i },
-  { key: 'phone', re: /^(phone|mobile|cell)( number)?\b/i },
-  { key: 'linkedin', re: /linkedin/i },
+  { key: 'fullName', re: /^(full )?name\b(?!.*(company|employer|school|reference|contact|emergency|manager|supervisor))/i },
+  { key: 'email', re: /^e-?mail( address)?$/i },
+  { key: 'phone', re: /^(phone|mobile|cell)( (phone|number))?$/i },
+  { key: 'linkedin', re: /^linkedin( profile| url| profile url)?$/i },
   { key: 'location', re: /^(current )?(location|city)\b/i },
 ]);
 
@@ -106,21 +117,39 @@ export function backgroundPost({ method, url, resourceType }) {
   return { method, host: u.host, path: u.pathname, type: resourceType || '' };
 }
 
-const CLEARLIST = /^(127\.0\.0\.1|localhost):4318$/i;
-
 /**
- * What the request guard does with one request. Clearlist's own page is never reachable from the
- * spike browser (plan C2). Once the fill is over in "fill" mode the guard is armed: every request
- * that could send something (anything but GET/HEAD/OPTIONS) is aborted, so nothing can be
- * submitted even by a stray click or an autosave.
+ * What the request guard does with one request. Phases:
+ *   filling  the script is filling: any form POST navigation (a document request that is not a
+ *            GET) is aborted, so a page that submits itself on a change or a file choice cannot;
+ *            fetch/XHR posts still go through, or the résumé upload could not be observed.
+ *   armed    fill mode, fill done: every request that could send something is aborted.
+ *   human    hand-submit mode, after the prompt: Tyler presses Submit, so nothing is blocked.
+ * Clearlist's own port (4318) is never reachable, on any host name (x.localhost, [::1], 0.0.0.0).
  */
-export function guardDecision({ armed = false, method = 'GET', url = '' } = {}) {
-  let host = '';
-  try { host = new URL(url).host; } catch { return 'abort'; }
-  if (CLEARLIST.test(host)) return 'abort';
-  if (armed && !['GET', 'HEAD', 'OPTIONS'].includes(String(method).toUpperCase())) return 'abort';
-  return 'continue';
+export function guardDecision({ phase = 'filling', method = 'GET', url = '', resourceType = '' } = {}) {
+  let u;
+  try { u = new URL(url); } catch { return 'abort'; }
+  if (u.port === '4318') return 'abort';
+  const sending = !['GET', 'HEAD', 'OPTIONS'].includes(String(method).toUpperCase());
+  if (!sending || phase === 'human') return 'continue';
+  if (phase === 'armed') return 'abort';
+  return resourceType === 'document' ? 'abort' : 'continue';
 }
+
+/** A URL fit to keep in a record: no query or fragment, except the ATS job id parameters. */
+export function recordUrl(raw) {
+  try {
+    const u = new URL(raw);
+    const keep = new URLSearchParams();
+    for (const k of ['gh_jid', 'ashby_jid']) if (u.searchParams.has(k)) keep.set(k, u.searchParams.get(k));
+    u.search = keep.toString();
+    u.hash = '';
+    return u.toString();
+  } catch { return '?'; }
+}
+
+/** An error message with any URL query strings removed. */
+export const scrubError = (msg) => String(msg || '').split('\n')[0].replace(/\?[^\s'"]*/g, '?…').slice(0, 300);
 
 /** Whether a background request looks like the résumé going up. */
 export const looksLikeUpload = (p, { sawFileChosen = false } = {}) => Boolean(p) && (sawFileChosen && /upload|attach|resume|file|s3|blob|storage/i.test(`${p.host}${p.path}`));
@@ -130,10 +159,13 @@ export const looksLikeUpload = (p, { sawFileChosen = false } = {}) => Boolean(p)
  * Submit; "unchallenged" means no visible challenge or emailed-code prompt during the fill.
  */
 export function goNoGo(results) {
-  const fills = results.filter((r) => r.mode === 'fill' && r.reachedSubmit !== undefined);
+  // A posting the script itself failed on says nothing about the site: shown apart, not counted.
+  const errors = results.filter((r) => r.outcome === 'error').length;
+  const fills = results.filter((r) => r.mode === 'fill' && r.outcome !== 'error');
+  const withWidgets = fills.filter((r) => (r.widgetsOnLoad || []).length).length;
   const unchallenged = fills.filter((r) => r.reachedSubmit && !r.challengeDuringFill).length;
   const share = fills.length ? unchallenged / fills.length : 0;
-  const hand = results.filter((r) => r.mode === 'hand-submit');
+  const hand = results.filter((r) => r.mode === 'hand-submit' && r.submitted);
   const missingEmail = hand.filter((r) => r.confirmationEmail === false).length;
   const unknownEmail = hand.filter((r) => r.confirmationEmail == null).length;
   const gh = hand.filter((r) => r.ats === 'greenhouse');
@@ -144,7 +176,7 @@ export function goNoGo(results) {
   else if (share < 0.5 || (gh.length && ghCodes > gh.length / 2)) verdict = 'partial';
   else if (unknownEmail > 0 || !hand.length) verdict = 'go, pending confirmation emails';
   else verdict = 'go';
-  return { fills: fills.length, unchallenged, share, handSubmitted: hand.length, missingEmail, unknownEmail, greenhouseCodes: ghCodes, greenhouseHand: gh.length, verdict };
+  return { errors, withWidgets, fills: fills.length, unchallenged, share, handSubmitted: hand.length, missingEmail, unknownEmail, greenhouseCodes: ghCodes, greenhouseHand: gh.length, verdict };
 }
 
 const cell = (v) => String(v ?? '').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
@@ -153,7 +185,8 @@ const cell = (v) => String(v ?? '').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ')
 export function renderResults(results, { date = '' } = {}) {
   const g = goNoGo(results);
   const L = [`# Auto-apply M0.5 spike results${date ? `, ${date}` : ''}`, ''];
-  L.push(`**Verdict (decision 5): ${g.verdict}.** ${g.unchallenged} of ${g.fills} fills reached Submit with no visible challenge (${Math.round(g.share * 100)}%). Hand-submitted: ${g.handSubmitted}; confirmation email missing for ${g.missingEmail}, not yet recorded for ${g.unknownEmail}. Greenhouse emailed-code prompts: ${g.greenhouseCodes} of ${g.greenhouseHand} hand submits.`, '');
+  L.push(`**Verdict (decision 5): ${g.verdict}.** ${g.unchallenged} of ${g.fills} fills reached Submit with no visible challenge (${Math.round(g.share * 100)}%). Hand-submitted: ${g.handSubmitted}; confirmation email missing for ${g.missingEmail}, not yet recorded for ${g.unknownEmail}. Greenhouse emailed-code prompts: ${g.greenhouseCodes} of ${g.greenhouseHand} hand submits. Script errors, not counted: ${g.errors}.`, '');
+  L.push(`Caution: fill mode never presses Submit, and most of these forms score or challenge at Submit (invisible reCAPTCHA, Turnstile). So "unchallenged" here leaves out submit-time challenges; the hand-submitted postings show those. ${g.withWidgets} of ${g.fills} fills loaded a challenge widget.`, '');
   L.push('| # | ATS | Board | Mode | Widgets on load | Challenge in fill | Résumé uploaded on choose | Other background posts | Outcome | Email code | Confirmation email |');
   L.push('|---:|---|---|---|---|---|---|---:|---|---|---|');
   results.forEach((r, i) => {

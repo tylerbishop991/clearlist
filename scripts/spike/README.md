@@ -15,7 +15,15 @@ For each posting, in a fresh browser context in a visible, unmodified Chrome (Pl
    **`hand-submit` mode:** no guard. You check every field and press Submit yourself. The script records what the next page shows: confirmation, emailed-code prompt, CAPTCHA, validation error or block.
 5. Takes full-page screenshots at each step and writes `result.json` per posting, plus `results.json` and `results.md` (with the decision 5 go/no-go) for the run.
 
-The browser can never reach Clearlist itself (`127.0.0.1:4318` and `localhost:4318` are blocked). LinkedIn and Indeed URLs are refused. Any site other than 127.0.0.1 needs `--watching`.
+The browser can never reach Clearlist itself: port 4318 is blocked on every host name. LinkedIn and Indeed URLs are refused. Any site other than 127.0.0.1 needs `--watching`. Service workers are blocked, so every request passes the guard. WebSockets are recorded, and closed once the guard is armed.
+
+**What the guard cannot stop.** While the script fills, a form posting itself as a page navigation is blocked. That covers a page that submits itself when a field changes or a file is chosen. A page script that submits with `fetch`/XHR at that moment cannot be told apart from the résumé upload you want to observe, so it would go through. Every such request is logged with its time in `backgroundPosts`. Watch for one that is not the upload. After arming, GET navigations are still allowed, so a form that submits by GET would get through. No ATS here is known to do that.
+
+**What the "unchallenged" share means.** Fill mode never presses Submit. Most of these forms score or challenge at Submit (invisible reCAPTCHA, Turnstile), so fill-mode "unchallenged" leaves those out. The hand-submitted postings show them, and the results list which fills loaded a challenge widget.
+
+**Personal data.** Screenshots show what was filled in: your name, email, phone and résumé file name. They stay under `data/spike/` (git-ignored). Records keep URLs without their query strings.
+
+**Use PowerShell or Windows Terminal.** Under Git Bash without winpty, the terminal is not interactive and the script cannot pause for you. It warns when that happens.
 
 ## Running it
 
@@ -34,7 +42,7 @@ The browser can never reach Clearlist itself (`127.0.0.1:4318` and `localhost:43
    ```powershell
    node scripts/spike/apply-spike.mjs --postings postings.json --profile $env:USERPROFILE\spike-profile.json --watching
    ```
-   The terminal tells you when to look and waits for Enter. Results go to `data/spike/<date>/`, which git ignores.
+   The terminal tells you when to look and waits for Enter. Results go to `data/spike/<date>/`, which git ignores. A second batch on the same day needs `--out data/spike/<date>-2`, so the emails you recorded are not overwritten.
 4. When a confirmation email arrives (or 24 hours pass without one), record it. `3` is the posting's number in `results.md`:
    ```powershell
    node scripts/spike/apply-spike.mjs --results data/spike/2026-12-03 --email 3 yes
