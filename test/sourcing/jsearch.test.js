@@ -293,3 +293,17 @@ test("an employer's own talent. or careers. subdomain is not mistaken for an agg
   assert.deepEqual(resolveEmployerPosting({ employer_website: 'https://www.google.com', apply_options: [{ apply_link: 'https://careers.google.com/jobs/1' }] }), { state: 'employer_posting', url: 'https://careers.google.com/jobs/1', ats: null });
   assert.deepEqual(resolveEmployerPosting({ employer_website: 'https://acme.com', apply_options: [{ apply_link: 'https://www.talent.com/view?id=1' }] }), { state: 'employer_posting_not_found' });
 });
+
+test('search-v2 leaves employer_website empty: a domain named after the employer is its own posting', async () => {
+  const { namedAfter } = await import('../../server/sourcing/jsearch.js');
+  for (const [domain, name] of [['childrens', "Children's Health"], ['christushealth', 'CHRISTUS Health'], ['ecuhealth', 'ECU Health Medical Center'], ['acmecareers', 'Acme Corp'], ['texashealth', 'Texas Health Resources']]) {
+    assert.equal(namedAfter(domain, name), true, `${domain} / ${name}`);
+  }
+  for (const [domain, name] of [['texasjobsnow', 'Texas Health Resources'], ['children', "Children's Health"], ['health', 'The Health Group'], ['abc', 'ABC Inc'], ['jobleads', 'Bright Vision Technologies'], ['', 'Acme']]) {
+    assert.equal(namedAfter(domain, name), false, `${domain} / ${name}`);
+  }
+  const item = (link, employer) => ({ employer_name: employer, employer_website: null, job_apply_link: link, apply_options: [{ publisher: 'x', apply_link: link, is_direct: true }] });
+  assert.deepEqual(resolveEmployerPosting(item('https://jobsearch.childrens.com/job/123', "Children's Health")), { state: 'employer_posting', url: 'https://jobsearch.childrens.com/job/123', ats: null });
+  assert.equal(resolveEmployerPosting(item('https://www.jobleads.com/us/job/1', 'Jobleads Health')).state, 'employer_posting_not_found', 'an aggregator never counts, whatever the name');
+  assert.equal(resolveEmployerPosting(item('https://www.remotefront.com/jobs/1', 'RTX')).state, 'employer_posting_not_found', 'is_direct alone is not trusted');
+});

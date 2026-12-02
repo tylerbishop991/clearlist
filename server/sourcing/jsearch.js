@@ -45,7 +45,9 @@ export const QUERIES = [
 // Job boards and aggregators, by registrable name: a link on one is never the employer's own posting
 // (unless the aggregator is the employer). Matching the registrable name, not any label, keeps
 // an employer's own talent.acme.com or careers.acme.com.
-const AGGREGATORS = new Set(['linkedin', 'indeed', 'glassdoor', 'ziprecruiter', 'monster', 'simplyhired', 'dice', 'careerbuilder', 'talent', 'jooble', 'adzuna', 'lensa', 'builtin', 'snagajob', 'salary', 'bebee', 'jobright', 'learn4good', 'whatjobs', 'jobleads', 'careerjet', 'recruit', 'tallo', 'tealhq', 'theladders', 'hiring', 'wellfound', 'startup', 'remoterocketship', 'himalayas', 'google', 'jobs2careers', 'mediabistro', 'clearancejobs', 'usajobs', 'workingnomads', 'weworkremotely', 'flexjobs', 'virtualvocations', 'ycombinator', 'otta', 'levels', 'jobilize', 'jobgether', 'ladders', 'getwork', 'jobtarget', 'efinancialcareers', 'governmentjobs', 'higheredjobs', 'nexxt', 'resume-library', 'joblist', 'talentify', 'jobcase', 'myjobhelper', 'careerbliss']);
+const AGGREGATORS = new Set(['linkedin', 'indeed', 'glassdoor', 'ziprecruiter', 'monster', 'simplyhired', 'dice', 'careerbuilder', 'talent', 'jooble', 'adzuna', 'lensa', 'builtin', 'snagajob', 'salary', 'bebee', 'jobright', 'learn4good', 'whatjobs', 'jobleads', 'careerjet', 'recruit', 'tallo', 'tealhq', 'theladders', 'hiring', 'wellfound', 'startup', 'remoterocketship', 'himalayas', 'google', 'jobs2careers', 'mediabistro', 'clearancejobs', 'usajobs', 'workingnomads', 'weworkremotely', 'flexjobs', 'virtualvocations', 'ycombinator', 'otta', 'levels', 'jobilize', 'jobgether', 'ladders', 'getwork', 'jobtarget', 'efinancialcareers', 'governmentjobs', 'higheredjobs', 'nexxt', 'resume-library', 'joblist', 'talentify', 'jobcase', 'myjobhelper', 'careerbliss', 'remotefront', 'energyjobline', 'dailyremote', 'jobsora', 'jobvertise', 'womenforhire']);
+// exclude_job_publishers is not used: Google drops excluded listings after choosing its 10, so a
+// request came back with 1 result instead of 10 (checked live, 2026-12-02).
 const isAggregator = (host, employerLabel) => {
   const label = domainLabel(host);
   return AGGREGATORS.has(label) && label !== employerLabel;
@@ -151,8 +153,10 @@ const hostOf = (u) => {
  *  { state: 'board', url, ats, boardKey }       an employer board Clearlist reads
  *  { state: 'employer_posting', url, ats }      the employer's own ATS or site (ats may be null)
  *  { state: 'employer_posting_not_found' }      only aggregator links
- * A link counts when it is on a known ATS, or on the employer's own website (same registrable
- * name). `is_direct` alone is not trusted: aggregators mark their own apply pages direct.
+ * A link counts when it is on a known ATS, on the employer's own website (same registrable name), or,
+ * since /search-v2 leaves employer_website empty, on a domain named after the employer
+ * (jobsearch.childrens.com for "Children's Health"). `is_direct` alone is not trusted: aggregators
+ * mark their own apply pages direct.
  */
 export function resolveEmployerPosting(item) {
   const links = [...(Array.isArray(item?.apply_options) ? item.apply_options : []).map((o) => o?.apply_link), item?.job_apply_link]
@@ -166,12 +170,33 @@ export function resolveEmployerPosting(item) {
     if (d && !own) own = { state: 'employer_posting', url, ats: d.ats };
   }
   if (own) return own;
-  if (label) {
-    for (const url of links) {
-      if (domainLabel(hostOf(url)) === label) return { state: 'employer_posting', url, ats: null };
-    }
+  for (const url of links) {
+    const host = domainLabel(hostOf(url));
+    if (isAggregator(hostOf(url), label)) continue;
+    if ((label && host === label) || namedAfter(host, item?.employer_name)) return { state: 'employer_posting', url, ats: null };
   }
   return { state: 'employer_posting_not_found' };
+}
+
+// Words that say nothing about which employer it is.
+const GENERIC_WORDS = new Set(['the', 'inc', 'llc', 'ltd', 'corp', 'corporation', 'company', 'group', 'holdings', 'international', 'services', 'solutions', 'technologies', 'technology', 'systems', 'health', 'healthcare', 'university', 'college', 'bank', 'financial', 'global', 'staffing', 'consulting', 'partners']);
+const squash = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]/g, '');
+
+/**
+ * True when a domain's registrable name is the employer's name: "childrens" for "Children's Health",
+ * "christushealth" for "CHRISTUS Health". At least 4 letters, and a generic first word never counts.
+ */
+export function namedAfter(domainName, employerName) {
+  const d = squash(domainName);
+  if (d.length < 4) return false;
+  const words = String(employerName || '').toLowerCase().normalize('NFKD').split(/[^a-z0-9']+/).map((w) => w.replace(/'/g, '')).filter(Boolean);
+  const first = words.find((w) => !GENERIC_WORDS.has(w));
+  if (!first) return false;
+  const whole = squash(words.join(''));
+  // The domain is the name or its start ("childrens", "christushealth"), or the name plus a word
+  // ("acmecareers"); "texasjobsnow" is not "Texas Health".
+  const core = squash(words.filter((w) => !GENERIC_WORDS.has(w)).join(''));
+  return d.startsWith(first) && (whole.startsWith(d) || d.startsWith(core));
 }
 
 /** "Plano, TX" / "Remote" / "Toronto, ON, CA" from a feed item's place fields. */
