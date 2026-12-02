@@ -12,6 +12,7 @@ import { createLogger } from './log.js';
 import { openStore } from './store.js';
 import { loadSeeds } from './seeds.js';
 import { runPipeline } from './pipeline.js';
+import { withFoundBoards } from './finder.js';
 import { dataPath } from '../config.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -47,6 +48,8 @@ if (store.schema.applied.length) logger.info('store migrated', store.schema);
 if (store.schema.ahead) logger.warn('store schema is newer than this release', store.schema);
 
 let employers = loadSeeds(values.seeds);
+// Boards scripts/find-boards.mjs found for DFW employers whose careers pages led nowhere readable.
+if (!national) employers = withFoundBoards(employers, path.join(root, 'data', 'seeds', 'found-boards.json'));
 if (values.only) {
   const want = new Set(values.only.split(',').map((s) => s.trim()));
   employers = employers.filter((e) => want.has(e.slug));
