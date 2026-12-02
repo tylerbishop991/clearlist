@@ -82,7 +82,7 @@ test('rejection reasons and near-misses', async () => {
   assert.equal(rejectionFor('Pastry Chef').reason, 'no target role family');
 });
 
-test('wider families: implementation, integration, application analyst, production and operations engineers', () => {
+test('wider families: implementation, integration and application analysts, IT operations engineers', () => {
   const cases = {
     // Real titles the title filter used to reject (live store, 2026-11-21 to 12-02).
     'Integration Engineer 4 IBM MQ': 'app_support',
@@ -92,12 +92,9 @@ test('wider families: implementation, integration, application analyst, producti
     'Microsoft Applications Administrator': 'app_support',
     'Senior Application Analyst': 'app_support',
     'Technical Implementation Specialist': 'app_support',
-    'Operations Engineer, BizTech': 'sre_devops',
     'Technical Operations Engineer': 'sre_devops',
     'Data Center Operations Engineer': 'sre_devops',
-    'Senior Production Engineer - Realtime Products': 'sre_devops',
     'Product Support Analyst': 'tech_support',
-    'Operations Support Analyst 2': 'tech_support',
     'Production Support Analyst': 'app_support',
     // Already matched before; kept as a guard.
     'Integration Test Engineer': 'qa_test',
@@ -147,7 +144,6 @@ test('wide phrases never take a title from a core family, and skip plant, hardwa
     'Application Analyst - Epic Beaker',
     'Application Analyst II (EHR)',
     'Application Administrator - Cerner',
-    'Workday Integration Engineer 3 Finance',
     'Application Analyst - Oracle Financials',
     'Global AV Events and Production Engineer',
     'Production Engineer, AD / ADAS',
@@ -197,5 +193,31 @@ test('re-review regressions: domain words only bar the wide pass, and the wide e
     'Integration Engineer - Automotive',
     'Integration Engineer (Aerospace)',
     'Defense Systems Integration Engineer',
+  ]) assert.equal(classifyRole(title).family, null, title);
+});
+
+test('third review: bare production/operations engineers are plant work; industry words name the customer for engineers', () => {
+  const families = {
+    'Implementation Engineer - Mortgage Software': 'app_support',
+    'Integration Engineer - Banking APIs': 'app_support',
+    'Integration Engineer - Claims Platform': 'app_support',
+    'Integration Engineer - Workday': 'app_support',
+    'Integration Engineer - Identity and Security': 'app_support',
+    'Software Implementation Engineer - Utilities': 'app_support',
+    'Data Center Operations Engineer - Rack and Stack': 'sre_devops',
+    'Cloud Operations Engineer': 'sre_devops',
+    'Software Test Engineer - RTL Design Tools': 'qa_test',
+    'Product Support Analyst': 'tech_support',
+  };
+  for (const [title, family] of Object.entries(families)) assert.equal(classifyRole(title).family, family, title);
+  for (const title of [
+    'Production Engineer II', 'Senior Production Engineer', 'Assembly Production Engineer', 'Production Engineer - PCBA',
+    'Wellsite Production Engineer', 'Reservoir Production Engineer', 'Operations Engineer - Distribution Center',
+    'Logistics Operations Engineer', 'Mining Operations Engineer', 'Process Operations Engineer', 'Television Production Engineer',
+    'Business Operations Engineer', 'Revenue Operations Engineer', 'SOC Operations Engineer', 'Cyber Operations Engineer',
+    'Radiant Application Analyst', 'Application Analyst - Cupid', 'Application Analyst - Ambulatory', 'Lab Application Analyst',
+    'Application Administrator - UKG', 'Application Analyst - SuccessFactors', 'Application Analyst - PeopleSoft',
+    'Applications Analyst - Hyperion', 'Integration Engineer - Medical Devices', 'Operations Support Analyst - Treasury',
+    'Product Support Analyst (Fraud)', 'Test Integration Engineer', 'RTL Design Engineer, Networking / NoC',
   ]) assert.equal(classifyRole(title).family, null, title);
 });

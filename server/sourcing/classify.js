@@ -13,18 +13,21 @@ export const ROLE_FAMILIES = [
 ];
 
 // Titles that are the target work under another name. Tried only after every core family, so
-// "IT Operations Engineer" stays it_ops and "QA Integration Engineer" stays qa_test. A bare
-// "Implementation Consultant/Specialist" is often a sales-side onboarding role, and a bare
-// "Support Analyst" is often credit or billing support, so both need a qualifier.
+// "IT Operations Engineer" stays it_ops and "QA Integration Engineer" stays qa_test. Each phrase has
+// its own look-alikes: for engineers the industry word usually names the customer ("Implementation
+// Engineer - Mortgage Software" is the target work), so only physical engineering is left out; for
+// analysts and administrators it names the system they run (Epic, PeopleSoft, payroll), so domain
+// systems are left out. A bare "Production/Operations Engineer" is mostly plant, oil-field or
+// logistics work, a bare "Implementation Consultant/Specialist" is often sales-side onboarding, and
+// a bare or "Operations" "Support Analyst" is often back-office support, so all need a qualifier.
+const PHYSICAL_ENGINEERING = /\b(plant|power plant|power systems|grid|utility|water|wastewater|refinery|petroleum|oil|gas|upstream|drilling|well(site)?|reservoir|completions|mining|broadcast|audio|television|tv|av|live events?|flight|rail|airline|satellite|spacecraft|mission|wind|solar|molding|plastics|pharma|stationary|vehicle|payload|weapons?|robotics|controls|packaging|powertrain|ran|5g|lte|optical|firmware|yield|semiconductor|ev|adas|hv|battery|silicon|photonics?|propulsion|asic|fpga|rtl|pcba?|composites|assembly|process integration|module integration|device integration|medical devices?|systems integration|test integration|field|automotive|aerospace|defen[cs]e|manufacturing|distribution center|fulfillment|logistics)\b/i;
+const DOMAIN_SYSTEMS = /\b(epic|cerner|meditech|ehr|emr|pacs|beaker|radiant|cupid|ambulatory|inpatient|optime|willow|beacon|health information|clinical|imaging|lab|laboratory|radiology|revenue cycle|hcm|hris|payroll|kronos|ukg|workday|successfactors|peoplesoft|hyperion|sap fico|finance|financials?|accounting|treasury|benefits|fraud|mortgage|loan|credit|banking|claims?)\b/i;
 const WIDE_FAMILIES = [
-  ['app_support', /\b(implementation|integrations?) engineer\b|\btechnical implementation (specialist|consultant|analyst|engineer)\b|\bapplications? (analyst|administrator)\b/i],
-  ['sre_devops', /\b(production|operations) engineer\b/i],
-  ['tech_support', /\b(production|product|technical|application|operations) support analyst\b/i],
+  ['app_support', /\b(implementation|integrations?) engineer\b|\btechnical implementation (specialist|consultant|analyst|engineer)\b/i, PHYSICAL_ENGINEERING],
+  ['app_support', /\bapplications? (analyst|administrator)\b/i, DOMAIN_SYSTEMS],
+  ['sre_devops', /\b(technical|tech|saas|cloud|platform|infrastructure|data ?center|it|site|systems?|software|biztech|ai|ml) operations engineer\b/i, PHYSICAL_ENGINEERING],
+  ['tech_support', /\b(production|product|technical|application) support analyst\b/i, DOMAIN_SYSTEMS],
 ];
-// Plant, hardware, broadcast, field and security engineering that reuses those phrases, and analysts
-// of domain systems (clinical, imaging, HR, payroll, finance) whichever word comes first. These apply
-// to the wide pass only, so "Help Desk Analyst - Payroll Systems" still matches its core family.
-const WIDE_EXCLUDE = /\b(plant|power plant|power systems|grid|utility|utilities|water|wastewater|refinery|petroleum|oil|gas|upstream|drilling|broadcast|audio|video|av|live events?|flight|rail|airline|satellite|spacecraft|mission|wind|solar|molding|plastics|food|pharma|hotel|building|stationary|hardware|rack|vehicle|payload|weapons?|robotics|controls|packaging|powertrain|ran|5g|lte|optical|firmware|yield|semiconductor|ev|adas|hv|battery|silicon|photonics?|propulsion|asic|fpga|rtl|process integration|module|device integration|systems integration|field|automotive|aerospace|defen[cs]e|security|mortgage|loan|credit|banking|claims?|epic|cerner|meditech|ehr|emr|pacs|beaker|clinical|imaging|lab systems?|laboratory|radiology|revenue cycle|hcm|hris|payroll|kronos|workday|sap fico|finance|financials?|accounting)\b/i;
 
 // Titles that look like a family match but are out of scope for this candidate.
 const EXCLUDE_TITLE = new RegExp([
@@ -32,7 +35,7 @@ const EXCLUDE_TITLE = new RegExp([
   '\\b(director|vice president|vp|head of|chief|manager|principal|distinguished|architect|supervisor|managing director|superintendent)\\b',
   '^md\\b',
   // Engineering disciplines and trades whose titles reuse "support engineer", "systems", "test".
-  '\\b(construction|mechanical|electrical|civil|structural|chemical|manufacturing|maintenance technician|facilities|hvac|welding|welder|environmental|biomedical|avionics|aircraft|flight test|test pilot|hardware test|rf test|pcb|semiconductor process|process engineer|field service|rtl design|asic design|fpga design|silicon (design|validation))\\b',
+  '\\b(construction|mechanical|electrical|civil|structural|chemical|manufacturing|maintenance technician|facilities|hvac|welding|welder|environmental|biomedical|avionics|aircraft|flight test|test pilot|hardware test|rf test|pcb|semiconductor process|process engineer|field service|rtl design engineer|asic design|fpga design|silicon (design|validation))\\b',
   // Business-system analyst roles that need domain expertise (HR, payroll, finance, clinical).
   '\\b(hr|hris|human resources|payroll|finance|financial|accounting|benefits|tax|treasury|procurement|supply chain|clinical|ehr|epic|revenue cycle|actuarial)\\b[^,]*\\b(analyst|specialist|engineer|administrator)\\b',
   '\\b(sales|account executive|recruit(er|ing)|marketing|legal|attorney|paralegal)\\b',
@@ -51,10 +54,8 @@ export function classifyRole(title) {
   for (const [family, re] of ROLE_FAMILIES) {
     if (re.test(t)) return { family, excluded: false, reason: null };
   }
-  if (!WIDE_EXCLUDE.test(t)) {
-    for (const [family, re] of WIDE_FAMILIES) {
-      if (re.test(t)) return { family, excluded: false, reason: null };
-    }
+  for (const [family, re, lookalike] of WIDE_FAMILIES) {
+    if (re.test(t) && !lookalike.test(t)) return { family, excluded: false, reason: null };
   }
   return { family: null, excluded: true, reason: 'no target role family' };
 }
