@@ -73,3 +73,23 @@ test('a validated board becomes a national seed the national pass accepts', () =
   fs.writeFileSync(file, JSON.stringify({ employers: [seed] }));
   assert.deepEqual(loadSeeds(file), [seed]);
 });
+
+test('boards already loaded from an earlier seed list stay candidates; DFW boards do not', async () => {
+  const { openStore } = await import('../../server/sourcing/store.js');
+  const { dfwBoards } = await import('../../server/sourcing/national-seeds.js');
+  const store = openStore(':memory:');
+  const dfw = store.upsertEmployer({ slug: 'acme', name: 'Acme', provenance: { source: 'wikipedia' } });
+  const nat = store.upsertEmployer({ slug: 'gh-beta', name: 'beta', provenance: { source: 'national', via: ['feashliaa'] } });
+  store.upsertBoard(dfw, { ats: 'greenhouse', boardKey: 'Acme', url: null, supported: true, discoveredVia: 'test' });
+  store.upsertBoard(nat, { ats: 'greenhouse', boardKey: 'beta', url: null, supported: true, discoveredVia: 'seed-hint' });
+  assert.deepEqual([...dfwBoards(store.db)], ['greenhouse|acme']);
+});
+
+test('a CSV with a byte-order mark still parses; Workday chooses its own searches', async () => {
+  assert.equal(parseLastRound('﻿ats_vendor,company_name,board_slug\nlever,Acme,acme').length, 1);
+  let opts;
+  await checkBoard({ ats: 'workday', boardKey: 'a|wd1|b' }, { http: {}, adapters: { workday: { fetchJobs: async (k, o) => { opts = o; return { jobs: [], total: 0 }; } } } });
+  assert.equal(opts.queries, undefined);
+  assert.equal(opts.maxPages, undefined);
+  assert.equal(opts.maxDetails, 0);
+});

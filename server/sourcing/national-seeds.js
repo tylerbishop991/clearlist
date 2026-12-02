@@ -57,7 +57,9 @@ export function splitCsvLine(line) {
 
 /** Candidates from the LastRound CSV. Rows for ATSs Clearlist cannot read are left out. */
 export function parseLastRound(csv) {
-  const lines = String(csv || '').split(/\r?\n/).filter(Boolean);
+  // One row per line: no board slug or vendor holds a line break, so a quoted name with one only
+  // costs that row. A byte-order mark (Excel, some exports) is dropped.
+  const lines = String(csv || '').replace(/^\uFEFF/, '').split(/\r?\n/).filter(Boolean);
   const head = splitCsvLine(lines.shift() || '');
   const col = (n) => head.indexOf(n);
   const [a, n, s] = [col('ats_vendor'), col('company_name'), col('board_slug')];
@@ -95,9 +97,19 @@ export function mergeCandidates(...lists) {
 export async function checkBoard(c, { http, adapters = SEED_ADAPTERS, logger = null }) {
   const adapter = adapters[c.ats];
   if (!adapter) throw new Error(`no reader for ${c.ats}`);
-  const { jobs, total } = await adapter.fetchJobs(c.boardKey, { http, company: c.name || c.boardKey, logger, maxDetails: 0, content: false, queries: ['support'], maxPages: 1 });
+  // Workday picks its own searches: one when its sitemap lists the whole board, more without one.
+  const { jobs, total } = await adapter.fetchJobs(c.boardKey, { http, company: c.name || c.boardKey, logger, maxDetails: 0, content: false });
   const eligible = jobs.filter((j) => ELIGIBLE.has(j.locClass) && !classifyRole(j.title).excluded && j.roleFamily);
   return { total, eligible: eligible.length, sampleUrl: eligible[0]?.url || null };
+}
+
+/**
+ * "ats|boardkey" (lower case) of every board a DFW employer holds and has not retired. National
+ * employers' boards are left out: they came from an earlier seed list and must stay in the next one.
+ */
+export function dfwBoards(db) {
+  return new Set(db.prepare(`SELECT lower(b.ats || '|' || b.board_key) AS k FROM employer_boards b JOIN employers e ON e.id = b.employer_id
+    WHERE b.status <> 'retired' AND e.provenance NOT LIKE '%"source":"national"%'`).all().map((r) => r.k));
 }
 
 /** The national employer slug for a board: prefixed by ATS, so it never equals a DFW employer's slug. */

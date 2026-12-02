@@ -7,13 +7,14 @@
 // The lists are downloaded by hand once (see docs/MORE-JOBS-PLAN.md, D9) and never committed.
 // --limit caps the boards checked this run; run it again to continue where it stopped.
 // --write turns the state file into the seed list (best boards first, at most --max-seeds).
+// A result is kept until the state file is deleted: a board with no eligible job is not checked again.
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { DatabaseSync } from 'node:sqlite';
 import { createHttpClient } from '../server/sourcing/http.js';
-import { takenBoards, isTransient } from '../server/sourcing/finder.js';
-import { SEED_ADAPTERS, SOURCES, parseFeashliaa, parseLastRound, mergeCandidates, checkBoard, toSeed } from '../server/sourcing/national-seeds.js';
+import { isTransient } from '../server/sourcing/finder.js';
+import { SEED_ADAPTERS, SOURCES, dfwBoards, parseFeashliaa, parseLastRound, mergeCandidates, checkBoard, toSeed } from '../server/sourcing/national-seeds.js';
 import { dataPath, repoRoot } from '../server/config.js';
 
 const { values } = parseArgs({
@@ -36,11 +37,22 @@ for (const a of wanted) if (!SEED_ADAPTERS[a]) throw new Error(`unknown ATS "${a
 const lists = [];
 if (values.feashliaa) {
   for (const ats of wanted) {
-    const file = path.join(values.feashliaa, `${ats}.json`);
-    if (fs.existsSync(file)) lists.push(parseFeashliaa(ats, JSON.parse(fs.readFileSync(file, 'utf8'))));
+    // Either a copy named <ats>.json or the upstream repo's data/<ats>_companies.json.
+    const file = [`${ats}.json`, `${ats}_companies.json`, path.join('data', `${ats}_companies.json`)].map((n) => path.join(values.feashliaa, n)).find((f) => fs.existsSync(f));
+    if (!file) {
+      console.error(`warning: no feashliaa list for ${ats} in ${values.feashliaa}`);
+      continue;
+    }
+    const list = parseFeashliaa(ats, JSON.parse(fs.readFileSync(file, 'utf8')));
+    console.error(`feashliaa ${ats}: ${list.length} candidates`);
+    lists.push(list);
   }
 }
-if (values.lastround) lists.push(parseLastRound(fs.readFileSync(values.lastround, 'utf8')).filter((c) => wanted.includes(c.ats)));
+if (values.lastround) {
+  const list = parseLastRound(fs.readFileSync(values.lastround, 'utf8')).filter((c) => wanted.includes(c.ats));
+  console.error(`lastround: ${list.length} candidates`);
+  lists.push(list);
+}
 // Boards on both lists first: two sources agreeing makes a live board likelier.
 const candidates = mergeCandidates(...lists).sort((a, b) => b.via.length - a.via.length);
 
@@ -60,7 +72,8 @@ if (fs.existsSync(values.state)) {
 }
 
 const db = new DatabaseSync(values.db, { readOnly: true });
-const taken = new Set([...takenBoards(db)].map((k) => k.toLowerCase()));
+// Boards DFW employers read. Boards of national employers (an earlier seed list) stay in.
+const taken = dfwBoards(db);
 db.close();
 
 let todo = candidates.filter((c) => !taken.has(idOf(c)) && (!results.has(idOf(c)) || results.get(idOf(c)).transient));
@@ -68,6 +81,8 @@ if (values.limit) todo = todo.slice(0, Number(values.limit));
 console.error(`${candidates.length} candidates, ${taken.size} boards already in the store, ${results.size} checked before; checking ${todo.length}`);
 
 const http = createHttpClient({});
+// A line cut short by a crash is ended first, so the next result is not glued onto it.
+if (fs.existsSync(values.state) && fs.statSync(values.state).size > 0 && !fs.readFileSync(values.state, 'utf8').endsWith('\n')) fs.appendFileSync(values.state, '\n');
 const out = fs.createWriteStream(values.state, { flags: 'a' });
 const report = { checked: 0, kept: 0, gone: 0, retry: 0 };
 // One worker per ATS: each API host is paced by the client, so this only overlaps hosts.
@@ -100,7 +115,10 @@ if (values.write) {
   const employers = [];
   for (const r of kept) {
     const seed = toSeed(r, r, r.at);
-    if (seen.has(seed.slug)) continue;
+    if (seen.has(seed.slug)) {
+      console.error(`slug ${seed.slug} already used, left out: ${r.id}`);
+      continue;
+    }
     seen.add(seed.slug);
     employers.push(seed);
     if (employers.length >= max) break;
