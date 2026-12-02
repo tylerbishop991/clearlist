@@ -39,8 +39,57 @@ Signed off by Fable on 2026-12-02. That covers WI-0 to WI-6 and WI-G. WI-7 to WI
 |---|---|---|
 | WI-0 Funnel report | `sourcing/funnel-report` | Built, reviewed, findings fixed |
 | WI-1 Location fix | `sourcing/location-fix` | Built, reviewed twice, findings fixed; golden diff clean |
-| WI-2 Title families | `sourcing/title-families` | Built, reviewed twice, findings fixed |
-| WI-G and later | | Not started |
+| WI-2 Title families | `sourcing/title-families` | Built, reviewed three times, findings fixed |
+| WI-G Stale-read guard | `sourcing/stale-guard` | Built, reviewed, findings fixed |
+| WI-3 Lean national pass | `sourcing/national-boards` | Built, reviewed, findings fixed; no seed list yet (waits on D8 or D9) |
+| WI-R globalwork.ai research | (this document) | Done; see "Replicating globalwork.ai's supply" |
+| WI-F Board finder | `sourcing/board-finder` (on top of WI-3) | Built; live run done, see the report |
+| WI-4 to WI-10 | | Not started |
+
+## Replicating globalwork.ai's supply (added 2026-12-02 at Tyler's request)
+
+Tyler asked to copy globalwork.ai's job supply as closely as the rules allow, instead of closing the gap one job at a time. The research used only globalwork.ai's public pages, terms, privacy policy and blog, plus the public documentation of job-data providers. Every claim has a source URL in the research notes; some are marked unverified.
+
+### What globalwork.ai does
+
+- **It has no special source.** Its claims don't agree with each other ("500k+ jobs", "70,000+ job sources", "we scan 1000+ job sources every day").
+- **It hides where its jobs come from.**
+  - Job pages carry no apply link, and their structured data points back to globalwork.ai itself.
+  - Applying goes through its own paid auto-apply.
+  - Its privacy policy asks for Gmail access to read ATS verification codes.
+- **Its company data comes from Crustdata.** Every company logo is served from Crustdata's storage. That its jobs come from Crustdata too is likely but unverified.
+  - Crustdata's job index holds about 48.7M listings.
+  - About 94% of them are LinkedIn postings.
+  - The rest are ordinary ATS boards: Workday, SmartRecruiters, Greenhouse, Workable, Lever, iCIMS, Ashby and Rippling.
+- **A sampled job traced back to a plain ATS posting.** It was live on the employer's public Workable board.
+- **Its own site is off-limits.** robots.txt says `Disallow: /` for everything but its marketing pages and sitemaps, and its terms ban automated retrieval. Clearlist must never read it.
+
+**Conclusion:** globalwork's "hard-to-find" jobs are ordinary postings from thousands of employers outside any one person's watch list, mostly by way of LinkedIn. The legal equivalent has two parts:
+
+1. **Many more employer boards** on the ATSs Clearlist already reads.
+2. **A licensed, keyed feed** for the employers whose ATS has no public API (iCIMS, Taleo, SuccessFactors) and for LinkedIn and Indeed listings.
+
+### What this plan does about it
+
+**Done in this round (free, no key, robots-clean):**
+
+- **WI-F Board finder.** It covers the 279 DFW employers whose careers pages led to nothing readable.
+  - It tries Greenhouse, Lever, Ashby, Workable and Breezy under the company's name and website label.
+  - It keeps a board only when the board lists a job in DFW or Texas.
+  - Clearlist already has readers for Workable, Rippling and Breezy.
+- **WI-3 Lean national pass.** It is ready to read thousands of national boards as soon as a seed list exists.
+
+**Blocked on a decision or on spending:**
+
+| Option | What it adds | Cost | Blocker | Recommendation |
+|---|---|---|---|---|
+| **JSearch (Google for Jobs data, RapidAPI)** | Big DFW employers on iCIMS, Taleo and SuccessFactors, plus LinkedIn and Indeed listings. `apply_options` with `is_direct` gives the employer's own link and new ATS slugs. | Free: about 200 requests a month. Pro: $25 a month for 10k. Prices partly unverified. | Account signup (Tyler only); spending | **First choice.** Start on the free tier, then Pro if the trial adds 20 or more matches a week. |
+| **Fantastic.jobs Active Jobs DB** | The closest licensed copy of globalwork's supply: 60 ATSs and 275k+ career sites polled hourly, with career-site URLs | $45 a month; 14-day trial | Signup; spending | Only if the free paths plus JSearch fall short. Measure the new matches during the trial before paying. |
+| **Adzuna API** | US aggregator; personal job search is explicitly allowed | Free key, already in the Resume Copilot `.env` | `api.adzuna.com/robots.txt` says `Disallow: /` (D1) | Yes under the D1 keyed-API exception, as leads only, matched to employer postings (WI-9). |
+| **Common Crawl index** | Slugs for thousands of Greenhouse, Ashby and Workday boards | Free | The index hosts say `Disallow: /` for crawlers but welcome API use (D8). This run's permission check blocked a probe, so nothing was fetched. | Yes, for the one-off discovery script only. |
+| **Published slug lists** (feashliaa about 95k slugs across 20+ ATSs; LastRound for Greenhouse, Lever and Ashby) | National seed list for WI-3 without Common Crawl | Free; personal use allowed (check each licence) | Downloading a third-party file needs Tyler's OK (D9) | Yes: download once, validate each slug against the live API, keep boards with DFW or US-remote roles. |
+| Crustdata, Coresignal, TheirStack | Mostly LinkedIn data | B2B pricing | — | Skip: JSearch covers the same for less. |
+| Apify LinkedIn and Indeed scrapers, Careerjet, Jooble, scraping globalwork.ai | — | — | Terms or robots.txt | Never. |
 
 ## Funnel baseline (2026-12-02 snapshot)
 
@@ -215,9 +264,9 @@ No job that was shown, saved or applied to changed class.
 
 ### WI-2 Title families (built)
 
-**Gain:** modest. Of 12 days of rejected titles, 56 distinct titles now match, 8 of them in DFW or US-remote. Integration titles often fail on seniority or score.
+**Gain:** modest. Of 12 days of rejected titles, 45 distinct titles now match, 7 of them in DFW or US-remote. Integration titles often fail on seniority or score.
 
-**Files:** `server/sourcing/classify.js` (`WIDE_FAMILIES`, `WIDE_EXCLUDE` and `EXCLUDE_TITLE`) and `test/sourcing/classify.test.js`.
+**Files:** `server/sourcing/classify.js` (`WIDE_FAMILIES`, `PHYSICAL_ENGINEERING`, `DOMAIN_SYSTEMS` and `EXCLUDE_TITLE`) and `test/sourcing/classify.test.js`.
 
 **Filter changes:** the core families are unchanged. A second pass runs only when no core family matched. It adds these titles:
 
@@ -225,17 +274,16 @@ No job that was shown, saved or applied to changed class.
   - implementation or integration(s) engineer;
   - technical implementation specialist, consultant, analyst or engineer;
   - application(s) analyst or administrator.
-- **sre_devops:** production engineer and operations engineer.
-- **tech_support:** support analyst with a qualifier (production, product, technical, application or operations).
+- **sre_devops:** operations engineer with an IT qualifier (technical, SaaS, cloud, platform, infrastructure, data center, IT, site, systems, software).
+- **tech_support:** support analyst with a qualifier (production, product, technical or application).
 
-**What the second pass skips:**
+**What the second pass skips** (three reviews shaped this):
 
-- plant, power, broadcast, vehicle, hardware, semiconductor, firmware and systems-integration look-alikes;
-- lending and claims look-alikes;
-- security operations;
-- analysts of domain systems (Epic, Cerner, PACS, payroll, Workday HCM, finance), whichever word comes first.
+- **For engineers:** physical engineering only (plant, oil field, broadcast, vehicle, hardware, semiconductor, firmware, medical devices, systems integration, logistics, defense). An industry word there names the customer: "Implementation Engineer - Mortgage Software" is the target work.
+- **For analysts and administrators:** domain systems (Epic and its modules, Cerner, PACS, lab, UKG, PeopleSoft, Hyperion, payroll, finance, fraud, lending), whichever word comes first.
+- **A bare "Production Engineer" or "Operations Engineer":** mostly plant, oil-field or logistics work.
 
-Only RTL, ASIC and FPGA design and silicon design or validation are excluded for every family.
+Only "RTL design engineer", ASIC and FPGA design and silicon design or validation are excluded for every family.
 
 **Still out:**
 
@@ -269,7 +317,34 @@ Only RTL, ASIC and FPGA design and silicon design or validation are excluded for
 - A Greenhouse job last seen 4 days ago is kept.
 - A job hidden by location is never an optional check.
 
+### WI-F Board finder for unread DFW employers (built)
+
+**Gain:** DFW employers have the best rate of shown jobs per board (0.13 to 0.23), and 279 of the 510 have no readable board. Of those, 108 have only a careers sitemap with no jobs in it, and 93 have nothing at all.
+
+**Files:**
+
+- `server/sourcing/finder.js`
+- `scripts/find-boards.mjs` (`--db`, `--only`, `--limit`, `--write`)
+- `data/seeds/found-boards.json`
+- `server/sourcing/cli.js`, which merges the found boards as seed hints
+- `test/sourcing/finder.test.js`
+
+**How it works:**
+
+- **Keys tried:** the company name without legal suffixes, both joined and dashed, plus the website's first label. Keys under 4 characters are skipped.
+- **ATSs tried:** Greenhouse, Lever, Ashby, Workable and Breezy, all through the polite client.
+- **Accepted:** a board only when it lists a job in DFW or Texas.
+- **Retried later:** robots.txt blocks, 429s, 5xx errors and network failures.
+
+**Dead-link coverage:** found boards are ordinary seed-hint boards. They are read daily, and their jobs close like any other's.
+
 ### WI-3+4 Lean national pass with Greenhouse and Ashby discovery
+
+**Status (2026-12-02):**
+
+- **Built:** the lean pass (`cli.js --kind national`).
+- **Changed after review:** the employer that first holds a board keeps it. A DFW run therefore leaves a board a national employer already reads, so no job is re-keyed.
+- **Not built:** discovery. It needs Common Crawl (D8) or the published slug lists (D9). Until one is decided there is no `national-employers.json`, and the pass reads nothing.
 
 **Gain:** plan for 15 to 40 more shown jobs from about 1,500 boards. Use the legacy national boards' shown-per-board rate once the funnel report has it.
 
@@ -438,6 +513,9 @@ Build `compactClosedJobs` and run pruning and near-miss expiry only if the funne
 | D6 | Accept that national jobs hidden by location never appear on Filtered out? | Yes |
 | D7 | Keep national employers off the Companies page? | Yes |
 | D8 | Allow the one-off discovery script to query Common Crawl's index? See below. | Yes, for the discovery script only |
+
+| D9 | Download the published ATS slug lists once (feashliaa, LastRound) as the national seed list? Each slug is validated live before use. | Yes |
+| D10 | Sign up for JSearch (free tier first; Pro $25 a month) and Fantastic.jobs' 14-day trial ($45 a month after)? | JSearch yes; Fantastic.jobs only if needed |
 
 D8 in full: Common Crawl's index hosts (`index.commoncrawl.org` and `data.commoncrawl.org`) say `Disallow: /` in robots.txt. A comment in the same file says the rule is for crawlers and that API use and downloads are welcome.
 
