@@ -1,0 +1,30 @@
+{
+  "_comment": "Written by scripts/find-boards.mjs. Candidate boards for DFW employers, found under their own name on a keyless public job API and listing jobs in DFW. The DFW run uses only entries with \"approved\": true; remove or unapprove an entry to retire its board.",
+  "generatedAt": "2026-12-02T19:39:41.841Z",
+  "boards": [
+    {
+      "slug": "crunchyroll-llc",
+      "name": "Crunchyroll, LLC",
+      "ats": "greenhouse",
+      "boardKey": "crunchyroll",
+      "total": 86,
+      "dfwJobs": 15,
+      "sampleUrl": "https://boards.greenhouse.io/crunchyroll/jobs/8257915?gh_jid=8257915",
+      "foundAt": "2026-12-02T19:19:06.251Z",
+      "approved": true,
+      "approvedNote": "checked 2026-12-02: the board is the named DFW employer (DFW jobs, matching brand)"
+    },
+    {
+      "slug": "mizzen-main",
+      "name": "Mizzen+Main",
+      "ats": "greenhouse",
+      "boardKey": "mizzenandmain",
+      "total": 17,
+      "dfwJobs": 11,
+      "sampleUrl": "https://job-boards.greenhouse.io/mizzenandmain/jobs/4716768006",
+      "foundAt": "2026-12-02T19:28:36.566Z",
+      "approved": true,
+      "approvedNote": "checked 2026-12-02: the board is the named DFW employer (DFW jobs, matching brand)"
+    }
+  ]
+}
