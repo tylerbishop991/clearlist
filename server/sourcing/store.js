@@ -5,6 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { migrate } from '../db/migrations.js';
 import { APPLICATIONS_SQL, applicationsApi, inTransaction } from './applications.js';
+import { classifyLocation, classifyRole, seniorityOf } from './classify.js';
+import { dedupeKey } from './normalize.js';
 
 // Migration 1 is the schema as it stood before versioning. Every statement is IF NOT EXISTS, so a
 // store created before then upgrades to version 1 without any change.
@@ -236,6 +238,12 @@ export const MIGRATIONS = [
   { version: 7, name: 'job feeds', sql: JOB_FEEDS },
 ];
 
+/**
+ * ATSs whose posting pages are built by script, so a posting check often only learns that the page
+ * opened, not that the job is still there. Their jobs close only when a board read misses them.
+ */
+export const STALE_GUARD_ATS = ['workday', 'oracle_hcm', 'adp'];
+
 export function openStore(file) {
   if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
@@ -327,12 +335,13 @@ export function openStore(file) {
    * A complete read that would close half or more of the board's open jobs (5 or more) closes none
    * of the next-day closures: that is far likelier a bad read than a mass removal.
    * A job may carry `aliases`: other IDs the same posting goes by (Workday), so a read that names
-   * it differently finds the stored row. Returns { inserted, updated, closed, filtered, missing, held }.
+   * it differently finds the stored row. A `listOnly` job (Workday read without its detail page)
+   * only marks a row that has a description as seen. Returns { inserted, updated, closed, filtered, missing, held }.
    */
   function syncBoardJobs(employerId, ats, boardKey, jobs, seenAt = now(), { seen = [], complete = true } = {}) {
     let inserted = 0;
     let updated = 0;
-    const find = db.prepare('SELECT id, closed_at, closed_reason FROM sourced_jobs WHERE ats = ? AND board_key = ? AND external_id IN (SELECT value FROM json_each(?)) ORDER BY (external_id = ?) DESC, (closed_at IS NULL) DESC, id LIMIT 1');
+    const find = db.prepare('SELECT id, closed_at, closed_reason, title, location, is_remote, (LENGTH(description) > 0 OR location LIKE \'%;%\') AS detailed FROM sourced_jobs WHERE ats = ? AND board_key = ? AND external_id IN (SELECT value FROM json_each(?)) ORDER BY (external_id = ?) DESC, (closed_at IS NULL) DESC, id LIMIT 1');
     const event = db.prepare('INSERT INTO job_events (job_id, event, at) VALUES (?, ?, ?)');
     // A repost: the same role under a new ID after an earlier copy closed, or while it is missing
     // (taken down and posted again between two reads).
@@ -351,6 +360,20 @@ export function openStore(file) {
         last_seen_at = ?, closed_at = NULL, closed_reason = NULL, missing_since = NULL, missed_reads = 0
       WHERE id = ?
     `);
+    // A list-only job (read without its detail page) never overwrites the title, location,
+    // description, URL or posting date an earlier full read stored. What is derived from them is
+    // still worked out again, so classifier changes and a company rename reach the row.
+    const touch = db.prepare(`
+      UPDATE sourced_jobs SET company = ?, role_family = ?, seniority = ?, loc_class = ?, dedupe_key = ?,
+        posted_at = COALESCE(posted_at, ?),
+        last_seen_at = ?, closed_at = NULL, closed_reason = NULL, missing_since = NULL, missed_reads = 0
+      WHERE id = ?
+    `);
+    const touchRow = (row, j) => {
+      const role = classifyRole(row.title);
+      touch.run(j.company, role.family, seniorityOf(row.title), classifyLocation(row.location, { isRemote: Boolean(row.is_remote) }),
+        dedupeKey({ company: j.company, title: row.title, location: row.location }), j.postedAt, seenAt, row.id);
+    };
     db.exec('BEGIN');
     try {
       for (const j of jobs) {
@@ -364,7 +387,8 @@ export function openStore(file) {
           }
         }
         if (row) {
-          upd.run(...common, seenAt, row.id);
+          if (j.listOnly && row.detailed) touchRow(row, j);
+          else upd.run(...common, seenAt, row.id);
           // A filtered or removed (our posting check) job listed again is not the employer reposting it.
           // A removed one keeps check_state 'dead', so it stays off the pages until a check finds it live.
           if (row.closed_at && row.closed_reason !== 'filtered' && row.closed_reason !== 'removed') event.run(row.id, 'reopened', seenAt);
@@ -433,22 +457,40 @@ export function openStore(file) {
     });
   }
 
-  /** Open, eligible jobs, one row per dedupe key (the earliest-seen copy wins). */
-  function openJobs({ locClasses = ['dfw', 'remote_us'], maxAgeDays = 45, feedStaleDays = FEED_STALE_DAYS } = {}) {
+  /**
+   * Open, eligible jobs, one row per dedupe key (the earliest-seen copy wins; an employer board's copy
+   * wins over a job feed's copy).
+   * A job listed only on ATSs whose posting pages cannot confirm the job (STALE_GUARD_ATS) is left
+   * out when, for `staleDays`, no board read has listed it and its board has not been read
+   * successfully: its posting check can say "live" while the board read, the only thing that closes
+   * it, has not happened. A board that is read but only partly (Oracle and search-only Workday
+   * boards list their newest results) keeps its unlisted jobs; the slow closure handles those.
+   * Saved and applied jobs stay. `staleDays: 0` turns the guard off.
+   * A feed job's own posting is often on a host whose robots.txt forbids checking it (iCIMS, Taleo):
+   * it stays only while the feed keeps listing it (`feedStaleDays`), or once a check found it live.
+   */
+  function openJobs({ locClasses = ['dfw', 'remote_us'], maxAgeDays = 45, staleDays = 3, asOf = now(), feedStaleDays = FEED_STALE_DAYS } = {}) {
     const placeholders = locClasses.map(() => '?').join(',');
     const cutoff = new Date(Date.now() - maxAgeDays * 86400000).toISOString();
-    // A feed job's own posting is often on a host whose robots.txt forbids checking it (iCIMS,
-    // Taleo): it stays only while the feed keeps listing it, or once a check found it live.
     const feedCut = new Date(Date.now() - feedStaleDays * 86400000).toISOString();
+    const guarded = staleDays > 0;
+    const guard = guarded ? `
+        AND (EXISTS (SELECT 1 FROM sourced_jobs d WHERE d.dedupe_key = j.dedupe_key AND d.closed_at IS NULL
+                     AND (d.ats NOT IN (SELECT value FROM json_each(?)) OR d.last_seen_at >= ?
+                          OR EXISTS (SELECT 1 FROM employer_boards b WHERE b.employer_id = d.employer_id AND b.ats = d.ats
+                                     AND b.board_key = d.board_key AND b.status = 'ok' AND b.last_checked_at >= ?)))
+             OR (SELECT a.action FROM user_actions a WHERE a.dedupe_key = j.dedupe_key ORDER BY a.id DESC LIMIT 1) IN ('saved', 'applied'))` : '';
+    const staleCut = new Date(Date.parse(asOf) - staleDays * 86400000).toISOString();
+    const guardArgs = guarded ? [JSON.stringify(STALE_GUARD_ATS), staleCut, staleCut] : [];
     return db.prepare(`
       SELECT j.*, e.slug AS employer_slug FROM sourced_jobs j
       LEFT JOIN employers e ON e.id = j.employer_id
       WHERE j.closed_at IS NULL AND j.loc_class IN (${placeholders}) AND (j.posted_at IS NULL OR j.posted_at >= ?)
         -- One copy per job; an employer board's copy wins over a feed copy.
         AND j.id = (SELECT id FROM sourced_jobs d WHERE d.dedupe_key = j.dedupe_key AND d.closed_at IS NULL ORDER BY (d.ats = 'jsearch'), d.id LIMIT 1)
-        AND (j.ats <> 'jsearch' OR j.check_state = 'live' OR j.last_seen_at >= ?)
+        AND (j.ats <> 'jsearch' OR j.check_state = 'live' OR j.last_seen_at >= ?)${guard}
       ORDER BY j.posted_at DESC
-    `).all(...locClasses, cutoff, feedCut);
+    `).all(...locClasses, cutoff, feedCut, ...guardArgs);
   }
 
   /** One row per dedupe key, open or closed (the earliest-seen copy wins), for labelled samples. */

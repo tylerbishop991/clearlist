@@ -349,3 +349,86 @@ test('coverage: sites that refuse Clearlist say so, and only careers pages on th
   assert.deepEqual(by, { franchise: 'nocareers', linked: 'ownsite', offsite: 'nocareers', refused: 'blocked', walled: 'blocked' });
   assert.equal(c.notRead.find((x) => x.slug === 'linked').url, 'https://linked.test/work-with-us/', 'the careers page Clearlist found');
 });
+
+test('a list-only read keeps the details an earlier full read stored, and still counts as seen', () => {
+  const { store, employerId } = setup();
+  const full = job('9', { ats: 'workday', location: 'McLean, VA; Plano, TX; Richmond, VA', description: 'Run the tests' });
+  store.syncBoardJobs(employerId, 'workday', 'acme', [full], at(1));
+  const before = store.db.prepare('SELECT title, location, loc_class, description, dedupe_key FROM sourced_jobs WHERE external_id = ?').get('9');
+  assert.equal(before.loc_class, 'dfw');
+  // The sitemap names only the first city, and there is no description without the detail.
+  const listOnly = { ...job('9', { ats: 'workday', title: 'QA Analyst', location: 'McLean VA' }), listOnly: true };
+  const r = store.syncBoardJobs(employerId, 'workday', 'acme', [listOnly], at(2));
+  assert.equal(r.updated, 1);
+  const after = store.db.prepare('SELECT title, location, loc_class, description, dedupe_key, last_seen_at FROM sourced_jobs WHERE external_id = ?').get('9');
+  assert.deepEqual({ ...after, last_seen_at: undefined }, { ...before, last_seen_at: undefined });
+  assert.equal(after.last_seen_at, at(2));
+});
+
+test('a list-only read fills in a row that never had details', () => {
+  const { store, employerId } = setup();
+  store.syncBoardJobs(employerId, 'workday', 'acme', [{ ...job('8', { ats: 'workday', location: 'Plano TX' }), listOnly: true }], at(1));
+  store.syncBoardJobs(employerId, 'workday', 'acme', [{ ...job('8', { ats: 'workday', location: 'Irving TX' }), listOnly: true }], at(2));
+  assert.equal(store.db.prepare('SELECT location FROM sourced_jobs WHERE external_id = ?').get('8').location, 'Irving TX');
+});
+
+test('a list-only read keeps the stored URL and date, re-derives what comes from the stored fields, and reopens a closed row', () => {
+  const { store, employerId } = setup();
+  const full = job('7', { ats: 'workday', title: 'Senior QA Analyst', location: 'McLean, VA; Plano, TX', url: 'https://x/full/7', postedAt: '2026-10-01', description: '' });
+  store.syncBoardJobs(employerId, 'workday', 'acme', [full], at(1));
+  const get = () => store.db.prepare('SELECT * FROM sourced_jobs WHERE external_id = ?').get('7');
+  store.db.prepare("UPDATE sourced_jobs SET closed_at = ?, closed_reason = 'missing', role_family = 'stale', seniority = 'stale', loc_class = 'us_other' WHERE external_id = '7'").run(at(2));
+  const stub = { ...job('7', { ats: 'workday', company: 'Acme Corp', title: 'Senior QA Analyst', location: 'McLean VA', url: 'https://x/stub/7', postedAt: '2026-11-20' }), listOnly: true };
+  store.syncBoardJobs(employerId, 'workday', 'acme', [stub], at(3));
+  const r = get();
+  assert.equal(r.closed_at, null);
+  assert.equal(r.location, 'McLean, VA; Plano, TX', 'a multi-city location counts as a detail read even without a description');
+  assert.equal(r.url, 'https://x/full/7');
+  assert.equal(r.posted_at, full.postedAt);
+  assert.equal(r.loc_class, 'dfw');
+  assert.equal(r.role_family, full.roleFamily);
+  assert.equal(r.seniority, full.seniority);
+  assert.equal(r.company, 'Acme Corp');
+  assert.equal(r.dedupe_key, job('7', { company: 'Acme Corp', title: 'Senior QA Analyst', location: 'McLean, VA; Plano, TX' }).dedupeKey);
+  assert.ok(store.db.prepare("SELECT 1 FROM job_events WHERE job_id = ? AND event = 'reopened'").get(r.id));
+});
+
+test('openJobs leaves out jobs from ATSs it cannot confirm when no board read has listed them for 3 days', () => {
+  const { store, employerId } = setup();
+  const daysAgo = (n) => new Date(Date.now() - n * 86400000).toISOString();
+  const wd = (id, title) => job(id, { ats: 'workday', boardKey: 'acme|wd1|Ext', title });
+  store.syncBoardJobs(employerId, 'workday', 'acme|wd1|Ext', [wd('W4', 'Support Engineer'), wd('W5', 'SRE')], daysAgo(4));
+  store.syncBoardJobs(employerId, 'workday', 'acme|wd2|Ext', [job('W2', { ats: 'workday', boardKey: 'acme|wd2|Ext', title: 'QA Engineer' })], daysAgo(2));
+  store.syncBoardJobs(employerId, 'greenhouse', 'acme', [job('G4', { title: 'DevOps Engineer' })], daysAgo(4));
+  // A job whose stale Workday copy is the first one seen still shows while a fresh copy elsewhere lists it.
+  store.syncBoardJobs(employerId, 'workday', 'acme|wd3|Ext', [job('W6', { ats: 'workday', boardKey: 'acme|wd3|Ext', title: 'NOC Analyst' })], daysAgo(5));
+  store.syncBoardJobs(employerId, 'greenhouse', 'acme', [job('G4', { title: 'DevOps Engineer' }), job('G6', { title: 'NOC Analyst' })], daysAgo(1));
+  // A saved job stays, so the Saved list never loses it.
+  const sre = store.db.prepare("SELECT dedupe_key FROM sourced_jobs WHERE external_id = 'W5'").get().dedupe_key;
+  store.recordAction({ dedupeKey: sre, action: 'saved' });
+
+  const titles = store.openJobs({ maxAgeDays: 45 }).map((j) => `${j.ats}:${j.title}`).sort();
+  assert.deepEqual(titles, ['greenhouse:DevOps Engineer', 'workday:NOC Analyst', 'workday:QA Engineer', 'workday:SRE']);
+  // The window is an option; 0 turns the guard off.
+  assert.equal(store.openJobs({ maxAgeDays: 45, staleDays: 0 }).length, 5);
+});
+
+test('the stale guard keeps jobs whose board was read lately but lists only its newest jobs, and only saved or applied as the latest action exempts', () => {
+  const { store, employerId } = setup();
+  const daysAgo = (n) => new Date(Date.now() - n * 86400000).toISOString();
+  const wd = (id, title, boardKey) => job(id, { ats: 'oracle_hcm', boardKey, title });
+  // An Oracle board read today that no longer lists W1 among its newest results: W1 stays.
+  store.syncBoardJobs(employerId, 'oracle_hcm', 'acme-a', [wd('W1', 'Support Engineer', 'acme-a')], daysAgo(5));
+  const a = store.upsertBoard(employerId, { ats: 'oracle_hcm', boardKey: 'acme-a', supported: true, discoveredVia: 'seed-hint' });
+  store.markBoard(a.id, { status: 'ok', jobCount: 50 });
+  // A board whose last read failed is not a read.
+  store.syncBoardJobs(employerId, 'oracle_hcm', 'acme-b', [wd('W2', 'SRE', 'acme-b'), wd('W3', 'QA Engineer', 'acme-b'), wd('W4', 'NOC Analyst', 'acme-b')], daysAgo(5));
+  const b = store.upsertBoard(employerId, { ats: 'oracle_hcm', boardKey: 'acme-b', supported: true, discoveredVia: 'seed-hint' });
+  store.markBoard(b.id, { status: 'error', error: 'HTTP 503' });
+  const key = (id) => store.db.prepare('SELECT dedupe_key FROM sourced_jobs WHERE external_id = ?').get(id).dedupe_key;
+  store.recordAction({ dedupeKey: key('W2'), action: 'applied' });
+  store.recordAction({ dedupeKey: key('W3'), action: 'saved' });
+  store.recordAction({ dedupeKey: key('W3'), action: 'not_for_me' });
+  const titles = store.openJobs({ maxAgeDays: 45 }).map((j) => j.title).sort();
+  assert.deepEqual(titles, ['SRE', 'Support Engineer']);
+});
