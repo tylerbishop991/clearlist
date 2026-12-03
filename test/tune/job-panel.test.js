@@ -117,7 +117,7 @@ test('Today: the résumé hub beside the card names the résumé, the verdict an
   assert.match(r.text, /root\.addEventListener\('change', \(e\) => \{ const s = e\.target\.closest\('select\[data-res-base\]'\); if \(s\) hub\(cur, true\); \}\);/, 'and again when the picker changes');
   const port = A.server.address().port;
   const brief = await new Promise((resolve, reject) => {
-    const req = http.request({ host: '127.0.0.1', port, path: '/api/tune/brief', method: 'POST', headers: { host: `127.0.0.1:${port}`, origin: `http://127.0.0.1:${port}`, 'content-type': 'application/json' } }, (res) => {
+    const req = http.request({ host: '127.0.0.1', port, path: '/api/tune/brief', method: 'POST', headers: { host: `127.0.0.1:${port}`, ...A.app().csrfHeaders(), origin: `http://127.0.0.1:${port}`, 'content-type': 'application/json' } }, (res) => {
       let text = ''; res.on('data', (c) => { text += c; }); res.on('end', () => resolve({ status: res.statusCode, json: JSON.parse(text) }));
     });
     req.on('error', reject); req.end(JSON.stringify({ base: 'support', job: A.key('Application Support Analyst') }));
@@ -133,7 +133,7 @@ test('Today: Tailor and download, then I applied, records that copy as the résu
   const key = C.key('Application Support Analyst');
   const call = (p, body) => new Promise((resolve, reject) => {
     const data = JSON.stringify(body);
-    const req = http.request({ host: '127.0.0.1', port: C.server.address().port, path: p, method: 'POST', headers: { host: `127.0.0.1:${C.server.address().port}`, origin: `http://127.0.0.1:${C.server.address().port}`, 'content-type': 'application/json' } }, (res) => {
+    const req = http.request({ host: '127.0.0.1', port: C.server.address().port, path: p, method: 'POST', headers: { host: `127.0.0.1:${C.server.address().port}`, ...C.app().csrfHeaders(), origin: `http://127.0.0.1:${C.server.address().port}`, 'content-type': 'application/json' } }, (res) => {
       let text = ''; res.on('data', (c) => { text += c; }); res.on('end', () => resolve({ status: res.statusCode, json: JSON.parse(text || '{}') }));
     });
     req.on('error', reject); req.end(data);
@@ -263,7 +263,7 @@ test('I have this: Today and the hub link to Résumés › Add a skill; claims n
   const C = await boot();
   const port = C.server.address().port;
   const call = (p, body) => new Promise((resolve, reject) => {
-    const req = http.request({ host: '127.0.0.1', port, path: p, method: 'POST', headers: { host: `127.0.0.1:${port}`, origin: `http://127.0.0.1:${port}`, 'content-type': 'application/json' } }, (res) => {
+    const req = http.request({ host: '127.0.0.1', port, path: p, method: 'POST', headers: { host: `127.0.0.1:${port}`, ...C.app().csrfHeaders(), origin: `http://127.0.0.1:${port}`, 'content-type': 'application/json' } }, (res) => {
       let text = ''; res.on('data', (c) => { text += c; }); res.on('end', () => resolve({ status: res.statusCode, json: JSON.parse(text || '{}') }));
     });
     req.on('error', reject); req.end(JSON.stringify(body));
@@ -293,7 +293,7 @@ test('Résumés tab: each résumé as it reads with a download, the skills you s
   const C = await boot();
   const port = C.server.address().port;
   const call = (p, body) => new Promise((resolve, reject) => {
-    const req = http.request({ host: '127.0.0.1', port, path: p, method: 'POST', headers: { host: `127.0.0.1:${port}`, origin: `http://127.0.0.1:${port}`, 'content-type': 'application/json' } }, (res) => {
+    const req = http.request({ host: '127.0.0.1', port, path: p, method: 'POST', headers: { host: `127.0.0.1:${port}`, ...C.app().csrfHeaders(), origin: `http://127.0.0.1:${port}`, 'content-type': 'application/json' } }, (res) => {
       let text = ''; res.on('data', (c) => { text += c; }); res.on('end', () => resolve({ status: res.statusCode, json: JSON.parse(text || '{}') }));
     });
     req.on('error', reject); req.end(JSON.stringify(body));
@@ -332,7 +332,7 @@ test('Profile › From your résumé: a preview built from confirmed facts besid
   assert.match(r.text, /<h2>Would leave Today<\/h2>/, 'compared with the profile in use');
   assert.match(r.text, /<h2 id="pv-carried">Carried from your current profile<\/h2><ul>[^]*?<b>Where you will work<\/b>/, 'what the résumé cannot say is carried and listed');
   assert.match(before, /href="\/profile\/from-resume"/, 'linked from Profile');
-  const plain = (t) => t.replace(/nonce="[^"]+"/g, '');
+  const plain = (t) => t.replace(/nonce="[^"]+"/g, '').replace(/<meta name="clearlist-csrf" content="[^"]+">/, '');
   assert.equal(plain((await A.get('/profile')).text), plain(before), 'opening the preview changes nothing');
 });
 
@@ -340,7 +340,7 @@ test('What you want: a draft from your versions and profile, a strict save, then
   const C = await boot();
   const port = C.server.address().port;
   const call = (p, body) => new Promise((resolve, reject) => {
-    const req = http.request({ host: '127.0.0.1', port, path: p, method: 'POST', headers: { host: `127.0.0.1:${port}`, origin: `http://127.0.0.1:${port}`, 'content-type': 'application/json' } }, (res) => {
+    const req = http.request({ host: '127.0.0.1', port, path: p, method: 'POST', headers: { host: `127.0.0.1:${port}`, ...C.app().csrfHeaders(), origin: `http://127.0.0.1:${port}`, 'content-type': 'application/json' } }, (res) => {
       let text = ''; res.on('data', (c) => { text += c; }); res.on('end', () => resolve({ status: res.statusCode, json: JSON.parse(text || '{}') }));
     });
     req.on('error', reject); req.end(JSON.stringify(body));
@@ -368,7 +368,7 @@ test('switching to the résumé profile: only what you saw, then Profile is read
   const C = await boot();
   const port = C.server.address().port;
   const call = (p, body) => new Promise((resolve, reject) => {
-    const req = http.request({ host: '127.0.0.1', port, path: p, method: 'POST', headers: { host: `127.0.0.1:${port}`, origin: `http://127.0.0.1:${port}`, 'content-type': 'application/json' } }, (res) => {
+    const req = http.request({ host: '127.0.0.1', port, path: p, method: 'POST', headers: { host: `127.0.0.1:${port}`, ...C.app().csrfHeaders(), origin: `http://127.0.0.1:${port}`, 'content-type': 'application/json' } }, (res) => {
       let text = ''; res.on('data', (c) => { text += c; }); res.on('end', () => resolve({ status: res.statusCode, json: JSON.parse(text || '{}') }));
     });
     req.on('error', reject); req.end(JSON.stringify(body));
@@ -437,7 +437,7 @@ test('Posting wording: pending pairings across postings in one table; deciding o
   const C = await boot();
   const port = C.server.address().port;
   const call = (p, body) => new Promise((resolve, reject) => {
-    const req = http.request({ host: '127.0.0.1', port, path: p, method: 'POST', headers: { host: `127.0.0.1:${port}`, origin: `http://127.0.0.1:${port}`, 'content-type': 'application/json' } }, (res) => {
+    const req = http.request({ host: '127.0.0.1', port, path: p, method: 'POST', headers: { host: `127.0.0.1:${port}`, ...C.app().csrfHeaders(), origin: `http://127.0.0.1:${port}`, 'content-type': 'application/json' } }, (res) => {
       let text = ''; res.on('data', (c) => { text += c; }); res.on('end', () => resolve({ status: res.statusCode, json: JSON.parse(text || '{}') }));
     });
     req.on('error', reject); req.end(JSON.stringify(body));

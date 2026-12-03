@@ -1,6 +1,7 @@
 // The daily page as a request handler: createApp(...) returns (req, res) for http.createServer.
 // Local only: bind to 127.0.0.1; Host must be ours (no DNS rebinding); every POST must come from
-// our own page (Origin), be JSON and be small. Reads the store on every request, so the daily run
+// our own page (Origin, Sec-Fetch-Site), carry the session cookie and its CSRF token (csrf.js), be
+// JSON and be small. No route returns a secret. Reads the store on every request, so the daily run
 // needs no restart or signal to show fresh results.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -18,6 +19,7 @@ import { renderResumes } from './resumes-page.js';
 import { jobBoard, listingSignals, jobTexts, jobByKey, searchJobs, companies, coverage, companyBySlug, insightsInputs } from '../sourcing/reads.js';
 import { SKILL_NAMES } from '../matching/summary.js';
 import { DatabaseSync } from 'node:sqlite';
+import { createCsrf, withToken, redactSecrets } from './csrf.js';
 import { annualPay } from './pay.js';
 import { renderApplications } from './applications-page.js';
 import { resultsByVersion } from './results.js';
@@ -78,13 +80,15 @@ export function rematch({ store, settings, profile, now }) {
  * its job page opens, at most once an hour per job and within JOB_CHECK_MS.
  * @param {{ store: object, dir: string, port: number, now?: () => string, loadProfile?: (settings: object) => object, checkJob?: (job: object) => Promise<{ state: string, reason: string }> }} opts
  */
-export function createApp({ store, dir, port, now = () => new Date().toISOString(), loadProfile = defaultLoadProfile, checkJob = null, llm = (o) => createLlm(o), propose = proposeFacts, draft = draftTracks, suggest = suggestTracks, rescoreDelayMs = 1500 }) {
+export function createApp({ store, dir, port, now = () => new Date().toISOString(), loadProfile = defaultLoadProfile, checkJob = null, llm = (o) => createLlm(o), propose = proposeFacts, draft = draftTracks, suggest = suggestTracks, rescoreDelayMs = 1500, csrfSecret = null }) {
   const llmFactory = llm;
+  const csrf = createCsrf(csrfSecret ? { secret: csrfSecret } : {});
   const hosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
   const origins = new Set([...hosts].map((h) => `http://${h}`));
 
-  function send(res, status, type, body, nonce) {
+  function send(res, status, type, body, nonce, extra = {}) {
     const headers = {
+      ...extra,
       'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff',
       'referrer-policy': 'no-referrer', 'x-frame-options': 'DENY',
       'content-security-policy': `default-src 'none'; script-src 'nonce-${nonce || 'none'}'; style-src 'nonce-${nonce || 'none'}'; font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,
@@ -783,6 +787,8 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
   }
 
   handler.rescorer = rescorer;
+  // In-process only (never served): headers for a valid session, for tests and local tools.
+  handler.csrfHeaders = () => csrf.headers();
   return handler;
   async function handler(req, res) {
     try {
@@ -790,6 +796,9 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
       const url = new URL(req.url, `http://${req.headers.host}`);
       if (req.method === 'POST') {
         if (!origins.has(req.headers.origin)) return send(res, 403, 'text/plain', 'forbidden');
+        const site = req.headers['sec-fetch-site'];
+        if (site !== undefined && site !== 'same-origin') return send(res, 403, 'text/plain', 'forbidden');
+        if (!csrf.verify(req)) return send(res, 403, 'text/plain', 'This page is out of date: reload it and try again.');
         if (!String(req.headers['content-type'] || '').startsWith('application/json')) return send(res, 415, 'text/plain', 'JSON only');
         if (url.pathname === '/api/action') return await postAction(req, res);
         if (url.pathname === '/api/settings') return await postSettings(req, res);
@@ -808,12 +817,17 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         return send(res, 404, 'text/plain', 'not found');
       }
       if (req.method !== 'GET') return send(res, 405, 'text/plain', 'method not allowed');
+      // Another site may link here (a top-level navigation), but may not load our pages into its own
+      // (<img>, <script>, fetch): that would let it run our heavier pages or the posting re-check.
+      const site = req.headers['sec-fetch-site'];
+      const fromElsewhere = site === 'cross-site' || site === 'same-site';
+      if (fromElsewhere && req.headers['sec-fetch-mode'] !== 'navigate') return send(res, 403, 'text/plain', 'forbidden');
       if (FONTS.has(url.pathname)) {
         if (!fontCache.has(url.pathname)) fontCache.set(url.pathname, fs.readFileSync(FONTS.get(url.pathname)));
         res.writeHead(200, { 'content-type': 'font/woff2', 'cache-control': 'public, max-age=31536000, immutable', 'x-content-type-options': 'nosniff' });
         return res.end(fontCache.get(url.pathname));
       }
-      if (url.pathname === '/api/resume/run') { const r = shop().run; return json(res, 200, { ok: true, run: r ? { ...r } : null }); }
+      if (url.pathname === '/api/resume/run') { const r = shop().run; return json(res, 200, { ok: true, run: r ? { ...r, message: redactSecrets(r.message) } : null }); }
       const bm = url.pathname.match(/^[/]resumes[/]base[/]([a-z0-9-]{1,80})$/);
       if (bm) {
         const b = tuner.bases().bases.find((x) => x.id === bm[1]);
@@ -831,7 +845,9 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
       }
       const nonce = crypto.randomBytes(16).toString('base64');
       const status = runStatus({ dir, now: now() });
-      const html = (body) => send(res, 200, 'text/html; charset=utf-8', body, nonce);
+      // Every page carries the CSRF token for its session; the first page view starts the session.
+      const session = csrf.session(req, { issue: !fromElsewhere });
+      const html = (body) => send(res, 200, 'text/html; charset=utf-8', withToken(body, csrf.token(session.id)), nonce, session.setCookie ? { 'set-cookie': session.setCookie } : {});
       const t = now();
       // Today and Done need the store. The nav counts on other pages are a nicety: a store problem
       // must not take down Settings, where the problem may need fixing.
@@ -893,7 +909,8 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         const key = decodePath(url.pathname.slice(5));
         let m = key == null ? null : jobByKey(store.db, key);
         if (!m) return send(res, 404, 'text/plain', 'job not found');
-        if (await recheckOnOpen(m.job)) m = jobByKey(store.db, key) || m;
+        // Only our own pages trigger the outbound re-check: never a link from another site.
+        if (!fromElsewhere && await recheckOnOpen(m.job)) m = jobByKey(store.db, key) || m;
         return html(renderJob({ ...page, model: { ...m, summary: safeSummary(m.job) }, resume: resumePanel(key) }));
       }
       if (url.pathname === '/jobs') {

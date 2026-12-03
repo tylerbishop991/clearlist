@@ -979,7 +979,8 @@ ${profileProblem ? `<p class="err">${esc(profileProblem)}</p>` : ''}
 
 // Client script: JSON posts to our own origin, then reload so the page shows what was stored.
 const POST = `async function post(url, body) {
-  const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const token = document.querySelector('meta[name="clearlist-csrf"]')?.content || '';
+  const r = await fetch(url, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json', 'x-clearlist-csrf': token }, body: JSON.stringify(body) });
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(data.error || ('HTTP ' + r.status));
   return data;

@@ -35,7 +35,7 @@ async function boot({ propose, draft, suggest } = {}) {
   if (saved !== undefined) process.env.CLEARLIST_RESUME_DIR = saved;
   const req = (method, p, body) => new Promise((resolve, reject) => {
     const data = body === undefined ? undefined : JSON.stringify(body);
-    const r = http.request({ host: '127.0.0.1', port, path: p, method, headers: { host: `127.0.0.1:${port}`, ...(data ? { origin: `http://127.0.0.1:${port}`, 'content-type': 'application/json' } : {}) } }, (res) => {
+    const r = http.request({ host: '127.0.0.1', port, path: p, method, headers: { host: `127.0.0.1:${port}`, ...(data ? { ...app.csrfHeaders(), origin: `http://127.0.0.1:${port}`, 'content-type': 'application/json' } : {}) } }, (res) => {
       let text = ''; res.on('data', (c) => { text += c; }); res.on('end', () => resolve({ status: res.statusCode, text, json: () => JSON.parse(text) }));
     });
     r.on('error', reject); if (data) r.write(data); r.end();
