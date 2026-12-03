@@ -20,11 +20,20 @@ export function bankStore({ dir, confirmedSkills = () => new Set() }) {
     }
   }
 
-  /** The bank, or a fresh one when none is saved. Throws on a damaged file. */
-  function load() {
-    if (!fs.existsSync(file)) return defaultBank();
-    try { return validateBank(readJson(file), { confirmedSkills: skills() }); } catch (err) { throw new Error(`${file}: ${err.message}`); }
+  /**
+   * The bank (a fresh one when none is saved) and the skills whose years were left out because the
+   * résumé bank no longer confirms them. Throws on a damaged file.
+   */
+  function loadWithNotes() {
+    if (!fs.existsSync(file)) return { bank: defaultBank(), droppedYears: [] };
+    const droppedYears = [];
+    try {
+      return { bank: validateBank(readJson(file), { confirmedSkills: skills(), droppedYears }), droppedYears };
+    } catch (err) { throw new Error(`${file}: ${err.message}`); }
   }
+
+  /** The bank, without years for skills no longer confirmed. */
+  function load() { return loadWithNotes().bank; }
 
   /** Check and save the bank. Returns what was saved. */
   function save(raw, { at = new Date().toISOString() } = {}) {
@@ -49,14 +58,22 @@ export function bankStore({ dir, confirmedSkills = () => new Set() }) {
     return dest;
   }
 
-  /** Read a bank from `src`, check it, and save it (the old one is kept as a backup). */
+  /**
+   * Read a bank from `src`, check it, and save it (the old one is kept as a backup). Returns the
+   * bank and what it carried in already approved, so the caller can say so.
+   */
   function importFrom(src, { at } = {}) {
     let raw;
     try { raw = readJson(src); } catch (err) { throw new Error(err.code === 'ENOENT' ? `${src} does not exist` : err.message); }
     if (!raw || typeof raw !== 'object' || raw.kind !== 'clearlist-answer-bank') throw new Error(`${src} is not an answer-bank export`);
     const { kind, ...bank } = raw;
-    return save(bank, at ? { at } : {});
+    const saved = save(bank, at ? { at } : {});
+    const carried = {
+      approvedFreeText: Object.values(saved.freeText).filter((e) => e.approvedAt).length,
+      confirmedKnockouts: saved.knockouts.filter((k) => k.status === 'confirmed').length,
+    };
+    return { bank: saved, carried };
   }
 
-  return { load, save, exportTo, importFrom, path: file };
+  return { load, loadWithNotes, save, exportTo, importFrom, path: file };
 }

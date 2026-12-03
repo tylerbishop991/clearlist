@@ -39,6 +39,7 @@ export const CONSENT_V1 = freeze({
 });
 
 export const CONSENT_VERSIONS = freeze({ 1: CONSENT_V1 });
+const versionOf = (n) => (Object.hasOwn(CONSENT_VERSIONS, String(n)) ? CONSENT_VERSIONS[n] : null);
 
 const sha = (s) => createHash('sha256').update(s, 'utf8').digest('hex');
 const canonScope = (s) => ({ ats: [...s.ats].sort(), attestations: [...s.attestations].sort(), minFit: s.minFit });
@@ -52,6 +53,7 @@ const recordHash = (r) => sha(JSON.stringify(r));
 
 /** Whether scope `a` is inside scope `b` (never covers more than b). */
 export function withinScope(a, b) {
+  if (!a || !b || !Array.isArray(a.ats) || !Array.isArray(a.attestations)) return false;
   return a.ats.every((x) => b.ats.includes(x))
     && a.attestations.every((x) => b.attestations.includes(x))
     && Number.isInteger(a.minFit) && a.minFit >= b.minFit && a.minFit <= 100;
@@ -83,15 +85,19 @@ export function consentStore({ dir }) {
     return { records, problem: null };
   }
 
-  /** The consent in force: { state: 'none'|'granted'|'revoked'|'broken', version, scope, ... }. */
+  /** The consent in force: { state: 'none'|'granted'|'revoked'|'broken', version, scope, ... }. Never throws. */
   function current() {
+    try { return fold(); } catch (err) { return { state: 'broken', problem: String(err?.message || err).slice(0, 200) }; }
+  }
+
+  function fold() {
     const { records, problem } = history();
     if (problem) return { state: 'broken', problem };
     let cur = { state: 'none' };
     for (const r of records) {
       if (r.event === 'grant') {
-        const v = CONSENT_VERSIONS[r.version];
-        if (!v || r.hash !== consentHash(v) || r.phrase !== v.phrase) return { state: 'broken', problem: `record ${r.seq} names a consent text that does not match version ${r.version}` };
+        const v = versionOf(r.version);
+        if (!v || r.hash !== consentHash(v) || r.phrase !== v.phrase || r.text !== v.text) return { state: 'broken', problem: `record ${r.seq} names a consent text that does not match version ${r.version}` };
         cur = { state: 'granted', version: r.version, hash: r.hash, scope: canonScope(v.scope), grantedAt: r.at, seq: r.seq };
       } else if (r.event === 'narrow') {
         if (cur.state !== 'granted' || !r.scope || !withinScope(r.scope, cur.scope)) return { state: 'broken', problem: `record ${r.seq} narrows a consent it does not fit inside` };
@@ -117,10 +123,10 @@ export function consentStore({ dir }) {
 
   /** Accept a version by typing its phrase exactly. A wrong phrase writes nothing. */
   function grant({ version = 1, phrase, now = new Date() }) {
-    const v = CONSENT_VERSIONS[version];
+    const v = versionOf(version);
     if (!v) throw new ConsentError(`there is no consent version ${version}`);
     if (typeof phrase !== 'string' || phrase.trim() !== v.phrase) throw new ConsentError('the phrase does not match; nothing was recorded');
-    return append({ event: 'grant', version: v.version, hash: consentHash(v), phrase: v.phrase }, now);
+    return append({ event: 'grant', version: v.version, hash: consentHash(v), text: v.text, phrase: v.phrase }, now);
   }
 
   /** Cover less than now. Anything not inside the current scope is refused. */
@@ -131,6 +137,7 @@ export function consentStore({ dir }) {
     if (!s || !Array.isArray(s.ats) || !Array.isArray(s.attestations) || !withinScope(s, cur.scope)) {
       throw new ConsentError('narrowing can only remove ATSs or attestation classes, or raise the fit threshold; widening needs a new consent');
     }
+    if (JSON.stringify(canonScope(s)) === JSON.stringify(cur.scope)) throw new ConsentError('that changes nothing; nothing was recorded');
     return append({ event: 'narrow', scope: canonScope(s) }, now);
   }
 
@@ -150,7 +157,9 @@ export function consentStore({ dir }) {
     if (!action || action.kind !== 'submit') return { ok: false, reason: `"${action?.kind}" is not covered by consent version ${cur.version}` };
     if (!cur.scope.ats.includes(action.ats)) return { ok: false, reason: `${action.ats} is not in the consented ATS list` };
     if (!Number.isFinite(action.fit) || action.fit < cur.scope.minFit) return { ok: false, reason: `fit ${action.fit} is below ${cur.scope.minFit}` };
-    for (const a of action.attestations || []) {
+    const atts = action.attestations ?? [];
+    if (!Array.isArray(atts)) return { ok: false, reason: 'attestations must be a list' };
+    for (const a of atts) {
       if (!cur.scope.attestations.includes(a)) return { ok: false, reason: `attestation class ${a} is not consented` };
     }
     return { ok: true, reason: 'covered', version: cur.version, hash: cur.hash };

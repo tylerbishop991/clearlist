@@ -67,6 +67,7 @@ test('text that looks like an SSN or a date of birth is never stored', () => {
   assert.match(problemsOf({ ...defaultBank(), answers: { earliest_start: { value: 'born 04/12/1995', confirmedAt: AT } } })[0], /SSN or a date of birth/);
   assert.match(problemsOf({ ...defaultBank(), freeText: { why: { question: 'Why us?', answer: `my number is ${fake.replace(/-/g, '')}` } } })[0], /SSN or a date of birth/);
   assert.equal(problemsOf({ ...defaultBank(), answers: { earliest_start: { value: 'Two weeks after an offer', confirmedAt: AT } } }).length, 0);
+  assert.equal(problemsOf({ ...defaultBank(), answers: { location: { value: 'Dallas, TX 75001-1234', confirmedAt: AT } } }).length, 0, 'a ZIP+4 is not an SSN');
 });
 
 test('every boolean key has yes and no option texts; others have none', () => {
@@ -115,6 +116,13 @@ test('a free-text answer stays approved only while its text is unchanged', () =>
   assert.equal(validateBank(b).freeText.why_support.approvedAt, AT, 'same text keeps approval');
   b = setFreeText(b, 'why_support', { question: 'Why support?', answer: 'I like fixing things!' });
   assert.equal(validateBank(b).freeText.why_support.approvedAt, undefined, 'an edit drops approval');
+  b = setFreeText(b, 'why_support', { question: 'Why support?', answer: 'Because.' }, { approve: true, now });
+  b = setFreeText(b, 'why_support', { question: 'Do you agree to arbitration?', answer: 'Because.' });
+  assert.equal(validateBank(b).freeText.why_support.approvedAt, undefined, 'a changed question drops approval');
+  const handEdited = { ...b, freeText: { x: { ...setFreeText(defaultBank(), 'x', { question: 'Q', answer: 'A' }, { approve: true, now }).freeText.x, question: 'Other Q' } } };
+  assert.equal(validateBank(handEdited).freeText.x.approvedAt, undefined, 'so does a hand edit to the question');
+  assert.throws(() => setFreeText(defaultBank(), '__proto__', { question: 'Q', answer: 'A' }), /cannot be a free-text id/);
+  assert.match(problemsOf(JSON.parse('{"schemaVersion":1,"freeText":{"__proto__":{"question":"Q","answer":"A"}}}'))[0], /lowercase id/);
   const forged = { ...defaultBank(), freeText: { x: { question: 'Q', answer: 'edited by hand', approvedAt: AT, approvedHash: textHash('original') } } };
   assert.equal(validateBank(forged).freeText.x.approvedAt, undefined, 'a hand edit to the file drops approval too');
 });
@@ -125,6 +133,8 @@ test('how_did_you_hear comes from the sourcing record and is never LinkedIn, Ind
   assert.deepEqual(howDidYouHear({ ats: 'jsearch' }).source, 'online_job_search');
   assert.deepEqual(howDidYouHear(null), { status: 'needs_answer' });
   assert.deepEqual(howDidYouHear({}), { status: 'needs_answer' });
+  assert.deepEqual(howDidYouHear({ ats: 'carrier-pigeon' }), { status: 'needs_answer' }, 'an unknown source fails closed');
+  assert.equal(howDidYouHear({ ats: 'sitemap' }).source, 'company_website');
   for (const ats of ['greenhouse', 'ashby', 'jsearch']) {
     assert.ok(howDidYouHear({ ats }).options.every((o) => !/linkedin|indeed|refer/i.test(o)), ats);
   }

@@ -17,7 +17,11 @@ export const LIST_KEYS = Object.freeze(['employers_worked_for', 'relatives_at', 
 
 const MAX_FREE_TEXT = 1500;
 const MAX_LIST = 200;
-const SSN_RE = /\b\d{3}[-\s]?\d{2}[-\s]?\d{4}\b/;
+// Same separator throughout, and not part of a longer number, so a ZIP+4 (75001-1234) is not an SSN.
+const SSN_RE = /(?<![\d-])\d{3}([-\s]?)\d{2}\1\d{4}(?![\d-])/;
+const RESERVED = new Set(['__proto__', 'constructor', 'prototype']);
+/** Whether a name can be used as a key of a bank object (not a prototype property). */
+export const usableKey = (k) => typeof k === 'string' && !RESERVED.has(k);
 const DOB_RE = /\b(?:\d{1,2}[/-]\d{1,2}[/-](?:19|20)\d{2}|(?:19|20)\d{2}-\d{2}-\d{2})\b/;
 
 export class BankError extends Error {
@@ -45,6 +49,9 @@ export function defaultBank() {
 export function textHash(s) {
   return createHash('sha256').update(String(s), 'utf8').digest('hex');
 }
+
+/** What a free-text approval binds to: the question and the answer together. */
+export const approvalHash = (question, answer) => textHash(JSON.stringify([String(question).trim(), String(answer).trim()]));
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const isTime = (v) => typeof v === 'string' && !Number.isNaN(Date.parse(v));
@@ -117,12 +124,17 @@ function validateAnswers(raw, problems) {
   return out;
 }
 
-function validateYears(raw, confirmed, problems) {
+function validateYears(raw, confirmed, problems, dropped) {
   const out = {};
   if (raw === undefined) return out;
   if (!isObj(raw)) { problems.push('years must be an object'); return out; }
   for (const [skill, entry] of Object.entries(raw)) {
-    if (!confirmed.has(skill)) { problems.push(`years.${skill}: the résumé bank does not confirm this skill`); continue; }
+    if (!confirmed.has(skill)) {
+      // On load, a skill that lost confirmation is dropped and reported; on save it is refused.
+      if (dropped && usableKey(skill)) dropped.push(skill);
+      else problems.push(`years.${skill}: the résumé bank does not confirm this skill`);
+      continue;
+    }
     if (!isObj(entry) || !isTime(entry.confirmedAt)) { problems.push(`years.${skill} needs years and a confirmedAt time`); continue; }
     if (!Number.isInteger(entry.years) || entry.years < 1 || entry.years > 50) {
       problems.push(`years.${skill} must be a whole number from 1 to 50 (leave it out when unknown)`); continue;
@@ -188,13 +200,13 @@ function validateFreeText(raw, problems) {
   if (!isObj(raw)) { problems.push('freeText must be an object'); return out; }
   for (const [id, e] of Object.entries(raw)) {
     const where = `freeText.${id}`;
-    if (!/^[a-z0-9_]{1,60}$/.test(id) || !isObj(e)) { problems.push(`${where} needs a lowercase id and an entry`); continue; }
+    if (!/^[a-z0-9_]{1,60}$/.test(id) || !usableKey(id) || !isObj(e)) { problems.push(`${where} needs a lowercase id and an entry`); continue; }
     const question = cleanText(e.question, 300, `${where}.question`, problems);
     const answer = cleanText(e.answer, MAX_FREE_TEXT, `${where}.answer`, problems);
     if (question === null || answer === null) continue;
     const entry = { question, answer };
-    // Approval holds only for the exact text approved; anything else is silently unapproved.
-    if (isTime(e.approvedAt) && e.approvedHash === textHash(answer)) {
+    // Approval holds only for the exact question and answer approved; any edit unapproves it.
+    if (isTime(e.approvedAt) && e.approvedHash === approvalHash(question, answer)) {
       entry.approvedAt = e.approvedAt;
       entry.approvedHash = e.approvedHash;
     }
@@ -205,9 +217,11 @@ function validateFreeText(raw, problems) {
 
 /**
  * Check a bank and return a clean copy. Throws BankError listing every problem.
- * `confirmedSkills` is the set (or array) of skill ids the résumé bank confirms.
+ * `confirmedSkills` is the set (or array) of skill ids the résumé bank confirms. With
+ * `droppedYears` (an array), years for skills no longer confirmed are left out and named there
+ * instead of failing: that is for loading, so a lost confirmation never locks the whole bank.
  */
-export function validateBank(raw, { confirmedSkills = [] } = {}) {
+export function validateBank(raw, { confirmedSkills = [], droppedYears = null } = {}) {
   const problems = [];
   if (!isObj(raw)) throw new BankError(['the bank must be an object']);
   if (raw.schemaVersion !== SCHEMA_VERSION) problems.push(`schemaVersion must be ${SCHEMA_VERSION}`);
@@ -220,7 +234,7 @@ export function validateBank(raw, { confirmedSkills = [] } = {}) {
     answers: validateAnswers(raw.answers, problems),
     eeo: EEO_ANSWER,
     salary: validateSalary(raw.salary, problems),
-    years: validateYears(raw.years, confirmed, problems),
+    years: validateYears(raw.years, confirmed, problems, droppedYears),
     lists: validateLists(raw.lists, problems),
     knockouts: validateKnockouts(raw.knockouts, problems),
     freeText: validateFreeText(raw.freeText, problems),
@@ -231,12 +245,13 @@ export function validateBank(raw, { confirmedSkills = [] } = {}) {
 
 /** Set a free-text answer. Approval is dropped unless the text is unchanged. Returns a new bank. */
 export function setFreeText(bank, id, { question, answer }, { approve = false, now = new Date() } = {}) {
-  const prev = bank.freeText[id];
+  if (!usableKey(id)) throw new Error(`${id} cannot be a free-text id`);
+  const prev = Object.hasOwn(bank.freeText, id) ? bank.freeText[id] : null;
   const entry = { question, answer };
   if (approve) {
     entry.approvedAt = now.toISOString();
-    entry.approvedHash = textHash(String(answer).trim());
-  } else if (prev?.approvedHash && prev.answer === answer) {
+    entry.approvedHash = approvalHash(question, answer);
+  } else if (prev?.approvedHash && prev.answer === answer && prev.question === question) {
     entry.approvedAt = prev.approvedAt;
     entry.approvedHash = prev.approvedHash;
   }
@@ -276,10 +291,13 @@ export function onList(bank, listKey, employer) {
 /**
  * "How did you hear about us?" from the sourcing record (decision: never LinkedIn, Indeed or a
  * referral). A job sourced from an ATS board is the company's own site; a jsearch row came from
- * an online job search. `options` are the form's option texts, tried in order of preference.
+ * an online job search; any other source fails closed to needs_answer. `options` are the form's option texts, tried in order of preference.
  */
+const COMPANY_SITE_SOURCES = new Set(['greenhouse', 'lever', 'ashby', 'workday', 'oracle_hcm', 'adp', 'eightfold', 'rippling', 'sitemap', 'workable', 'breezy', 'smartrecruiters']);
+
 export function howDidYouHear(job) {
   if (!job || typeof job.ats !== 'string' || !job.ats) return { status: 'needs_answer' };
+  if (job.ats !== 'jsearch' && !COMPANY_SITE_SOURCES.has(job.ats)) return { status: 'needs_answer' };
   if (job.ats === 'jsearch') {
     return { status: 'answered', source: 'online_job_search', options: ['Job search engine', 'Internet search', 'Google', 'Online job board', 'Other'] };
   }

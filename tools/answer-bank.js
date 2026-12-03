@@ -14,7 +14,7 @@ import readline from 'node:readline';
 import { dataDir, dataDirProblem, loadSettings } from '../server/config.js';
 import { isMain } from '../server/is-main.js';
 import { BANK_KEYS, SALARY_MODES } from '../server/autoapply/bank-keys.js';
-import { LIST_KEYS } from '../server/autoapply/answer-bank.js';
+import { LIST_KEYS, usableKey } from '../server/autoapply/answer-bank.js';
 import { bankStore } from '../server/autoapply/bank-store.js';
 import { confirmedSkills } from '../server/autoapply/confirmed-skills.js';
 import { CONSENT_VERSIONS, consentStore } from '../server/autoapply/consent.js';
@@ -23,7 +23,7 @@ const USAGE = 'usage: node tools/answer-bank.js show | set <key> <value> | years
 
 /** Parse a CLI value for a bank key's type. Returns { value } or { problem }. */
 export function parseValue(key, text) {
-  const spec = BANK_KEYS[key];
+  const spec = Object.hasOwn(BANK_KEYS, key) ? BANK_KEYS[key] : null;
   if (!spec) return { problem: `${key} is not a bank key. Keys: ${Object.keys(BANK_KEYS).join(', ')}` };
   if (spec.type === 'boolean') {
     if (/^(true|yes|y)$/i.test(text)) return { value: true };
@@ -64,7 +64,9 @@ export async function main(argv, io = {}) {
 
     switch (cmd) {
       case 'show': {
-        out(JSON.stringify({ bank: store.load(), consent: consent.current() }, null, 2));
+        const { bank, droppedYears } = store.loadWithNotes();
+        out(JSON.stringify({ bank, consent: consent.current(), ...(droppedYears.length ? { droppedYears } : {}) }, null, 2));
+        if (droppedYears.length) err(`Years for ${droppedYears.join(', ')} are not used: your résumé bank no longer confirms them. The next save removes them.`);
         return 0;
       }
       case 'set': {
@@ -78,14 +80,14 @@ export async function main(argv, io = {}) {
       }
       case 'years': {
         const [skill, n] = args;
-        if (!skill || !/^\d+$/.test(n || '')) { err(USAGE); return 2; }
+        if (!skill || !usableKey(skill) || !/^\d+$/.test(n || '')) { err(USAGE); return 2; }
         edit((b) => { b.years[skill] = { years: Number(n), confirmedAt: at() }; });
         out(`Saved ${n} years of ${skill}.`);
         return 0;
       }
       case 'salary': {
         const [family, min, max] = args;
-        if (!family || !/^\d+$/.test(min || '') || !/^\d+$/.test(max || '')) { err(USAGE); return 2; }
+        if (!family || !usableKey(family) || !/^\d+$/.test(min || '') || !/^\d+$/.test(max || '')) { err(USAGE); return 2; }
         edit((b) => { b.salary.families[family] = { min: Number(min), max: Number(max), confirmedAt: at() }; });
         out(`Saved the ${family} range.`);
         return 0;
@@ -104,15 +106,10 @@ export async function main(argv, io = {}) {
         return 0;
       }
       case 'knockout-confirm': {
-        let found = false;
-        edit((b) => {
-          b.knockouts = b.knockouts.map((k) => {
-            if (k.key !== args[0] || k.status === 'confirmed') return k;
-            found = true;
-            return { ...k, status: 'confirmed', confirmedAt: at() };
-          });
-        });
-        if (!found) { err(`No proposed knockout for ${args[0]}.`); return 1; }
+        const b = store.load();
+        if (!b.knockouts.some((k) => k.key === args[0] && k.status === 'proposed')) { err(`No proposed knockout for ${args[0]}.`); return 1; }
+        b.knockouts = b.knockouts.map((k) => (k.key === args[0] && k.status === 'proposed' ? { ...k, status: 'confirmed', confirmedAt: at() } : k));
+        store.save(b, { at: at() });
         out(`Confirmed the ${args[0]} knockout.`);
         return 0;
       }
@@ -126,8 +123,11 @@ export async function main(argv, io = {}) {
       }
       case 'import': {
         if (!args[0]) { err(USAGE); return 2; }
-        store.importFrom(path.resolve(args[0]), { at: at() });
+        const { carried } = store.importFrom(path.resolve(args[0]), { at: at() });
         out('Imported; the previous bank is kept as a backup. Consent is never imported.');
+        if (carried.approvedFreeText || carried.confirmedKnockouts) {
+          out(`The file came with ${carried.approvedFreeText} approved free-text answer(s) and ${carried.confirmedKnockouts} confirmed knockout(s); check them with "show".`);
+        }
         return 0;
       }
       case 'consent':

@@ -30,7 +30,7 @@ test('nothing is covered before a grant; a wrong phrase writes nothing', () => {
 test('a grant stores the text version, hash, phrase and time, and then covers a matching submit', () => {
   const s = consentStore({ dir: tmp() });
   const rec = s.grant({ phrase: `  ${CONSENT_V1.phrase} `, now: NOW });
-  assert.deepEqual({ ...rec }, { seq: 1, event: 'grant', version: 1, hash: consentHash(CONSENT_V1), phrase: CONSENT_V1.phrase, at: NOW.toISOString(), prevHash: null });
+  assert.deepEqual({ ...rec }, { seq: 1, event: 'grant', version: 1, hash: consentHash(CONSENT_V1), text: CONSENT_V1.text, phrase: CONSENT_V1.phrase, at: NOW.toISOString(), prevHash: null });
   assert.ok(fs.existsSync(path.join(s.folder, '0001.json')));
   const c = s.covers(submit());
   assert.equal(c.ok, true);
@@ -123,4 +123,25 @@ test('withinScope: subsets and higher thresholds only', () => {
   assert.equal(withinScope({ ats: ['ashby'], attestations: [], minFit: 60 }, b), false);
   assert.equal(withinScope({ ats: [], attestations: [], minFit: 59 }, b), false);
   assert.equal(withinScope({ ats: [], attestations: [], minFit: 60.5 }, b), false);
+});
+
+test('covers() and current() never throw on a malformed record or action', () => {
+  const s = consentStore({ dir: tmp() });
+  s.grant({ phrase: CONSENT_V1.phrase, now: NOW });
+  assert.deepEqual(s.covers(submit({ attestations: {} })), { ok: false, reason: 'attestations must be a list' });
+  const prev = createHash('sha256').update(JSON.stringify(s.history()[0]), 'utf8').digest('hex');
+  fs.writeFileSync(path.join(s.folder, '0002.json'), JSON.stringify({ seq: 2, event: 'narrow', scope: { ats: 'greenhouse', attestations: [], minFit: 60 }, at: NOW.toISOString(), prevHash: prev }));
+  assert.equal(s.current().state, 'broken');
+  assert.equal(s.covers(submit()).ok, false);
+});
+
+test('a grant whose stored text differs from the version text is broken; a no-op narrow writes nothing', () => {
+  const s = consentStore({ dir: tmp() });
+  s.grant({ phrase: CONSENT_V1.phrase, now: NOW });
+  assert.throws(() => s.narrow({ scope: {}, now: NOW }), /changes nothing/);
+  assert.equal(s.history().length, 1);
+  const f1 = path.join(s.folder, '0001.json');
+  fs.writeFileSync(f1, fs.readFileSync(f1, 'utf8').replace('standing consent', 'standing  consent'));
+  assert.equal(s.current().state, 'broken');
+  assert.throws(() => s.grant({ version: 'constructor', phrase: CONSENT_V1.phrase, now: NOW }), /no consent version/);
 });

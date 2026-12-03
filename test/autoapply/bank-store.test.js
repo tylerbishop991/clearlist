@@ -69,7 +69,10 @@ test('a saved year whose skill later loses confirmation makes the bank fail to l
   const s = bankStore({ dir, confirmedSkills: () => skills });
   s.save({ ...defaultBank(), years: { sql: { years: 3, confirmedAt: AT } } });
   skills = new Set();
-  assert.throws(() => s.load(), /does not confirm/);
+  const { bank, droppedYears } = s.loadWithNotes();
+  assert.deepEqual(bank.years, {});
+  assert.deepEqual(droppedYears, ['sql']);
+  assert.throws(() => s.save({ ...bank, years: { sql: { years: 3, confirmedAt: AT } } }), /does not confirm/, 'a save still refuses it');
 });
 
 test('export and import round-trip through validation; an import never carries consent', () => {
@@ -80,7 +83,7 @@ test('export and import round-trip through validation; an import never carries c
   s.exportTo(file);
   assert.throws(() => s.exportTo(file), /EEXIST/, 'never overwrites');
   const other = bankStore({ dir: tmp(), confirmedSkills: new Set(['sql']) });
-  assert.deepEqual(other.importFrom(file), s.load());
+  assert.deepEqual(other.importFrom(file), { bank: s.load(), carried: { approvedFreeText: 0, confirmedKnockouts: 0 } });
   const withConsent = { ...JSON.parse(fs.readFileSync(file, 'utf8')), consent: { state: 'granted' } };
   fs.writeFileSync(file, JSON.stringify(withConsent));
   assert.throws(() => other.importFrom(file), /consent is not a bank section/);
@@ -107,6 +110,13 @@ test('CLI: set, years, salary, lists, knockouts and show', async () => {
   assert.equal(await run('years', 'sql', '4'), 0);
   assert.equal(await run('years', 'kubernetes', '2'), 1, 'an unconfirmed skill is refused');
   assert.equal(await run('years', 'sql', '0'), 1);
+  assert.equal(await run('years', '__proto__', '3'), 2, 'a prototype name is refused, not "saved"');
+  assert.equal(await run('salary', 'constructor', '1', '2'), 2);
+  assert.equal(await run('set', 'constructor', 'x'), 2);
+  const baks = () => fs.readdirSync(dir).filter((n) => n.startsWith('answer-bank.json.bak-')).length;
+  const before = baks();
+  assert.equal(await run('knockout-confirm', 'location'), 1);
+  assert.equal(baks(), before, 'a refused knockout-confirm writes nothing');
   assert.equal(await run('salary', 'app_support', '70000', '85000'), 0);
   assert.equal(await run('salary-mode', 'midpoint'), 0);
   assert.equal(await run('salary-mode', 'max'), 2);
@@ -155,6 +165,11 @@ test('CLI export refuses a OneDrive destination and import keeps the old bank as
   assert.match(lines.err.at(-1), /OneDrive/);
   const file = path.join(tmp(), 'b.json');
   assert.equal(await run('export', file), 0);
+  assert.equal(await run('knockout-confirm', 'over_18'), 0);
+  const file2 = path.join(tmp(), 'b2.json');
+  assert.equal(await run('export', file2), 0);
+  assert.equal(await run('import', file2), 0);
+  assert.match(lines.out.at(-1), /1 confirmed knockout/);
   assert.equal(await run('import', file), 0);
   assert.ok(fs.readdirSync(dir).some((n) => n.startsWith('answer-bank.json.bak-')));
 });
