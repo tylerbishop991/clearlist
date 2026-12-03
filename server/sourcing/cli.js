@@ -1,5 +1,8 @@
-// CLI: npm run source:dfw -- [--limit N] [--only slug,slug] [--rediscover] [--db path] [--seeds path]
+// CLI: npm run source:dfw -- [--limit N] [--only slug,slug] [--rediscover] [--db path] [--seeds path] [--kind dfw|national]
 // Prints a run summary to stdout; structured logs go to stderr and data/logs/sourcing-<date>.jsonl.
+// --kind national is the lean nightly pass over data/seeds/national-employers.json (see
+// runPipeline's lean option). Its logs are national-<date>.jsonl and national-run-<id>.json, names
+// the status page never reads, so a national run never changes the banner or freshness.
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -19,15 +22,23 @@ const { values } = parseArgs({
     only: { type: 'string' },
     rediscover: { type: 'boolean', default: false },
     db: { type: 'string', default: dataPath('sourcing.db') },
-    seeds: { type: 'string', default: path.join(root, 'data', 'seeds', 'dfw-employers.json') },
+    seeds: { type: 'string' },
+    kind: { type: 'string', default: 'dfw' },
     concurrency: { type: 'string', default: '8' },
     quiet: { type: 'boolean', default: false },
     'max-minutes': { type: 'string', default: '45' },
   },
 });
 
+if (!['dfw', 'national'].includes(values.kind)) {
+  console.error(`--kind must be dfw or national (got "${values.kind}")`);
+  process.exit(2);
+}
+const national = values.kind === 'national';
+const prefix = national ? 'national' : 'sourcing';
+values.seeds ||= path.join(root, 'data', 'seeds', national ? 'national-employers.json' : 'dfw-employers.json');
 const day = new Date().toISOString().slice(0, 10);
-const logger = createLogger({ file: dataPath('logs', `sourcing-${day}.jsonl`), console: !values.quiet });
+const logger = createLogger({ file: dataPath('logs', `${prefix}-${day}.jsonl`), console: !values.quiet });
 const http = createHttpClient({ logger });
 const store = openStore(values.db);
 if (store.schema.applied.length) logger.info('store migrated', store.schema);
@@ -45,6 +56,19 @@ const lastChecked = new Map(
   store.db.prepare('SELECT e.slug, MAX(b.last_checked_at) t FROM employers e LEFT JOIN employer_boards b ON b.employer_id = e.id GROUP BY e.slug').all().map((r) => [r.slug, r.t || ''])
 );
 employers.sort((a, b) => (lastChecked.get(a.slug) ?? '').localeCompare(lastChecked.get(b.slug) ?? ''));
+if (national) {
+  // Boards that have jobs worth keeping are read first, so the time budget never starves them.
+  const withJobs = new Set(store.db.prepare('SELECT DISTINCT e.slug FROM employers e JOIN sourced_jobs j ON j.employer_id = e.id WHERE j.closed_at IS NULL').all().map((r) => r.slug));
+  employers.sort((a, b) => Number(withJobs.has(b.slug)) - Number(withJobs.has(a.slug)));
+}
+if (national) {
+  // A national seed must never take over a DFW employer: upsertEmployer would rename it (changing
+  // its jobs' keys) and mark it national. Such a seed is left out and named in the log.
+  const dfwSlugs = new Set(store.db.prepare(`SELECT slug FROM employers WHERE provenance NOT LIKE '%"source":"national"%'`).all().map((r) => r.slug));
+  const clash = employers.filter((e) => dfwSlugs.has(e.slug));
+  if (clash.length) logger.warn('national seeds skipped: slug already used by a DFW employer', { slugs: clash.map((e) => e.slug) });
+  employers = employers.filter((e) => !dfwSlugs.has(e.slug) && JSON.stringify(e.provenance ?? '').includes('"source":"national"'));
+}
 if (values.limit) employers = employers.slice(0, Number(values.limit));
 
 // A run can end halfway with little or no trace: a promise that never settles (Node exits 13), or
@@ -58,7 +82,7 @@ process.on('exit', (code) => {
   if (!code) process.exitCode = 1;
 });
 
-const stats = await runPipeline({ employers, store, http, logger, runId: logger.runId, rediscover: values.rediscover, concurrency: Number(values.concurrency), deadline: Date.now() + Number(values['max-minutes']) * 60000 });
+const stats = await runPipeline({ employers, store, http, logger, runId: logger.runId, rediscover: values.rediscover, concurrency: Number(values.concurrency), deadline: Date.now() + Number(values['max-minutes']) * 60000, lean: national });
 store.close();
 
 const t = stats.totals;
@@ -77,5 +101,5 @@ const lines = [
 ];
 console.log(lines.join('\n'));
 fs.mkdirSync(dataPath('logs'), { recursive: true });
-fs.writeFileSync(dataPath('logs', `sourcing-run-${stats.runId}.json`), JSON.stringify(stats, null, 2));
+fs.writeFileSync(dataPath('logs', `${prefix}-run-${stats.runId}.json`), JSON.stringify(stats, null, 2));
 finished = true;

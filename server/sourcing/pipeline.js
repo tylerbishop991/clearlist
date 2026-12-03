@@ -36,6 +36,11 @@ async function pool(items, limit, fn) {
   return results;
 }
 
+// The lean (national) pass keeps only role-family jobs in these classes: the ones that can be shown,
+// and "unknown", which the matcher still looks at. Everything else on a national board is never shown,
+// so storing it would only grow the store.
+export const LEAN_LOCATIONS = new Set([...ELIGIBLE_LOCATIONS, 'unknown']);
+
 // ATSs whose rate limits span every tenant: their boards are fetched one at a time in a side lane.
 const LANE_ATS = new Set(['workday']);
 
@@ -53,8 +58,12 @@ function emptyTotals() {
  * @param {boolean} [p.rediscover] re-run careers discovery even when a working board is known
  * @param {number} [p.concurrency]
  * @param {Function} [p.discover]  injectable for tests
+ * @param {boolean} [p.lean]       the national pass: seed-hint boards only (no careers discovery), a
+ *   board another employer already owns is skipped (so a job never changes owner), only role-family
+ *   jobs in LEAN_LOCATIONS are stored, no rejections, a board answering 404 is retired at once, and
+ *   the run is not recorded in sourcing_runs (the status and freshness come from the DFW run only).
  */
-export async function runPipeline({ employers, store, http, logger = silentLogger, runId, rediscover = false, rediscoverAfterDays = 7, concurrency = 4, deadline = null, discover = discoverBoards, now = () => new Date().toISOString() }) {
+export async function runPipeline({ employers, store, http, logger = silentLogger, runId, rediscover = false, rediscoverAfterDays = 7, concurrency = 4, deadline = null, discover = discoverBoards, now = () => new Date().toISOString(), lean = false }) {
   const totals = emptyTotals();
   const perEmployer = [];
   const laneTasks = [];
@@ -64,8 +73,8 @@ export async function runPipeline({ employers, store, http, logger = silentLogge
     lanes.set(name, next.catch(() => {}));
     return next;
   };
-  store.startRun(runId);
-  logger.info('sourcing run started', { employers: employers.length });
+  if (!lean) store.startRun(runId);
+  logger.info('sourcing run started', { employers: employers.length, lean });
 
   await pool(employers, concurrency, async (seed) => {
     const log = logger.child({ employer: seed.slug });
@@ -81,6 +90,13 @@ export async function runPipeline({ employers, store, http, logger = silentLogge
     try {
       const employerId = store.upsertEmployer(seed);
       for (const h of seed.boardHints || []) {
+        if (boardOwnedElsewhere(store.db, employerId, h, { nationalOnly: !lean })) {
+          row.boards.push({ ats: h.ats, boardKey: h.boardKey, status: 'owned' });
+          totals.boards.owned = (totals.boards.owned || 0) + 1;
+          continue;
+        }
+        // The national seed list keeps a hint after its board 404s; upserting it would revive the board.
+        if (lean && store.boardsFor(employerId).some((b) => b.ats === h.ats && b.board_key === h.boardKey && b.status === 'retired')) continue;
         store.upsertBoard(employerId, { ats: h.ats, boardKey: h.boardKey, url: h.url, supported: Boolean(getAdapter(h.ats)), discoveredVia: 'seed-hint' });
       }
       // A board from a seed hint the seed list no longer has, whose address answers 404, is retired:
@@ -110,7 +126,8 @@ export async function runPipeline({ employers, store, http, logger = silentLogge
       // An employer that has since been given a website is due at once: its last try had nowhere to start.
       const startedBlind = Boolean(seed.domain) && store.lastDiscoveryPages?.(employerId) === 0;
       const discoveryDue = !last || startedBlind || Date.parse(now()) - Date.parse(last) > rediscoverAfterDays * 86400000;
-      if (rediscover || (!hasWorking() && discoveryDue)) await runDiscovery();
+      if (lean) row.discovery = 'skipped';
+      else if (rediscover || (!hasWorking() && discoveryDue)) await runDiscovery();
       else if (!hasWorking()) row.discovery = 'cooldown';
 
       const attempted = new Set();
@@ -118,6 +135,16 @@ export async function runPipeline({ employers, store, http, logger = silentLogge
         let ok = 0;
         for (const board of store.boardsFor(employerId)) {
           if (attempted.has(board.id) || board.status === 'retired') continue;
+          // The first employer to hold a board keeps it, so its jobs never change owner or key: the
+          // national pass leaves any board another employer reads, and the DFW run leaves a board a
+          // national employer already reads (its jobs still show; coverage counts the board as read).
+          // Checked at read time too: discovery may have found the board since the hints.
+          if (boardOwnedElsewhere(store.db, employerId, { ats: board.ats, boardKey: board.board_key }, { nationalOnly: !lean })) {
+            attempted.add(board.id);
+            row.boards.push({ ats: board.ats, boardKey: board.board_key, status: 'owned' });
+            totals.boards.owned = (totals.boards.owned || 0) + 1;
+            continue;
+          }
           attempted.add(board.id);
           if (LANE_ATS.has(board.ats) && board.supported && board.board_key) {
             // Rate-limited ATSs run in their own single lane so they never hold the shared workers.
@@ -157,14 +184,16 @@ export async function runPipeline({ employers, store, http, logger = silentLogge
         try {
           const fetched = await adapter.fetchJobs(board.board_key, { http, company: seed.name, logger: blog });
           const { jobs, total, rejected = [] } = fetched;
-          const relevant = jobs.filter((j) => j.roleFamily);
+          const inFamily = jobs.filter((j) => j.roleFamily);
+          const relevant = lean ? inFamily.filter((j) => LEAN_LOCATIONS.has(j.locClass)) : inFamily;
           const eligible = relevant.filter((j) => ELIGIBLE_LOCATIONS.has(j.locClass));
           // Full-feed adapters return every posting; the others report their title rejects separately.
-          const rejects = [...jobs.filter((j) => !j.roleFamily).map(toRejection), ...rejected];
+          const rejects = lean ? [] : [...jobs.filter((j) => !j.roleFamily).map(toRejection), ...rejected];
+          if (lean) totals.notStored = (totals.notStored || 0) + inFamily.length - relevant.length;
           const complete = readIsComplete(board.ats, fetched, board.good_total, board.last_job_count);
           const seen = [...jobs, ...rejected].flatMap((j) => [j.externalId, ...(j.aliases || [])]);
           const sync = store.syncBoardJobs(employerId, board.ats, board.board_key, relevant, now(), { seen, complete });
-          store.syncBoardRejections(employerId, board.ats, board.board_key, rejects, now());
+          if (!lean) store.syncBoardRejections(employerId, board.ats, board.board_key, rejects, now());
           totals.rejected = (totals.rejected || 0) + rejects.length;
           store.markBoard(board.id, { status: 'ok', jobCount: total, goodTotal: complete ? total : null });
           const b = { ats: board.ats, boardKey: board.board_key, status: 'ok', total, relevant: relevant.length, eligible: eligible.length, ...sync, ms: Date.now() - started };
@@ -196,6 +225,11 @@ export async function runPipeline({ employers, store, http, logger = silentLogge
             return false;
           }
           store.markBoard(board.id, { status: 'error', error: `${err.name}: ${err.message}`.slice(0, 500) });
+          // A national board that answers 404 is gone (the company left the ATS or renamed the board).
+          if (lean && /HTTP 404\b/.test(err.message)) {
+            store.retireBoard({ ...board, last_error: err.message });
+            totals.boards.retired = (totals.boards.retired || 0) + 1;
+          }
           row.boards.push({ ats: board.ats, boardKey: board.board_key, status: 'error', error: err.message });
           row.errors.push(err.message);
           totals.boards.error++;
@@ -205,7 +239,7 @@ export async function runPipeline({ employers, store, http, logger = silentLogge
       };
 
       // Known boards first; if none of them work (stale hint, moved ATS), discover once and retry.
-      if ((await fetchPending()) === 0 && !discovered && discoveryDue) {
+      if ((await fetchPending()) === 0 && !lean && !discovered && discoveryDue) {
         log.info('no known board worked, running careers discovery');
         await runDiscovery();
         await fetchPending();
@@ -220,9 +254,19 @@ export async function runPipeline({ employers, store, http, logger = silentLogge
   // Lane tasks can queue more lane tasks (discovery fallback), so drain until empty.
   while (laneTasks.length) await Promise.all(laneTasks.splice(0));
   const stats = { runId, totals, http: { ...http.stats }, employers: perEmployer.sort((a, b) => a.slug.localeCompare(b.slug)) };
-  store.finishRun(runId, stats);
+  if (!lean) store.finishRun(runId, stats);
   logger.info('sourcing run finished', { totals, http: http.stats });
   return stats;
+}
+
+/**
+ * Whether another employer holds this (ats, board_key) and has not retired it. nationalOnly: only an
+ * employer from the national seed list counts (the DFW run's own employers keep their behaviour).
+ */
+function boardOwnedElsewhere(db, employerId, { ats, boardKey }, { nationalOnly = false } = {}) {
+  return Boolean(db.prepare(`SELECT 1 FROM employer_boards b JOIN employers e ON e.id = b.employer_id
+    WHERE b.ats = ? AND b.board_key = ? AND b.employer_id <> ? AND b.status <> 'retired'
+      ${nationalOnly ? `AND e.provenance LIKE '%"source":"national"%'` : ''} LIMIT 1`).get(ats, boardKey ?? '', employerId));
 }
 
 /** Map stored jobs onto the candidate shape that discover.js / daily.js already score. */
