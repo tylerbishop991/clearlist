@@ -31,6 +31,16 @@ export class RobotsDisallowedError extends Error {
 const RETRYABLE_STATUS = new Set([408, 425, 429, 500, 502, 503, 504]);
 const realSleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/**
+ * True when an approved robots.txt exception covers this request: https, the exact host and path,
+ * the given method, and the key header present (non-empty). Anything else is checked as usual.
+ */
+export function robotsExceptionApplies(x, u, method, headers) {
+  if (!x?.host || !x?.path || !x?.header) return false;
+  const key = Object.entries(headers || {}).find(([k]) => k.toLowerCase() === x.header.toLowerCase())?.[1];
+  return u.protocol === 'https:' && u.host === x.host && u.pathname === x.path && method === (x.method || 'GET') && typeof key === 'string' && key.length > 0;
+}
+
 export function createHttpClient({
   fetchImpl = globalThis.fetch,
   userAgent = DEFAULT_USER_AGENT,
@@ -40,6 +50,10 @@ export function createHttpClient({
   timeoutMs = 20000,
   maxBytes = 15 * 1024 * 1024,
   respectRobots = true,
+  // Owner-approved exceptions to robots.txt for keyed APIs whose host disallows everything
+  // (see robotsExceptionApplies). Each is { host, path, method, header }: an exact https host, an
+  // exact path, one method, and a request header that must be present (the API key).
+  robotsExceptions = [],
   logger = silentLogger,
   sleep = realSleep,
   random = Math.random,
@@ -121,9 +135,10 @@ export function createHttpClient({
     return robotsCache.get(origin);
   }
 
-  async function assertAllowed(url) {
+  async function assertAllowed(url, { method = 'GET', headers = {} } = {}) {
     if (!respectRobots) return;
     const u = new URL(url);
+    if (robotsExceptions.some((x) => robotsExceptionApplies(x, u, method, headers))) return;
     const robots = await loadRobots(u.origin);
     if (robots.policy === 'allow-all') return;
     if (robots.policy === 'deny-all') {
@@ -156,14 +171,15 @@ export function createHttpClient({
    * Fetch a URL politely. Returns { status, url (final), headers, text }.
    * Throws HttpError for non-2xx after retries, RobotsDisallowedError when blocked.
    */
-  async function request(url, { method = 'GET', headers = {}, body, maxRedirects = 5, allowUrl = null } = {}) {
+  async function request(url, { method = 'GET', headers: givenHeaders = {}, body, maxRedirects = 5, allowUrl = null } = {}) {
+    let headers = givenHeaders;
     let current = url;
     let currentMethod = method;
     let currentBody = body;
     for (let hop = 0; hop <= maxRedirects; hop++) {
       // allowUrl (posting checks): refuse a hop to an address that is not public, robots.txt included.
       if (allowUrl && !(await allowUrl(current))) throw Object.assign(new Error(`refused address ${current}`), { code: 'ADDRESS_REFUSED', url: current });
-      await assertAllowed(current);
+      await assertAllowed(current, { method: currentMethod, headers });
       let res;
       for (let attempt = 0; ; attempt++) {
         try {
@@ -201,6 +217,11 @@ export function createHttpClient({
         if (res.status === 303 || ((res.status === 301 || res.status === 302) && currentMethod === 'POST')) {
           currentMethod = 'GET';
           currentBody = undefined;
+        }
+        // A key that unlocks a robots.txt exception never follows a redirect to another origin.
+        if (new URL(next).origin !== new URL(current).origin && robotsExceptions.length) {
+          const drop = new Set(robotsExceptions.map((x) => String(x.header || '').toLowerCase()));
+          headers = Object.fromEntries(Object.entries(headers).filter(([k]) => !drop.has(k.toLowerCase())));
         }
         current = next;
         continue;

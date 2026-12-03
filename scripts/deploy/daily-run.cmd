@@ -10,7 +10,7 @@ if "%NODE%"=="" set "NODE=node"
 if "%RC_UPDATE%"=="" set "RC_UPDATE=skipped"
 
 REM Mark the run as started, so a run that dies before the end does not leave yesterday's "ok".
-"%NODE%" "%HERE%\scripts\daily-summary.mjs" --step update=%RC_UPDATE% --step sourcing=running --step backup=running --step match=running --step verify=running
+"%NODE%" "%HERE%\scripts\daily-summary.mjs" --step update=%RC_UPDATE% --step sourcing=running --step jsearch=running --step national=running --step backup=running --step match=running --step verify=running
 
 echo [clearlist] %DATE% %TIME% sourcing
 "%NODE%" "%HERE%\server\sourcing\cli.js" --quiet --max-minutes 40
@@ -22,6 +22,16 @@ if not "%RC_SOURCING%"=="0" (
   "%NODE%" "%HERE%\server\sourcing\cli.js" --quiet --max-minutes 30
 )
 if not "%RC_SOURCING%"=="0" set "RC_SOURCING=%ERRORLEVEL%"
+
+REM JSearch feed: 4 searches a day under the free plan's monthly cap; does nothing without a key.
+echo [clearlist] %DATE% %TIME% jsearch
+"%NODE%" "%HERE%\scripts\jsearch-run.mjs" --max-requests 4
+set "RC_JSEARCH=%ERRORLEVEL%"
+
+REM National boards (data/seeds/national-employers.json and boards the feed found): lean, 20 minutes at most.
+echo [clearlist] %DATE% %TIME% national
+"%NODE%" "%HERE%\server\sourcing\cli.js" --quiet --kind national --max-minutes 20
+set "RC_NATIONAL=%ERRORLEVEL%"
 
 echo [clearlist] %DATE% %TIME% backup
 "%NODE%" "%HERE%\scripts\backup.mjs"
@@ -36,5 +46,5 @@ echo [clearlist] %DATE% %TIME% verify
 "%NODE%" "%HERE%\scripts\verify-run.mjs"
 set "RC_VERIFY=%ERRORLEVEL%"
 
-"%NODE%" "%HERE%\scripts\daily-summary.mjs" --step update=%RC_UPDATE% --step sourcing=%RC_SOURCING% --step backup=%RC_BACKUP% --step match=%RC_MATCH% --step verify=%RC_VERIFY%
+"%NODE%" "%HERE%\scripts\daily-summary.mjs" --step update=%RC_UPDATE% --step sourcing=%RC_SOURCING% --step jsearch=%RC_JSEARCH% --step national=%RC_NATIONAL% --step backup=%RC_BACKUP% --step match=%RC_MATCH% --step verify=%RC_VERIFY%
 endlocal

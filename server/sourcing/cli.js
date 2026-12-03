@@ -48,6 +48,15 @@ if (store.schema.applied.length) logger.info('store migrated', store.schema);
 if (store.schema.ahead) logger.warn('store schema is newer than this release', store.schema);
 
 let employers = loadSeeds(values.seeds);
+// Boards scripts/jsearch-run.mjs found through feed jobs join the national list (same seed shape).
+if (national && fs.existsSync(dataPath('jsearch-boards.json'))) {
+  try {
+    const have = new Set(employers.map((e) => e.slug));
+    employers = [...employers, ...loadSeeds(dataPath('jsearch-boards.json')).filter((e) => !have.has(e.slug))];
+  } catch (err) {
+    logger.warn('jsearch-boards.json unreadable, ignored', { err: err.message });
+  }
+}
 // Boards scripts/find-boards.mjs found for DFW employers whose careers pages led nowhere readable.
 if (!national) employers = withFoundBoards(employers, path.join(root, 'data', 'seeds', 'found-boards.json'), logger);
 if (values.only) {

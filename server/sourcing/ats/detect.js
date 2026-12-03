@@ -128,7 +128,14 @@ export function detectFromUrl(input) {
       boardKey = null;
     }
     if (boardKey && JUNK_BOARD_KEY.test(boardKey)) boardKey = null;
-    return { ats: r.ats, boardKey: boardKey ? decodeURIComponent(boardKey) : null, supported: SUPPORTED_ATS.has(r.ats), url: u.toString() };
+    if (boardKey) {
+      try {
+        boardKey = decodeURIComponent(boardKey);
+      } catch {
+        boardKey = null; // a malformed %-escape: no usable key
+      }
+    }
+    return { ats: r.ats, boardKey: boardKey || null, supported: SUPPORTED_ATS.has(r.ats), url: u.toString() };
   }
   return null;
 }
