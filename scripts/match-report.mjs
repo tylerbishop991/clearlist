@@ -29,7 +29,7 @@ if (!values.profile) {
 const profile = JSON.parse(fs.readFileSync(values.profile, 'utf8'));
 const store = openStore(values.db);
 // Every open job from the last 90 days, any location, so location filtering shows up as a reason.
-const jobs = store.openJobs({ locClasses: ['dfw', 'remote_us', 'texas', 'us_other', 'remote_other', 'non_us', 'unknown'], maxAgeDays: 90 });
+const jobs = store.openJobs({ locClasses: ['dfw', 'remote_us', 'texas', 'us_other', 'remote_other', 'non_us', 'unknown'], maxAgeDays: 90, staleDays: 0 });
 store.close();
 
 const now = new Date().toISOString();

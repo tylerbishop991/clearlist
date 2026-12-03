@@ -22,7 +22,7 @@ const lastDiscovery = q(`SELECT d.status, COUNT(*) n FROM discovery_attempts d
                          WHERE d.employer_id NOT IN (SELECT employer_id FROM employer_boards WHERE status = 'ok')
                          GROUP BY d.status ORDER BY n DESC`);
 const jobs = q(`SELECT role_family, loc_class, COUNT(*) n FROM sourced_jobs WHERE closed_at IS NULL GROUP BY role_family, loc_class`);
-const open = store.openJobs({ maxAgeDays: 45 });
+const open = store.openJobs({ maxAgeDays: 45, staleDays: 0 }); // every open job, confirmed lately or not
 const families = [...new Set(jobs.map((j) => j.role_family))].sort();
 const locs = ['dfw', 'remote_us', 'texas', 'us_other', 'remote_other', 'non_us', 'unknown'];
 const cell = (f, l) => jobs.find((j) => j.role_family === f && j.loc_class === l)?.n || 0;

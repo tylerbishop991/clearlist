@@ -349,3 +349,43 @@ test('coverage: sites that refuse Clearlist say so, and only careers pages on th
   assert.deepEqual(by, { franchise: 'nocareers', linked: 'ownsite', offsite: 'nocareers', refused: 'blocked', walled: 'blocked' });
   assert.equal(c.notRead.find((x) => x.slug === 'linked').url, 'https://linked.test/work-with-us/', 'the careers page Clearlist found');
 });
+
+test('openJobs leaves out jobs from ATSs it cannot confirm when no board read has listed them for 3 days', () => {
+  const { store, employerId } = setup();
+  const daysAgo = (n) => new Date(Date.now() - n * 86400000).toISOString();
+  const wd = (id, title) => job(id, { ats: 'workday', boardKey: 'acme|wd1|Ext', title });
+  store.syncBoardJobs(employerId, 'workday', 'acme|wd1|Ext', [wd('W4', 'Support Engineer'), wd('W5', 'SRE')], daysAgo(4));
+  store.syncBoardJobs(employerId, 'workday', 'acme|wd2|Ext', [job('W2', { ats: 'workday', boardKey: 'acme|wd2|Ext', title: 'QA Engineer' })], daysAgo(2));
+  store.syncBoardJobs(employerId, 'greenhouse', 'acme', [job('G4', { title: 'DevOps Engineer' })], daysAgo(4));
+  // A job whose stale Workday copy is the first one seen still shows while a fresh copy elsewhere lists it.
+  store.syncBoardJobs(employerId, 'workday', 'acme|wd3|Ext', [job('W6', { ats: 'workday', boardKey: 'acme|wd3|Ext', title: 'NOC Analyst' })], daysAgo(5));
+  store.syncBoardJobs(employerId, 'greenhouse', 'acme', [job('G4', { title: 'DevOps Engineer' }), job('G6', { title: 'NOC Analyst' })], daysAgo(1));
+  // A saved job stays, so the Saved list never loses it.
+  const sre = store.db.prepare("SELECT dedupe_key FROM sourced_jobs WHERE external_id = 'W5'").get().dedupe_key;
+  store.recordAction({ dedupeKey: sre, action: 'saved' });
+
+  const titles = store.openJobs({ maxAgeDays: 45 }).map((j) => `${j.ats}:${j.title}`).sort();
+  assert.deepEqual(titles, ['greenhouse:DevOps Engineer', 'workday:NOC Analyst', 'workday:QA Engineer', 'workday:SRE']);
+  // The window is an option; 0 turns the guard off.
+  assert.equal(store.openJobs({ maxAgeDays: 45, staleDays: 0 }).length, 5);
+});
+
+test('the stale guard keeps jobs whose board was read lately but lists only its newest jobs, and only saved or applied as the latest action exempts', () => {
+  const { store, employerId } = setup();
+  const daysAgo = (n) => new Date(Date.now() - n * 86400000).toISOString();
+  const wd = (id, title, boardKey) => job(id, { ats: 'oracle_hcm', boardKey, title });
+  // An Oracle board read today that no longer lists W1 among its newest results: W1 stays.
+  store.syncBoardJobs(employerId, 'oracle_hcm', 'acme-a', [wd('W1', 'Support Engineer', 'acme-a')], daysAgo(5));
+  const a = store.upsertBoard(employerId, { ats: 'oracle_hcm', boardKey: 'acme-a', supported: true, discoveredVia: 'seed-hint' });
+  store.markBoard(a.id, { status: 'ok', jobCount: 50 });
+  // A board whose last read failed is not a read.
+  store.syncBoardJobs(employerId, 'oracle_hcm', 'acme-b', [wd('W2', 'SRE', 'acme-b'), wd('W3', 'QA Engineer', 'acme-b'), wd('W4', 'NOC Analyst', 'acme-b')], daysAgo(5));
+  const b = store.upsertBoard(employerId, { ats: 'oracle_hcm', boardKey: 'acme-b', supported: true, discoveredVia: 'seed-hint' });
+  store.markBoard(b.id, { status: 'error', error: 'HTTP 503' });
+  const key = (id) => store.db.prepare('SELECT dedupe_key FROM sourced_jobs WHERE external_id = ?').get(id).dedupe_key;
+  store.recordAction({ dedupeKey: key('W2'), action: 'applied' });
+  store.recordAction({ dedupeKey: key('W3'), action: 'saved' });
+  store.recordAction({ dedupeKey: key('W3'), action: 'not_for_me' });
+  const titles = store.openJobs({ maxAgeDays: 45 }).map((j) => j.title).sort();
+  assert.deepEqual(titles, ['SRE', 'Support Engineer']);
+});
