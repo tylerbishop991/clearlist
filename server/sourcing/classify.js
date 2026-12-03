@@ -52,8 +52,87 @@ const TEXAS_RE = /\b(tx|texas|austin|houston|san antonio|el paso)\b/i;
 const REMOTE_RE = /\b(remote|work from home|wfh|anywhere|telecommute|virtual)\b/i;
 const US_RE = /\b(united states|usa|u\.s\.a?\.?|us|north america)\b/i;
 const US_STATE_RE = /,\s*(al|ak|az|ar|ca|co|ct|de|fl|ga|hi|id|il|in|ia|ks|ky|la|me|md|ma|mi|mn|ms|mo|mt|ne|nv|nh|nj|nm|ny|nc|nd|oh|ok|or|pa|ri|sc|sd|tn|ut|vt|va|wa|wv|wi|wy|dc)\b/i;
-const US_STATE_NAME_RE = /\b(alabama|alaska|arizona|arkansas|california|colorado|connecticut|delaware|florida|georgia|hawaii|idaho|illinois|indiana|iowa|kansas|kentucky|louisiana|maine|maryland|massachusetts|michigan|minnesota|mississippi|missouri|montana|nebraska|nevada|new hampshire|new jersey|new mexico|new york|north carolina|north dakota|ohio|oklahoma|oregon|pennsylvania|rhode island|south carolina|south dakota|tennessee|utah|vermont|virginia|washington|west virginia|wisconsin|wyoming)\b/i;
-const NON_US_RE = /\b(india|hyderabad|bangalore|bengaluru|pune|chennai|noida|gurgaon|mumbai|canada|toronto|vancouver|mexico|brazil|united kingdom|uk|london|ireland|dublin|germany|berlin|france|paris|poland|netherlands|spain|portugal|philippines|manila|singapore|japan|tokyo|china|australia|emea|apac|latam|costa rica|colombia|argentina)\b/i;
+const STATE_NAMES = 'alabama|alaska|arizona|arkansas|california|colorado|connecticut|delaware|florida|georgia|hawaii|idaho|illinois|indiana|iowa|kansas|kentucky|louisiana|maine|maryland|massachusetts|michigan|minnesota|mississippi|missouri|montana|nebraska|nevada|new hampshire|new jersey|new mexico|new york|north carolina|north dakota|ohio|oklahoma|oregon|pennsylvania|rhode island|south carolina|south dakota|tennessee|texas|utah|vermont|virginia|washington|west virginia|wisconsin|wyoming';
+const US_STATE_NAME_RE = new RegExp(`\\b(${STATE_NAMES})\\b`, 'i');
+const NON_US_RE = new RegExp(`\\b(${[
+  'india|hyderabad|bangalore|bengaluru|pune|chennai|noida|gurgaon|mumbai|delhi|kolkata|ahmedabad',
+  'canada|toronto|vancouver|montreal|ottawa|calgary|quebec|mexico|guadalajara|monterrey|brazil|s[aã]o paulo|rio de janeiro',
+  'united kingdom|uk|england|scotland|wales|london|manchester|nottingham|edinburgh|glasgow|belfast|ireland|dublin',
+  'germany|berlin|munich|hamburg|frankfurt|france|paris|poland|warsaw|krak[oó]w|wroc[lł]aw|netherlands|amsterdam|spain|madrid|barcelona',
+  'portugal|lisbon|italy|milan|rome|switzerland|zurich|geneva|austria|vienna|belgium|brussels|luxembourg|denmark|copenhagen',
+  'sweden|stockholm|uppsala|j[aä]rf[aä]lla|gothenburg|norway|oslo|finland|helsinki|espoo|tampere|iceland|european union|europe|czech|prague|slovakia|hungary|budapest',
+  'romania|bucharest|cluj|bulgaria|sofia|serbia|belgrade|croatia|zagreb|slovenia|greece|athens|cyprus|malta|ukraine|kyiv',
+  'lithuania|vilnius|latvia|riga|estonia|tallinn|turkey|istanbul|israel|tel aviv|haifa|jerusalem|saudi arabia|riyadh|uae|dubai|abu dhabi',
+  'qatar|doha|egypt|cairo|morocco|nigeria|lagos|kenya|nairobi|south africa|johannesburg|cape town|pakistan|karachi|lahore|bangladesh|dhaka|sri lanka|colombo',
+  // Seen on national boards with a remote flag. Panama and Santa Cruz alone are left out: US towns.
+  'south america|bolivia|guatemala|el salvador|paraguay|nicaragua|ecuador|honduras|belize|guyana|suriname',
+  'utrecht|rotterdam|eindhoven|bratislava|ljubljana|milton keynes|chengdu|pondicherry',
+  'philippines|manila|cebu|singapore|malaysia|kuala lumpur|penang|perai|thailand|bangkok|vietnam|ho chi minh|hanoi|indonesia|jakarta',
+  'japan|tokyo|osaka|korea|seoul|china|beijing|shanghai|shenzhen|hong kong|taiwan|taipei|australia|sydney|melbourne|brisbane|nsw|new zealand|auckland',
+  'emea|apac|latam|costa rica|colombia|bogot[aá]|medell[ií]n|argentina|buenos aires|chile|peru|lima|uruguay|montevideo',
+].join('|')})\\b`, 'i');
+// ISO country codes written after a comma at the end ("Budapest, HU", "Quận 10, VN"). Codes that are
+// also US state codes (CO, DE, IL, IN, GA, AR, ID, PA, CA, MA, ...) are left out on purpose, and so
+// are SE and IT ("Remote, SE" is the US Southeast; IT is a department).
+const COUNTRY_CODE_RE = /,\s*(AU|BG|HU|RO|VN|NL|FR|ES|PT|PL|CZ|SK|GR|TR|IE|BE|CH|AT|DK|NO|FI|UA|LT|LV|EE|RS|HR|SI|ISR|AE|SA|KR|JP|CN|TW|HK|SG|MY|TH|PH|NZ|ZA|NG|KE|EG|BR|CL|MX|CR|GB|UK)\s*$/;
+const STATE_CODES = 'AL|AK|AZ|AR|CA|CO|CT|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|UT|VT|VA|WA|WV|WI|WY|DC';
+// "McLean VA", "Riverwoods IL": a capitalised place then a state code in capitals, no comma. Work
+// modes ("Hybrid IN", "Onsite OR", "Office ME") are not places.
+const CITY_STATE_RE = new RegExp(`\\b(?!(?:[Hh]ybrid|[Oo]n-?[Ss]ite|[Oo]ffice|[Ii]n-[Oo]ffice|[Ff]ield|[Rr]emote|HYBRID|ONSITE|OFFICE|REMOTE)\\b)[A-Z][A-Za-z.'-]+\\s+(${STATE_CODES})\\b(?![a-z-])`);
+// What may follow a state for it to end the place: the end, a separator, a ZIP or a country.
+const PLACE_END = '(?=\\s*(?:$|[;|/(),]|\\d{5}|-\\s|(?:[Oo][Rr]|[Aa][Nn][Dd])\\b|&))';
+// A state right after a place name: case-sensitive codes, so "or", "in", "ok" and "me" are words.
+// "New York" and "Washington" are left out of the names: they are also cities in a list of cities.
+const STATE_AFTER_CODE_RE = new RegExp(`^\\s*,?\\s*(?:TX|${STATE_CODES})\\b${PLACE_END}`);
+// Foreign places that are also US town names ("Athens, GA", "Vienna, VA", "Paris, TX"): only these
+// can be cancelled by a state that follows. "Pune, IN" is India, not Indiana.
+const US_NAMESAKE_RE = /^(london|paris|berlin|dublin|manchester|nottingham|glasgow|edinburgh|athens|vienna|lima|rome|milan|geneva|lisbon|melbourne|sofia|riga|cairo|warsaw|peru|delhi|mexico|wales|scotland|england|sweden|norway|denmark|belgium|poland|vancouver|amsterdam|hamburg|brussels|china|uk)$/i;
+const STATE_AFTER_NAME_RE = new RegExp(`^\\s*,?\\s*(?:${STATE_NAMES.replace(/\|?(new york|washington)/g, '')})\\b${PLACE_END}`, 'i');
+const followedByState = (rest) => STATE_AFTER_CODE_RE.test(rest) || STATE_AFTER_NAME_RE.test(rest);
+// "NC, Raleigh": the state first.
+const STATE_FIRST_RE = new RegExp(`^(${STATE_CODES})\\s*,`);
+// Large US places that postings often name without a state.
+const US_CITY_RE = /\b(san francisco|sf bay area|bay area|palo alto|mountain view|sunnyvale|san jose|menlo park|redwood city|san mateo|santa clara|cupertino|oakland|seattle|bellevue|redmond|kirkland|new york|nyc|brooklyn|manhattan|boston|chicago|atlanta|denver|boulder|los angeles|san diego|irvine|phoenix|scottsdale|tempe|salt lake city|lehi|miami|tampa|orlando|washington,? d\.?c\.?|philadelphia|pittsburgh|detroit|minneapolis|nashville|charlotte|raleigh|durham|portland|mclean|reston|herndon|columbus|cincinnati|cleveland|indianapolis|kansas city|st\.? louis|baltimore|richmond|las vegas|sacramento)\b/i;
+const DFW_ALL_RE = new RegExp(DFW_RE.source, 'gi');
+const NON_US_ALL_RE = new RegExp(NON_US_RE.source, 'gi');
+// "PHL Remote", "Remote - PHL": the Philippines, as some boards write it (a bare PHL may be Philadelphia).
+const PHL_REMOTE_RE = /\bphl\s*[-,]?\s*remote\b|\bremote\s*[-,]?\s*phl\b/i;
+// The text says the job is not remote, whatever the board's remote flag says.
+const ONSITE_RE = /\b(hybrid|on-?site|in-?office)\b/i;
+const TX_AFTER_RE = new RegExp(`^\\s*,?\\s*(?:TX\\b|texas\\b)`, 'i');
+
+/**
+ * True when some DFW place in the text is not another state's town: "Arlington, VA", "Plano, IL",
+ * "Arlington Heights, IL" and "Allen Park, MI" are not DFW; "Dallas, TX; Arlington, VA" is.
+ */
+function namesDfw(l) {
+  for (const m of l.matchAll(DFW_ALL_RE)) {
+    const rest = l.slice(m.index + m[0].length);
+    if (/^\s+(heights|park)\b/i.test(rest)) continue;
+    // "Dallas, OK" is "remote OK" or "OK to relocate": there is no Dallas, Oklahoma.
+    if (!TX_AFTER_RE.test(rest) && !/^\s*,?\s*OK\b/.test(rest) && followedByState(rest)) continue;
+    return true;
+  }
+  return false;
+}
+
+/**
+ * True when the text names a place outside the US. A foreign-sounding US town ("Athens, GA",
+ * "Vienna, VA", "Lima, OH") is followed by its state, and "New England" / "New Mexico" are US.
+ * "Chennai, TN, IN" stays foreign: the code after the state is a country.
+ */
+function namesNonUs(l) {
+  if (COUNTRY_CODE_RE.test(l)) return true;
+  for (const m of l.matchAll(NON_US_ALL_RE)) {
+    // "New England", "New Mexico" (New South Wales stays Australian: "south" comes before "wales").
+    if (/^(england|mexico|wales)$/i.test(m[0]) && /\bnew\s+$/i.test(l.slice(0, m.index))) continue;
+    const rest = l.slice(m.index + m[0].length);
+    // DE after a foreign city is Germany ("Berlin, DE"), not Delaware.
+    if (US_NAMESAKE_RE.test(m[0]) && followedByState(rest) && !/^\s*,?\s*DE\b/.test(rest) && !/^\s*,?\s*[A-Z]{2}\s*,\s*[A-Z]{2}\b/.test(rest)) continue;
+    return true;
+  }
+  return false;
+}
 
 /**
  * Classify a location string. Remote postings are only "remote_us" when nothing
@@ -62,13 +141,18 @@ const NON_US_RE = /\b(india|hyderabad|bangalore|bengaluru|pune|chennai|noida|gur
  */
 export function classifyLocation(location, { isRemote = false } = {}) {
   const l = String(location || '').trim();
-  const remote = isRemote || REMOTE_RE.test(l);
+  const saysRemote = REMOTE_RE.test(l);
+  // A board's remote flag counts unless the text says hybrid or on-site.
+  const remote = saysRemote || (isRemote && !ONSITE_RE.test(l));
   if (!l) return remote ? 'remote_us' : 'unknown';
-  if (DFW_RE.test(l)) return 'dfw';
-  if (NON_US_RE.test(l) && !US_RE.test(l)) return remote ? 'remote_other' : 'non_us';
+  if (namesDfw(l)) return 'dfw';
+  const phl = PHL_REMOTE_RE.test(l) && !US_RE.test(l) && !US_STATE_RE.test(l); // else Philadelphia
+  if (phl || (namesNonUs(l) && !US_RE.test(l))) return remote ? 'remote_other' : 'non_us';
+  // A remote flag with a place that names no foreign country stays US-remote: adapters such as
+  // Workday give site names ("Corporate Headquarters") and drop a US country before this point.
   if (remote) return 'remote_us';
   if (TEXAS_RE.test(l)) return 'texas';
-  if (US_STATE_RE.test(l) || US_STATE_NAME_RE.test(l) || US_RE.test(l)) return 'us_other';
+  if (US_STATE_RE.test(l) || US_STATE_NAME_RE.test(l) || US_RE.test(l) || CITY_STATE_RE.test(l) || STATE_FIRST_RE.test(l) || US_CITY_RE.test(l)) return 'us_other';
   return 'unknown';
 }
 
