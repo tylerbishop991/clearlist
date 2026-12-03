@@ -371,7 +371,7 @@ export function openStore(file) {
     `);
     const touchRow = (row, j) => {
       const role = classifyRole(row.title);
-      touch.run(j.company, role.family, seniorityOf(row.title), classifyLocation(row.location, { isRemote: Boolean(row.is_remote) }),
+      touch.run(j.company, role.family, seniorityOf(row.title), classifyLocation(row.location, { isRemote: Boolean(row.is_remote), title: row.title }),
         dedupeKey({ company: j.company, title: row.title, location: row.location }), j.postedAt, seenAt, row.id);
     };
     db.exec('BEGIN');
@@ -455,6 +455,34 @@ export function openStore(file) {
       if (r.changes) db.prepare('INSERT INTO job_events (job_id, event, at) VALUES (?, ?, ?)').run(jobId, 'closed', at);
       return { closed: r.changes > 0 };
     });
+  }
+
+  /**
+   * Work out every open job's location class again with the current classifier, so a classifier
+   * change reaches rows whose board has not been read since. Breezy, Workable and Rippling rows
+   * keep theirs: it comes from the feed's country codes (ats/places.js), not only the text.
+   * @param {{ write?: boolean }} [opts] write: false reports the changes without saving them
+   * @returns {{ id: number, company: string, title: string, location: string, from: string, to: string }[]}
+   */
+  function reclassifyLocations({ write = true } = {}) {
+    const rows = db.prepare(`SELECT id, company, title, location, is_remote, loc_class FROM sourced_jobs
+      WHERE closed_at IS NULL AND ats NOT IN ('breezy', 'workable', 'rippling')`).all();
+    const changed = [];
+    for (const r of rows) {
+      const to = classifyLocation(r.location, { isRemote: Boolean(r.is_remote), title: r.title });
+      if (to !== r.loc_class) changed.push({ id: r.id, company: r.company, title: r.title, location: r.location, from: r.loc_class, to });
+    }
+    if (!write || !changed.length) return changed;
+    const set = db.prepare('UPDATE sourced_jobs SET loc_class = ? WHERE id = ?');
+    db.exec('BEGIN');
+    try {
+      for (const c of changed) set.run(c.to, c.id);
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
+    return changed;
   }
 
   /**
@@ -641,5 +669,5 @@ export function openStore(file) {
     db.prepare('UPDATE sourcing_runs SET finished_at = ?, stats = ? WHERE run_id = ?').run(now(), JSON.stringify(stats), runId);
   }
 
-  return { db, schema, upsertEmployer, upsertBoard, boardsFor, markBoard, recordDiscovery, lastDiscoveryAt, lastDiscoveryPages, retireBoard, syncBoardJobs, recordCheck, syncBoardRejections, postingHistory, postingHistoryMany, openJobs, jobsByDedupeKeys, saveMatchRun, latestRunDate, matchResults, recordAction, latestActions, actionHistory, applications, startRun, finishRun, close: () => db.close() };
+  return { db, schema, upsertEmployer, upsertBoard, boardsFor, markBoard, recordDiscovery, lastDiscoveryAt, lastDiscoveryPages, retireBoard, syncBoardJobs, recordCheck, syncBoardRejections, postingHistory, postingHistoryMany, reclassifyLocations, openJobs, jobsByDedupeKeys, saveMatchRun, latestRunDate, matchResults, recordAction, latestActions, actionHistory, applications, startRun, finishRun, close: () => db.close() };
 }

@@ -353,12 +353,13 @@ test('national boards: a remote flag never makes a foreign place US-remote', () 
     // PHL with a US word is Philadelphia.
     ['Remote - PHL, United States', false, 'remote_us'],
     ['PHL Remote, PA', false, 'remote_us'],
-    // A flag with a place that names no foreign country stays US-remote (Workday site names).
+    // A flag with a place that names no US city or state stays US-remote (Workday site names).
     ['Corporate Headquarters', true, 'remote_us'],
     ['U.S.', true, 'remote_us'],
     ['Nationwide', true, 'remote_us'],
-    ['St. Louis', true, 'remote_us'],
-    ['Panama City, FL', true, 'remote_us'],
+    // A flag next to a named US city is an office job there.
+    ['St. Louis', true, 'us_other'],
+    ['Panama City, FL', true, 'us_other'],
     ['Remote', false, 'remote_us'],
     ['', true, 'remote_us'],
     // The text says hybrid or on-site: the flag does not make it remote.
@@ -380,4 +381,67 @@ test('a DFW or foreign-sounding town followed by another state and "or"/"and" is
   assert.equal(classifyLocation('Vienna, VA or Remote'), 'remote_us');
   assert.equal(classifyLocation('Athens, GA and Atlanta, GA'), 'us_other');
   assert.equal(classifyLocation('Berlin, DE or Remote'), 'remote_other');
+});
+
+test('a board remote flag does not make a named office remote (0.44.0 regressions)', () => {
+  // [location, board remote flag, title, want]
+  const cases = [
+    // Reported: Amplitude, Cerebras, Brain Co., OpenAI, Meter, Plaud, Exegy, Quindar, D.A. Davidson.
+    ['New York City', true, 'Technical Support Engineer', 'us_other'],
+    ['Sunnyvale, CA', true, 'Infrastructure Systems Engineer', 'us_other'],
+    ['San Francisco Bay Area', true, 'AI Platform Engineer', 'us_other'],
+    ['San Francisco', true, 'EDA Cloud & Developer Infrastructure Engineer', 'us_other'],
+    ['New York', true, 'Support Engineer (NYC)', 'us_other'],
+    ['St. Louis', true, 'Product Support Engineer', 'us_other'],
+    ['Denver, CO; Seattle, WA; Washington, DC; San Francisco, CA; Los Angeles, CA', true, 'Platform Engineer', 'us_other'],
+    ['Tysons; Greenville', true, 'QA Tester, Data Privacy Platform (DC)', 'us_other'],
+    ['San Francisco; Boston, MA', true, 'Community Support Engineer', 'us_other'],
+    ['New York; Austin', true, 'Site Reliability Engineer', 'texas'],
+    // Reported: Braze, Together, Cloudflare (stored as unknown by 0.43.0).
+    ['Bucharest', false, 'Technical Support Engineer', 'non_us'],
+    ['São Paulo', false, 'Technical Support Specialist', 'non_us'],
+    ['San Francisco', false, 'AI Infrastructure Systems Engineer', 'us_other'],
+    ['In-Office', false, 'Technical Support Engineer, Application Services', 'unknown'],
+    ['Hybrid', true, 'Network Operations Engineer', 'unknown'],
+    ['Tbilisi, Georgia', true, 'IT Operations Specialist', 'remote_other'],
+    // A region outside the US in the title, or in brackets after Remote.
+    ['Remote', false, 'Technical Support Engineer - APAC', 'remote_other'],
+    ['Remote (Caribbean)', true, 'Technical Support Engineer', 'remote_other'],
+    ['Remote', false, 'Technical Support Engineer, AMER - East', 'remote_us'],
+    ['Remote', false, 'Support Engineer - US & Canada', 'remote_us'],
+    // Still US-remote: remote is explicit, or the list names the US as a whole.
+    ['Eastern Time zone; Boston; Atlanta; Tampa; Philadelphia', true, 'Support Engineer', 'remote_us'],
+    ['Boston', true, 'Support Engineer (DevTools, remote)', 'remote_us'],
+    ['San Francisco; Remote, USA', true, 'Voice Support Engineer', 'remote_us'],
+    ['Eden Prairie, Minnesota, United States; Remote', false, 'Site Reliability Engineer', 'remote_us'],
+    ['NY, SF or Remote', false, 'IT Operations Engineer', 'remote_us'],
+    ['Chicago, US; United States', true, 'Staff Site Reliability Engineer', 'remote_us'],
+    ['United States; Brazil; Ireland', true, 'Software Engineer - DevOps', 'remote_us'],
+    ['Western States or Midwest', true, 'Data Integration Engineer', 'remote_us'],
+    // DFW anywhere in the list wins.
+    ['San Francisco; Dallas, TX', true, 'Support Engineer', 'dfw'],
+  ];
+  for (const [loc, isRemote, title, want] of cases) assert.equal(classifyLocation(loc, { isRemote, title }), want, `${loc} (${isRemote}) ${title}`);
+});
+
+test('a title says remote only as the job setup, and names a foreign region only when the place is not US', () => {
+  const cases = [
+    // "Remote" as part of a job name does not make an office job remote.
+    ['Chicago, IL', false, 'Remote Monitoring Technician', 'us_other'],
+    ['Austin, TX', false, 'Remote Sensing Engineer', 'texas'],
+    ['New York, NY', false, 'Engineer, Remote Access Systems', 'us_other'],
+    ['Hybrid - New York', false, 'Support Engineer (Remote)', 'us_other'],
+    // As the setup it does.
+    ['New York Remote Work', false, 'Network Engineer - Eastern Region - US Remote', 'remote_us'],
+    ['Boston', false, 'Support Engineer - Remote', 'remote_us'],
+    // A US place beats a region named in the title (a team or product name).
+    ['Remote - US', false, 'Support Engineer, APAC', 'remote_us'],
+    ['Remote, US', false, 'Engineer - Canada', 'remote_us'],
+    ['San Francisco, CA', false, 'Software Engineer, India Expansion', 'us_other'],
+    // "us" as a word is not the country; more regions.
+    ['Remote', false, 'Engineer - India (work with us daily)', 'remote_other'],
+    ['Remote', false, 'U.K. Support Engineer', 'remote_other'],
+    ['Remote', false, 'Solutions Engineer, Latin America', 'remote_other'],
+  ];
+  for (const [loc, isRemote, title, want] of cases) assert.equal(classifyLocation(loc, { isRemote, title }), want, `${loc} (${isRemote}) ${title}`);
 });
