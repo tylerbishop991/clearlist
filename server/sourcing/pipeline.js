@@ -268,7 +268,7 @@ export async function runPipeline({ employers, store, http, logger = silentLogge
  */
 function boardOwnedElsewhere(db, employerId, { ats, boardKey }, { nationalOnly = false } = {}) {
   return Boolean(db.prepare(`SELECT 1 FROM employer_boards b JOIN employers e ON e.id = b.employer_id
-    WHERE b.ats = ? AND b.board_key = ? AND b.employer_id <> ? AND b.status <> 'retired'
+    WHERE b.ats = ? AND b.board_key = ? COLLATE NOCASE AND b.employer_id <> ? AND b.status <> 'retired'
       ${nationalOnly ? `AND e.provenance LIKE '%"source":"national"%'` : ''} LIMIT 1`).get(ats, boardKey ?? '', employerId));
 }
 
