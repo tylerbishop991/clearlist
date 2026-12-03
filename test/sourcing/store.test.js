@@ -432,3 +432,33 @@ test('the stale guard keeps jobs whose board was read lately but lists only its 
   const titles = store.openJobs({ maxAgeDays: 45 }).map((j) => j.title).sort();
   assert.deepEqual(titles, ['SRE', 'Support Engineer']);
 });
+
+test('reclassifyLocations brings stored classes up to the current classifier', () => {
+  const { store, employerId } = setup();
+  store.syncBoardJobs(employerId, 'greenhouse', 'acme', [
+    job('1', { location: 'New York City', isRemote: true }),
+    job('2', { location: 'Bucharest' }),
+    job('3'),
+  ], at(1));
+  // As an older classifier stored them.
+  store.db.prepare("UPDATE sourced_jobs SET loc_class = 'remote_us' WHERE external_id = '1'").run();
+  store.db.prepare("UPDATE sourced_jobs SET loc_class = 'unknown' WHERE external_id = '2'").run();
+  const cls = (id) => store.db.prepare('SELECT loc_class FROM sourced_jobs WHERE external_id = ?').get(id).loc_class;
+
+  const preview = store.reclassifyLocations({ write: false });
+  assert.deepEqual(preview.map((c) => [c.location, c.from, c.to]), [['New York City', 'remote_us', 'us_other'], ['Bucharest', 'unknown', 'non_us']]);
+  assert.equal(cls('1'), 'remote_us', 'a preview saves nothing');
+
+  assert.equal(store.reclassifyLocations().length, 2);
+  assert.deepEqual([cls('1'), cls('2'), cls('3')], ['us_other', 'non_us', 'dfw']);
+  assert.equal(store.reclassifyLocations().length, 0, 'nothing left to change');
+});
+
+test('reclassifyLocations leaves closed rows and country-code boards alone', () => {
+  const { store, employerId } = setup();
+  store.syncBoardJobs(employerId, 'greenhouse', 'acme', [job('1', { location: 'New York City', isRemote: true }), job('2', { location: 'New York City', isRemote: true })], at(1));
+  store.db.prepare("UPDATE sourced_jobs SET loc_class = 'remote_us'").run();
+  store.db.prepare("UPDATE sourced_jobs SET closed_at = ? WHERE external_id = '1'").run(at(2));
+  store.db.prepare("UPDATE sourced_jobs SET ats = 'workable' WHERE external_id = '2'").run();
+  assert.equal(store.reclassifyLocations().length, 0);
+});

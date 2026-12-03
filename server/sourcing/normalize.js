@@ -78,7 +78,7 @@ export function makeJob({ ats, boardKey, externalId, company, title, location, i
     title: cleanTitle,
     location: loc || (isRemote ? 'Remote' : ''),
     isRemote: Boolean(isRemote),
-    locClass: classifyLocation(loc, { isRemote }),
+    locClass: classifyLocation(loc, { isRemote, title: cleanTitle }),
     roleFamily: role.family,
     roleExcludedReason: role.reason,
     seniority: seniorityOf(cleanTitle),

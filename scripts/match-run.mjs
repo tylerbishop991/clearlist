@@ -37,6 +37,9 @@ let store;
 try {
   store = openStore(values.db);
   const now = new Date().toISOString();
+  // Stored rows keep the class they were read with: bring them up to the current classifier first.
+  const moved = store.reclassifyLocations();
+  if (moved.length) console.log(`match-run: ${moved.length} job location(s) reclassified`);
   const jobs = store.openJobs({ locClasses: ALL_LOCATIONS, maxAgeDays: 90 });
   if (!jobs.length) {
     // An empty store (or a failed sourcing run) must not replace today's results with nothing.
