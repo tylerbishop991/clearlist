@@ -199,6 +199,146 @@ test('rejection reasons and near-misses', async () => {
   assert.equal(rejectionFor('Pastry Chef').reason, 'no target role family');
 });
 
+test('wider families: implementation, integration and application analysts, IT operations engineers', () => {
+  const cases = {
+    // Real titles the title filter used to reject (live store, 2026-11-21 to 12-02).
+    'Integration Engineer 4 IBM MQ': 'app_support',
+    'Integrations Engineer 2': 'app_support',
+    'Solutions Integration Engineer III': 'app_support',
+    'Sr. Implementation Engineer (MANTL)': 'app_support',
+    'Microsoft Applications Administrator': 'app_support',
+    'Senior Application Analyst': 'app_support',
+    'Technical Implementation Specialist': 'app_support',
+    'Technical Operations Engineer': 'sre_devops',
+    'Data Center Operations Engineer': 'sre_devops',
+    'Product Support Analyst': 'tech_support',
+    'Production Support Analyst': 'app_support',
+    // Already matched before; kept as a guard.
+    'Integration Test Engineer': 'qa_test',
+    'NOC Engineer': 'it_ops',
+    'Network Operations Center Technician': 'it_ops',
+  };
+  for (const [title, family] of Object.entries(cases)) assert.equal(classifyRole(title).family, family, title);
+});
+
+test('wider families leave out look-alikes', () => {
+  for (const title of [
+    // Sales-side onboarding and non-IT support analysts.
+    'Implementation Consultant',
+    'Implementation Specialist - Enterprise',
+    'Credit Support Analyst (LSCS05)',
+    'Banking Support Analyst',
+    'Statistical & Claim Data Support Analyst',
+    // Semiconductor and hardware integration.
+    'PIC Process Integration Engineer',
+    'Hybrid C2C - BEOL Module Integration Engineer',
+    'Staff Device Integration Engineer',
+    'HV Battery Integration Engineer II',
+    'RTL Design Engineer, Networking / NoC',
+    // Still out of scope.
+    'Implementation Manager',
+    'Software Engineer, Build Platform',
+    'Business Analyst',
+  ]) {
+    assert.equal(classifyRole(title).family, null, title);
+  }
+});
+
+test('wide phrases never take a title from a core family, and skip plant, hardware and domain-system work', () => {
+  const families = {
+    'IT Operations Engineer': 'it_ops',
+    'Network Operations Engineer': 'it_ops',
+    'IT Support / Operations Engineer': 'tech_support',
+    'QA Integration Engineer': 'qa_test',
+    'SDET - Integrations Engineer': 'qa_test',
+    'Silicon Valley Bank Support Engineer': 'app_support',
+    'QA Engineer, Battery Management Software': 'qa_test',
+    'DevOps Engineer - FPGA tooling': 'sre_devops',
+    'Production Support Engineer, RTL Services': 'app_support',
+  };
+  for (const [title, family] of Object.entries(families)) assert.equal(classifyRole(title).family, family, title);
+  for (const title of [
+    'Application Analyst - Epic Beaker',
+    'Application Analyst II (EHR)',
+    'Application Administrator - Cerner',
+    'Application Analyst - Oracle Financials',
+    'Global AV Events and Production Engineer',
+    'Production Engineer, AD / ADAS',
+    'Hardware Operations Engineer',
+    'Plant Operations Engineer',
+    'Power Plant Production Engineer',
+    'Vehicle Integration Engineer',
+    'Systems Integration Engineer',
+    'Sr./Staff Optical Firmware Integration Engineer',
+    'Operations Support Analyst - Mortgage',
+    'RTL Design Engineer, Networking / NoC',
+  ]) assert.equal(classifyRole(title).family, null, title);
+});
+
+test('re-review regressions: domain words only bar the wide pass, and the wide exclusions are phrases', () => {
+  const families = {
+    // A team or industry word after a core title does not make it a domain-analyst job.
+    'Site Reliability Engineer, Finance Platform': 'sre_devops',
+    'DevOps Engineer - Finance Technology': 'sre_devops',
+    'Cloud Engineer, Financial Services': 'sre_devops',
+    'QA Engineer - Payroll': 'qa_test',
+    'Help Desk Analyst - Payroll Systems': 'tech_support',
+    'IT Support Specialist, Finance Department': 'tech_support',
+    'Production Support Analyst - Finance Technology': 'app_support',
+    'Application Support Engineer - Workday': 'app_support',
+    'Systems Administrator - Radiology': 'it_ops',
+    'Linux Systems Engineer - Finance': 'it_ops',
+    'Sr. Systems Analyst, Finance, Enterprise Apps': 'it_ops',
+    // IT integration titles the old bare words blocked.
+    'Power Platform Integration Engineer': 'app_support',
+    'AD Integration Engineer (Active Directory)': 'app_support',
+    'Device Management Integration Engineer': 'app_support',
+    'Event Platform Integration Engineer': 'app_support',
+  };
+  for (const [title, family] of Object.entries(families)) assert.equal(classifyRole(title).family, family, title);
+  for (const title of [
+    // Clinical systems named before the role word.
+    'PACS Application Administrator',
+    'Radiology Applications Analyst',
+    'Application Analyst - Imaging',
+    'Application Analyst - Lab Systems',
+    // Security operations is SOC work, not SRE.
+    'Senior Security Operations Engineer, Incident Response',
+    'Security Operations Engineer I',
+    // Field, automotive and defense engineering.
+    'Field Operations Engineer',
+    'Integration Engineer - Automotive',
+    'Integration Engineer (Aerospace)',
+    'Defense Systems Integration Engineer',
+  ]) assert.equal(classifyRole(title).family, null, title);
+});
+
+test('third review: bare production/operations engineers are plant work; industry words name the customer for engineers', () => {
+  const families = {
+    'Implementation Engineer - Mortgage Software': 'app_support',
+    'Integration Engineer - Banking APIs': 'app_support',
+    'Integration Engineer - Claims Platform': 'app_support',
+    'Integration Engineer - Workday': 'app_support',
+    'Integration Engineer - Identity and Security': 'app_support',
+    'Software Implementation Engineer - Utilities': 'app_support',
+    'Data Center Operations Engineer - Rack and Stack': 'sre_devops',
+    'Cloud Operations Engineer': 'sre_devops',
+    'Software Test Engineer - RTL Design Tools': 'qa_test',
+    'Product Support Analyst': 'tech_support',
+  };
+  for (const [title, family] of Object.entries(families)) assert.equal(classifyRole(title).family, family, title);
+  for (const title of [
+    'Production Engineer II', 'Senior Production Engineer', 'Assembly Production Engineer', 'Production Engineer - PCBA',
+    'Wellsite Production Engineer', 'Reservoir Production Engineer', 'Operations Engineer - Distribution Center',
+    'Logistics Operations Engineer', 'Mining Operations Engineer', 'Process Operations Engineer', 'Television Production Engineer',
+    'Business Operations Engineer', 'Revenue Operations Engineer', 'SOC Operations Engineer', 'Cyber Operations Engineer',
+    'Radiant Application Analyst', 'Application Analyst - Cupid', 'Application Analyst - Ambulatory', 'Lab Application Analyst',
+    'Application Administrator - UKG', 'Application Analyst - SuccessFactors', 'Application Analyst - PeopleSoft',
+    'Applications Analyst - Hyperion', 'Integration Engineer - Medical Devices', 'Operations Support Analyst - Treasury',
+    'Product Support Analyst (Fraud)', 'Test Integration Engineer', 'RTL Design Engineer, Networking / NoC',
+  ]) assert.equal(classifyRole(title).family, null, title);
+});
+
 test('national boards: a remote flag never makes a foreign place US-remote', () => {
   const cases = [
     // Foreign places the list did not know, seen with a remote flag on national boards.
