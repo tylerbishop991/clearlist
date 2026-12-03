@@ -3,6 +3,7 @@
 // postings close (store.recordCheck), so they drop off Today and Jobs; the next open copy of the
 // same job, if any, is checked in the next pass.
 import { checkPosting } from './liveness.js';
+import { ELIGIBLE_LOCATIONS } from './classify.js';
 
 /** How recent a check must be for Today to rank the job first, and to count as done in a run. */
 export const CHECK_FRESH_HOURS = 36;
@@ -15,9 +16,10 @@ export function checkTargets(db, { asOf, freshMs = 3 * HOUR, staleMs = 3 * 24 * 
   const appliedCut = new Date(Date.parse(asOf) - appliedDays * 24 * HOUR).toISOString();
   const freshCut = new Date(Date.parse(asOf) - freshMs).toISOString();
   const staleCut = new Date(Date.parse(asOf) - staleMs).toISOString();
-  // must: on today's list, saved, or applied to lately. rest: anything else on the latest run's board.
+  // must: on today's list, saved, or applied to lately. rest: anything else on the latest run's board
+  // in a location the candidate can take; jobs hidden for their location are not worth the budget.
   const rows = db.prepare(`
-    SELECT j.id, j.ats, j.title, j.url, j.checked_at, j.dedupe_key,
+    SELECT j.id, j.ats, j.title, j.url, j.checked_at, j.dedupe_key, j.loc_class,
       CASE WHEN m.status = 'shown' OR a.action = 'saved' OR (a.action = 'applied' AND a.at >= ?) THEN 1 ELSE 0 END AS must
     FROM sourced_jobs j
     LEFT JOIN match_results m ON m.dedupe_key = j.dedupe_key AND m.run_date = ?
@@ -26,7 +28,9 @@ export function checkTargets(db, { asOf, freshMs = 3 * HOUR, staleMs = 3 * 24 * 
       AND j.id = (SELECT MIN(c.id) FROM sourced_jobs c WHERE c.dedupe_key = j.dedupe_key AND c.closed_at IS NULL)
       AND (m.dedupe_key IS NOT NULL OR a.action IN ('saved', 'applied'))
     ORDER BY must DESC, (j.checked_at IS NOT NULL), j.checked_at, m.score DESC, j.id`).all(appliedCut, run ?? '');
-  return rows.filter((r) => (r.must ? !(r.checked_at && r.checked_at >= freshCut) : !(r.checked_at && r.checked_at >= staleCut)));
+  return rows.filter((r) => (r.must
+    ? !(r.checked_at && r.checked_at >= freshCut)
+    : ELIGIBLE_LOCATIONS.has(r.loc_class) && !(r.checked_at && r.checked_at >= staleCut)));
 }
 
 /** Interleave jobs by host, so the per-host rate limit of one site does not hold up the others. */

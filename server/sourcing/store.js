@@ -200,6 +200,12 @@ export const MIGRATIONS = [
   { version: 6, name: 'posting checks', sql: POSTING_CHECKS },
 ];
 
+/**
+ * ATSs whose posting pages are built by script, so a posting check often only learns that the page
+ * opened, not that the job is still there. Their jobs close only when a board read misses them.
+ */
+export const STALE_GUARD_ATS = ['workday', 'oracle_hcm', 'adp'];
+
 export function openStore(file) {
   if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
@@ -404,17 +410,34 @@ export function openStore(file) {
     });
   }
 
-  /** Open, eligible jobs, one row per dedupe key (the earliest-seen copy wins). */
-  function openJobs({ locClasses = ['dfw', 'remote_us'], maxAgeDays = 45 } = {}) {
+  /**
+   * Open, eligible jobs, one row per dedupe key (the earliest-seen copy wins).
+   * A job listed only on ATSs whose posting pages cannot confirm the job (STALE_GUARD_ATS) is left
+   * out when, for `staleDays`, no board read has listed it and its board has not been read
+   * successfully: its posting check can say "live" while the board read, the only thing that closes
+   * it, has not happened. A board that is read but only partly (Oracle and search-only Workday
+   * boards list their newest results) keeps its unlisted jobs; the slow closure handles those.
+   * Saved and applied jobs stay. `staleDays: 0` turns the guard off.
+   */
+  function openJobs({ locClasses = ['dfw', 'remote_us'], maxAgeDays = 45, staleDays = 3, asOf = now() } = {}) {
     const placeholders = locClasses.map(() => '?').join(',');
     const cutoff = new Date(Date.now() - maxAgeDays * 86400000).toISOString();
+    const guarded = staleDays > 0;
+    const guard = guarded ? `
+        AND (EXISTS (SELECT 1 FROM sourced_jobs d WHERE d.dedupe_key = j.dedupe_key AND d.closed_at IS NULL
+                     AND (d.ats NOT IN (SELECT value FROM json_each(?)) OR d.last_seen_at >= ?
+                          OR EXISTS (SELECT 1 FROM employer_boards b WHERE b.employer_id = d.employer_id AND b.ats = d.ats
+                                     AND b.board_key = d.board_key AND b.status = 'ok' AND b.last_checked_at >= ?)))
+             OR (SELECT a.action FROM user_actions a WHERE a.dedupe_key = j.dedupe_key ORDER BY a.id DESC LIMIT 1) IN ('saved', 'applied'))` : '';
+    const staleCut = new Date(Date.parse(asOf) - staleDays * 86400000).toISOString();
+    const guardArgs = guarded ? [JSON.stringify(STALE_GUARD_ATS), staleCut, staleCut] : [];
     return db.prepare(`
       SELECT j.*, e.slug AS employer_slug FROM sourced_jobs j
       LEFT JOIN employers e ON e.id = j.employer_id
       WHERE j.closed_at IS NULL AND j.loc_class IN (${placeholders}) AND (j.posted_at IS NULL OR j.posted_at >= ?)
-        AND j.id = (SELECT MIN(id) FROM sourced_jobs d WHERE d.dedupe_key = j.dedupe_key AND d.closed_at IS NULL)
+        AND j.id = (SELECT MIN(id) FROM sourced_jobs d WHERE d.dedupe_key = j.dedupe_key AND d.closed_at IS NULL)${guard}
       ORDER BY j.posted_at DESC
-    `).all(...locClasses, cutoff);
+    `).all(...locClasses, cutoff, ...guardArgs);
   }
 
   /** One row per dedupe key, open or closed (the earliest-seen copy wins), for labelled samples. */

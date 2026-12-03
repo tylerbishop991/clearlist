@@ -119,3 +119,14 @@ test('applications older than 60 days are not must-checks; skipped jobs count on
   assert.deepEqual([r.checked, r.skipped], [1, 1]);
   store.close();
 });
+
+test('optional checks cover only jobs in an eligible location; must-checks cover every location', () => {
+  const { store, emp } = storeWith(['1']);
+  store.syncBoardJobs(emp, 'greenhouse', 'acme', [job('1'), job('2', { location: 'Chicago, IL' }), job('3', { location: 'Remote - US' })], '2026-11-24T14:00:00.000Z');
+  const rows = store.db.prepare('SELECT id, dedupe_key, loc_class FROM sourced_jobs ORDER BY id').all();
+  store.saveMatchRun('2026-11-24', rows.map((r) => ({ dedupeKey: r.dedupe_key, jobId: r.id, engineVersion: 2, status: 'hidden', score: 50, confidence: 'normal', reasons: [], rejectedBy: [], shownBecause: [], watchOut: [] })), { at: NOW });
+  const chicago = rows.find((r) => r.loc_class === 'us_other');
+  assert.deepEqual(checkTargets(store.db, { asOf: NOW }).map((t) => t.id).sort(), rows.filter((r) => r !== chicago).map((r) => r.id).sort());
+  store.recordAction({ dedupeKey: chicago.dedupe_key, action: 'saved', at: NOW });
+  assert.ok(checkTargets(store.db, { asOf: NOW }).some((t) => t.id === chicago.id && t.must), 'a saved job is checked wherever it is');
+});
