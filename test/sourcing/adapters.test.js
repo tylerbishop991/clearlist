@@ -122,3 +122,12 @@ test('workday: a posting keeps one identity across sources; a location in the bu
   const [noId] = workday.parseList({ jobPostings: [{ title: 'QA', externalPath: '/job/Krakow/QA_JR7', bulletFields: ['Krakow, Poland (ZPL12)'] }] });
   assert.equal(noId.reqId, 'JR7', 'falls back to the URL slug');
 });
+
+test('workday: a job built without its detail is marked list-only', () => {
+  const stub = { title: 'QA Analyst', externalPath: '/job/McLean-VA/QA-Analyst_R1', locationsText: 'McLean VA', postedOn: '', reqId: 'R1' };
+  const opts = { boardKey: 'examplecorp|wd5|External', company: 'Example', now: new Date('2026-11-20T12:00:00Z') };
+  assert.equal(workday.parseDetail(stub, null, opts).listOnly, true);
+  const full = workday.parseDetail(stub, { jobPostingInfo: { title: 'QA Analyst', location: 'McLean, VA', additionalLocations: ['Plano, TX'], jobDescription: '<p>Test things</p>' } }, opts);
+  assert.equal(full.listOnly, false);
+  assert.equal(full.location, 'McLean, VA; Plano, TX');
+});

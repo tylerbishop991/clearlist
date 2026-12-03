@@ -350,6 +350,49 @@ test('coverage: sites that refuse Clearlist say so, and only careers pages on th
   assert.equal(c.notRead.find((x) => x.slug === 'linked').url, 'https://linked.test/work-with-us/', 'the careers page Clearlist found');
 });
 
+test('a list-only read keeps the details an earlier full read stored, and still counts as seen', () => {
+  const { store, employerId } = setup();
+  const full = job('9', { ats: 'workday', location: 'McLean, VA; Plano, TX; Richmond, VA', description: 'Run the tests' });
+  store.syncBoardJobs(employerId, 'workday', 'acme', [full], at(1));
+  const before = store.db.prepare('SELECT title, location, loc_class, description, dedupe_key FROM sourced_jobs WHERE external_id = ?').get('9');
+  assert.equal(before.loc_class, 'dfw');
+  // The sitemap names only the first city, and there is no description without the detail.
+  const listOnly = { ...job('9', { ats: 'workday', title: 'QA Analyst', location: 'McLean VA' }), listOnly: true };
+  const r = store.syncBoardJobs(employerId, 'workday', 'acme', [listOnly], at(2));
+  assert.equal(r.updated, 1);
+  const after = store.db.prepare('SELECT title, location, loc_class, description, dedupe_key, last_seen_at FROM sourced_jobs WHERE external_id = ?').get('9');
+  assert.deepEqual({ ...after, last_seen_at: undefined }, { ...before, last_seen_at: undefined });
+  assert.equal(after.last_seen_at, at(2));
+});
+
+test('a list-only read fills in a row that never had details', () => {
+  const { store, employerId } = setup();
+  store.syncBoardJobs(employerId, 'workday', 'acme', [{ ...job('8', { ats: 'workday', location: 'Plano TX' }), listOnly: true }], at(1));
+  store.syncBoardJobs(employerId, 'workday', 'acme', [{ ...job('8', { ats: 'workday', location: 'Irving TX' }), listOnly: true }], at(2));
+  assert.equal(store.db.prepare('SELECT location FROM sourced_jobs WHERE external_id = ?').get('8').location, 'Irving TX');
+});
+
+test('a list-only read keeps the stored URL and date, re-derives what comes from the stored fields, and reopens a closed row', () => {
+  const { store, employerId } = setup();
+  const full = job('7', { ats: 'workday', title: 'Senior QA Analyst', location: 'McLean, VA; Plano, TX', url: 'https://x/full/7', postedAt: '2026-10-01', description: '' });
+  store.syncBoardJobs(employerId, 'workday', 'acme', [full], at(1));
+  const get = () => store.db.prepare('SELECT * FROM sourced_jobs WHERE external_id = ?').get('7');
+  store.db.prepare("UPDATE sourced_jobs SET closed_at = ?, closed_reason = 'missing', role_family = 'stale', seniority = 'stale', loc_class = 'us_other' WHERE external_id = '7'").run(at(2));
+  const stub = { ...job('7', { ats: 'workday', company: 'Acme Corp', title: 'Senior QA Analyst', location: 'McLean VA', url: 'https://x/stub/7', postedAt: '2026-11-20' }), listOnly: true };
+  store.syncBoardJobs(employerId, 'workday', 'acme', [stub], at(3));
+  const r = get();
+  assert.equal(r.closed_at, null);
+  assert.equal(r.location, 'McLean, VA; Plano, TX', 'a multi-city location counts as a detail read even without a description');
+  assert.equal(r.url, 'https://x/full/7');
+  assert.equal(r.posted_at, full.postedAt);
+  assert.equal(r.loc_class, 'dfw');
+  assert.equal(r.role_family, full.roleFamily);
+  assert.equal(r.seniority, full.seniority);
+  assert.equal(r.company, 'Acme Corp');
+  assert.equal(r.dedupe_key, job('7', { company: 'Acme Corp', title: 'Senior QA Analyst', location: 'McLean, VA; Plano, TX' }).dedupeKey);
+  assert.ok(store.db.prepare("SELECT 1 FROM job_events WHERE job_id = ? AND event = 'reopened'").get(r.id));
+});
+
 test('openJobs leaves out jobs from ATSs it cannot confirm when no board read has listed them for 3 days', () => {
   const { store, employerId } = setup();
   const daysAgo = (n) => new Date(Date.now() - n * 86400000).toISOString();
