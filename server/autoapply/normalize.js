@@ -6,6 +6,7 @@
 export const EMPLOYER_TOKEN = '{employer}';
 const MARK = '\u0001';
 const SUFFIX = /[\s,]+(inc|llc|ltd|limited|corp|corporation|co|company|plc|gmbh|group|holdings|technologies|labs)\.?$/i;
+const COMMON = new Set(['the', 'a', 'an', 'fortune', 'global', 'first', 'general', 'united', 'national', 'american', 'international', 'digital', 'data', 'cloud', 'one', 'open', 'smart', 'scale', 'square', 'block', 'apple', 'target', 'current', 'public', 'social', 'health', 'tech', 'labs', 'group', 'company', 'business', 'service', 'services', 'support', 'solutions', 'systems', 'network', 'security']);
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** The names an employer goes by in a question: as given, and without a legal suffix. */
@@ -15,7 +16,9 @@ export function employerAliases(company) {
   const out = new Set([name]);
   let short = name;
   while (SUFFIX.test(short)) short = short.replace(SUFFIX, '').trim();
-  if (short.length >= 2) out.add(short);
+  // A one-word remainder that is an ordinary word ("The Co" -> "The", "Fortune Labs" -> "Fortune")
+  // would turn plain text into the employer token, so it is not used.
+  if (short.length >= 2 && short !== name && !(short.split(' ').length === 1 && COMMON.has(short.toLowerCase()))) out.add(short);
   return [...out].sort((a, b) => b.length - a.length);
 }
 

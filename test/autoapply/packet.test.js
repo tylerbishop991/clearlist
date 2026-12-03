@@ -101,7 +101,8 @@ test('the hash changes with each hashed element', () => {
     'an option': (p) => { p.fields[2].options = ['Yes', 'No', 'Maybe']; },
     'attestation text': (p) => { p.attestations[0].text += '.'; },
     'attestation class': (p) => { p.attestations[0].class = 'other'; },
-    'free-text answer': (p) => { p.fields[0].answer.value = 'Patrick'; },
+    'profile answer': (p) => { p.fields[0].answer.value = 'Patrick'; },
+    'free-text answer': (p) => { p.fields.push({ id: 'q_essay', label: 'Why?', type: 'textarea', options: [], answer: { value: 'Because.' } }); const h0 = packetHash(p); p.fields.at(-1).answer.value = 'Because!'; assert.notEqual(packetHash(p), h0); },
     'account creation': (p) => { p.accountCreation = true; },
     'robots verdict': (p) => { p.verdicts.robots.verdict = 'disallowed'; },
     'robots date': (p) => { p.verdicts.robots.date = '2026-12-04'; },
@@ -147,15 +148,19 @@ test('résumé store: content-addressed, re-hashed before upload, a swapped file
   const s = resumeStore({ dir });
   const src = path.join(tmp(), 'Pat - App Support.pdf');
   fs.writeFileSync(src, '%PDF-1.4 approved résumé');
+  const src2 = () => { const f = path.join(tmp(), 'again.pdf'); fs.writeFileSync(f, '%PDF-1.4 approved résumé'); return f; };
   const row = s.approve(src, { families: ['app_support'], label: 'App Support', now: new Date(AT) });
   assert.match(row.sha, /^[0-9a-f]{64}$/);
   assert.deepEqual(s.list(), [row]);
   assert.equal(path.basename(s.pathFor(row.sha)), `${row.sha}.pdf`);
-  assert.deepEqual(s.verifyBeforeUpload(row.sha), { ok: true, path: s.pathFor(row.sha) });
+  const v = s.verifyBeforeUpload(row.sha);
+  assert.deepEqual({ ...v, buffer: v.buffer.toString() }, { ok: true, buffer: '%PDF-1.4 approved résumé', name: 'App Support.pdf', mimeType: 'application/pdf' }, 'the hashed bytes, with a readable name');
   fs.writeFileSync(src, 'changed after approval');
   assert.equal(s.verifyBeforeUpload(row.sha).ok, true, 'the stored copy, not the original, is what is sent');
   fs.writeFileSync(s.pathFor(row.sha), '%PDF-1.4 swapped résumé');
   assert.deepEqual(s.verifyBeforeUpload(row.sha), { ok: false, status: 'resume_changed', reason: 'the file no longer matches the approved résumé' });
+  s.approve(src2(), { families: ['app_support'], label: 'App Support', now: new Date(AT) });
+  assert.equal(s.verifyBeforeUpload(row.sha).ok, true, 're-approving the original bytes repairs the stored copy');
   fs.rmSync(s.pathFor(row.sha));
   assert.equal(s.verifyBeforeUpload(row.sha).status, 'resume_changed');
   assert.equal(s.verifyBeforeUpload('../../etc/passwd').status, 'resume_changed');
@@ -182,4 +187,8 @@ test('résumé store refuses bad input and keeps one row per file', () => {
   fs.writeFileSync(path.join(s.folder, 'index.json'), '{oops');
   assert.throws(() => s.list(), /not valid JSON/);
   assert.throws(() => s.pathFor('nope'), /not a résumé hash/);
+});
+
+test('a form with no fields is not ready', () => {
+  assert.equal(build({ fields: [] }).status, 'needs_answer');
 });

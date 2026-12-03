@@ -2,7 +2,8 @@
 // is copied to <data>/resumes/approved/<sha256>.<ext> and listed in index.json. A résumé is used
 // only if its bytes still hash to its name, checked again immediately before upload, so a file
 // swapped or edited on disk is caught (resume_changed). Tailored résumés are never added here
-// without Tyler's approval; adding is his act through the terminal tool.
+// without Tyler's approval; adding is his act through the terminal tool. index.json is written
+// whole through a temp file; approvals are one person's terminal act, so there is no lock.
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
@@ -55,20 +56,34 @@ export function resumeStore({ dir }) {
     const sha = createHash('sha256').update(bytes).digest('hex');
     fs.mkdirSync(folder, { recursive: true });
     const dest = path.join(folder, `${sha}.${ext}`);
+    // Re-approving the same bytes also repairs a stored copy that was changed on disk.
     if (!fs.existsSync(dest)) fs.writeFileSync(dest, bytes, { flag: 'wx' });
+    else if (sha256File(dest) !== sha) {
+      const tmp = `${dest}.${process.pid}.tmp`;
+      fs.writeFileSync(tmp, bytes);
+      fs.renameSync(tmp, dest);
+    }
     const row = { sha, ext, families: [...new Set(families)].sort(), label: String(label || path.basename(src)).slice(0, 120), approvedAt: now.toISOString() };
     writeIndex([...list().filter((r) => r.sha !== sha), row]);
     return row;
   }
 
-  /** Re-hash right before upload: { ok, path } or { ok: false, status: 'resume_changed', reason }. */
+  /**
+   * Re-hash right before upload. Returns the very bytes that were hashed, with a readable file
+   * name, so the upload sends them rather than re-reading a file that could change in between:
+   * { ok, buffer, name, mimeType } or { ok: false, status: 'resume_changed', reason }.
+   */
   function verifyBeforeUpload(sha) {
     let file;
-    try { file = pathFor(sha); } catch (err) { return { ok: false, status: 'resume_changed', reason: err.message }; }
-    if (!fs.existsSync(file)) return { ok: false, status: 'resume_changed', reason: 'the approved file is missing' };
-    const now = sha256File(file);
-    if (now !== sha) return { ok: false, status: 'resume_changed', reason: 'the file no longer matches the approved résumé' };
-    return { ok: true, path: file };
+    let row;
+    try { file = pathFor(sha); row = list().find((r) => r.sha === sha); } catch (err) { return { ok: false, status: 'resume_changed', reason: err.message }; }
+    let buffer;
+    try { buffer = fs.readFileSync(file); } catch { return { ok: false, status: 'resume_changed', reason: 'the approved file is missing' }; }
+    if (createHash('sha256').update(buffer).digest('hex') !== sha) return { ok: false, status: 'resume_changed', reason: 'the file no longer matches the approved résumé' };
+    const base = String(row.label || 'Resume').replace(/[^\p{L}\p{N} ._()-]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Resume';
+    const name = base.toLowerCase().endsWith(`.${row.ext}`) ? base : `${base}.${row.ext}`;
+    const mimeType = row.ext === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    return { ok: true, buffer, name, mimeType };
   }
 
   return { list, approve, pathFor, verifyBeforeUpload, folder };

@@ -8,8 +8,9 @@ export const SALARY_MODES = Object.freeze(['midpoint', 'low', 'skip']);
 export const WORK_MODES = Object.freeze(['remote', 'hybrid', 'onsite']);
 export const SHIFTS = Object.freeze(['day', 'evening', 'night', 'weekend']);
 
-const YES = Object.freeze(['Yes', 'Y', 'True']);
-const NO = Object.freeze(['No', 'N', 'False']);
+// No one-letter forms: "N" would pick "N/A".
+const YES = Object.freeze(['Yes', 'True']);
+const NO = Object.freeze(['No', 'False']);
 
 /** key -> { type, description, forms? }. Types: boolean, text, list, int, enum-list. */
 export const BANK_KEYS = Object.freeze({

@@ -68,7 +68,9 @@ test('pickRange: dollar ranges, "3-5 years", "5+", "Less than 3"; ambiguity give
 test('yes/no bank answers use the truthful value and the form option texts', () => {
   assert.deepEqual(answer(yn('Are you legally authorized to work in the United States?')), { status: 'answered', value: 'Yes', option: 'Yes' });
   assert.equal(answer(yn('Are you at least 18 years old?', { type: 'text', options: [] })).value, 'Yes');
-  assert.equal(answer(yn('Are you at least 18 years old?', { type: 'checkbox', options: [] })).value, true);
+  const box = yn('Are you at least 18 years old?', { type: 'checkbox', options: [] });
+  assert.equal(matchQuestion(box, { employer: 'Acme' }).target, null, 'a rule never maps a yes/no key onto a checkbox');
+  assert.equal(answerField(box, { source: 'exact', target: 'bank:over_18', text: '' }, ctx()).value, true, 'a confirmed map can');
   assert.equal(answer(yn('Are you legally authorized to work in the United States?', { options: ['Oui', 'Non'] })).status, 'needs_answer');
 });
 
@@ -139,10 +141,10 @@ test('salary: midpoint for the role family, a range option, or blank/needs_answe
 });
 
 test('years only for confirmed skills; unknown is never zero', () => {
-  const sql = { id: 'q', label: 'How many years of experience do you have writing SQL queries?', type: 'text', required: true };
+  const sql = { id: 'q', label: 'How many years of SQL experience do you have?', type: 'text', required: true };
   assert.equal(answer(sql).value, '4');
   assert.equal(answer({ ...sql, type: 'select', options: ['0-2', '3-5', '6+'] }).value, '3-5');
-  const linux = { ...sql, label: 'How many years of experience do you have with Linux?' };
+  const linux = { ...sql, label: 'How many years of experience with Linux?' };
   assert.equal(answer(linux).status, 'needs_answer', 'confirmed skill, no years saved');
   assert.equal(answer(sql, ctx({ confirmedSkills: new Set(['linux']) })).status, 'needs_answer', 'skill no longer confirmed');
 });
@@ -181,6 +183,33 @@ test('profile fields come from identity; a missing one needs an answer', () => {
 
 test('text, list and int bank keys in text and choice fields', () => {
   assert.equal(answer({ id: 'q', label: 'What is your current location?', type: 'text', required: true }).value, 'The Colony, TX');
-  assert.equal(answer({ id: 'q', label: 'Are you willing to travel up to 25% for this role?', type: 'select', required: true, options: ['0-10%', '11-25%', '26-50%'] }).value, '11-25%');
+  assert.equal(answer({ id: 'q', label: 'What percentage of travel are you willing to do?', type: 'select', required: true, options: ['0-10%', '11-25%', '26-50%'] }).value, '11-25%');
   assert.equal(answer({ id: 'q', label: 'When can you start?', type: 'text', required: true }).status, 'needs_answer');
+});
+
+test('review cases: "N/A" is never a No, duplicate knockouts, non-US jobs, foreign-currency salaries', () => {
+  const bc = { id: 'q', label: 'Are you willing to undergo a background check?', type: 'select', required: true, options: ['Yes', 'Not sure', 'N/A'] };
+  const c = ctx({ bank: bank({ answers: { ...bank().answers, background_check_ok: { value: false, confirmedAt: AT } } }) });
+  assert.equal(answer(bc, c).status, 'needs_answer', 'no "No" option: N/A is not picked');
+  const both = bank({ knockouts: [
+    { key: 'willing_to_relocate', value: false, when: 'onsite_outside_dfw', status: 'confirmed', confirmedAt: AT },
+    { key: 'willing_to_relocate', value: false, status: 'confirmed', confirmedAt: AT },
+  ] });
+  assert.equal(answer(yn('Are you willing to relocate?'), ctx({ bank: both })).status, 'skipped_knockout', 'any entry that holds wins');
+  const auth = yn('Are you legally authorized to work in the United States?');
+  for (const locationClass of ['non_us', 'remote_other', 'unknown']) {
+    assert.equal(answer(auth, ctx({ job: { ...ctx().job, locationClass } })).status, 'needs_answer', locationClass);
+  }
+  const sal = { id: 'q', label: 'What are your salary expectations?', type: 'select', required: true, options: ['70,000 - 79,999 EUR', '$70,000 - $79,999'] };
+  assert.equal(answer(sal).value, '$70,000 - $79,999');
+  assert.equal(answer({ ...sal, options: ['70,000 - 79,999 EUR'] }).status, 'needs_answer');
+});
+
+test('pickRange review cases: a K on the high end, exclusive "more than", millions', () => {
+  assert.equal(pickRange(['$80-100K', '$100K+'], 78000), null);
+  assert.equal(pickRange(['$60-80K', '$80-100K'], 78000), '$60-80K');
+  assert.equal(pickRange(['0-2 years', '3-4 years', 'More than 5 years'], 5), null);
+  assert.equal(pickRange(['0-2 years', '3-5 years', 'More than 5 years'], 5), '3-5 years');
+  assert.equal(pickRange(['Under $1M', '$1M+'], 78000), 'Under $1M');
+  assert.equal(pickRange(['5+ years'], 5), '5+ years');
 });

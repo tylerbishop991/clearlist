@@ -6,6 +6,9 @@ import { normalizeQuestion, employerAliases, EMPLOYER_TOKEN } from '../../server
 import { EXPECTATIONS } from './fixtures/question-expectations.js';
 
 const { rows } = JSON.parse(fs.readFileSync(new URL('./fixtures/greenhouse-questions.json', import.meta.url), 'utf8'));
+// None of the 535 real labels asks for a sensitive value; a rule change that makes one look
+// sensitive (or misses one added later) shows up here.
+const SENSITIVE_IN_CORPUS = [];
 const rowFor = (prefix) => {
   const exact = rows.filter((r) => r.label === prefix);
   if (exact.length === 1) return exact[0];
@@ -82,4 +85,49 @@ test('an approved free-text entry matches its own question exactly', () => {
   assert.deepEqual([m.source, m.target], ['exact', 'freetext:why_us']);
   assert.equal(matchQuestion({ id: 'q', label: 'Why do you want to work at Initech?', type: 'textarea' }, { employer: 'Initech', freeText }).target, null, 'a question saved with a literal employer name matches that employer only');
   assert.equal(matchQuestion({ id: 'q', label: 'Why Globex?', type: 'textarea' }, { employer: 'Globex', freeText }).target, null);
+});
+
+test('review cases: negated, checkbox, other-person, other-company and time-window questions give none', () => {
+  const m = (label, type = 'select', employer = 'Acme') => matchQuestion({ id: 'q', label, type, options: ['Yes', 'No'] }, { employer }).target;
+  for (const label of [
+    'I do not require sponsorship now or in the future',
+    'Are you not authorized to work in the United States?',
+    'Have you ever failed a drug test?',
+    'Have you ever violated a non-compete agreement?',
+    'Are you willing to relocate to Dallas, TX?',
+    'Do you know anyone who has worked at Acme?',
+    'Has anyone in your household worked for Acme?',
+    'Have you ever applied to or worked at Acme?',
+    'Have you worked for Acme in the last 12 months?',
+    "Have you been employed by Acme's competitors?",
+    'Are you a former Acme employee who left within 6 months?',
+    'Do you have any relatives who are customers of Acme?',
+    'Has your security clearance ever been revoked?',
+    'Are you able to obtain a security clearance?',
+    'What is your salary expectation in GBP?',
+  ]) assert.equal(m(label), null, label);
+  assert.equal(m('Check this box if you will not require visa sponsorship', 'checkbox'), null);
+  assert.equal(m('I am authorized to work in the United States', 'checkbox'), null, 'a checkbox reaches a yes/no key only by a confirmed map');
+  assert.equal(m('Have you worked for Acme or any of its subsidiaries?'), 'list:employers_worked_for');
+  assert.equal(m('Are you willing to relocate to the location this job is advertised?'), 'bank:willing_to_relocate');
+  assert.equal(m('How many years of SQL experience do you have?', 'text'), 'years:sql');
+  assert.equal(m('How many years of experience with Linux?', 'text'), 'years:linux');
+});
+
+test('review cases: more ways of naming a sensitive field', () => {
+  for (const [label, kind] of [['National ID', 'ssn'], ['Government-issued ID number', 'ssn'], ['Tax ID', 'ssn'], ['TIN', 'ssn'], ['SIN', 'ssn'], ['Aadhaar number', 'ssn'], ['PAN number', 'ssn'], ['S.S.N.', 'ssn'], ['Last 4 digits of Social', 'ssn'],
+    ['Birthday', 'dob'], ['D.O.B.', 'dob'], ["Driver's License #", 'drivers_license'], ['Passport #', 'passport'], ['Routing #', 'bank']]) {
+    assert.equal(sensitiveKind(label), kind, label);
+  }
+});
+
+test('the real corpus: exactly these labels are sensitive', () => {
+  const hits = rows.filter((r) => matchQuestion(r, { employer: r.company }).source === 'sensitive').map((r) => r.label);
+  assert.deepEqual(hits, SENSITIVE_IN_CORPUS);
+});
+
+test('a stripped legal suffix never turns an ordinary word into the employer token', () => {
+  assert.deepEqual(employerAliases('The Co'), ['The Co']);
+  assert.deepEqual(employerAliases('Fortune Labs'), ['Fortune Labs']);
+  assert.equal(normalizeQuestion('Have you worked for Fortune 500 companies?', ['Fortune Labs']).hasEmployer, false);
 });

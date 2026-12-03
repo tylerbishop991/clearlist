@@ -44,7 +44,10 @@ export function buildPacket({ job, fields, ctx, exactMaps = {}, resume, verdicts
       reasons.push(`${field.label}: ${answer.reason || answer.status}`);
     }
   }
-  const status = STATUS_ORDER.find((s) => s === 'ready' || statuses.includes(s));
+  if (!fields.length) { statuses.push('needs_answer'); reasons.push('the form has no fields'); }
+  // Fail closed: a status this list does not know counts as needing an answer.
+  const known = statuses.map((s) => (STATUS_ORDER.includes(s) ? s : 'needs_answer'));
+  const status = STATUS_ORDER.find((s) => s === 'ready' || known.includes(s));
   return {
     v: PACKET_VERSION,
     job: { url: job.url, postingId: String(job.postingId), ats: job.ats, tenant: job.tenant },

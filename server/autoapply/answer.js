@@ -39,13 +39,18 @@ export function pickOption(options = [], forms = []) {
 export function pickRange(options = [], num) {
   const hits = [];
   for (const o of options) {
-    const nums = [...String(o).replace(/(\d),(\d{3})/g, '$1$2').matchAll(/(\d+(?:\.\d+)?)\s*(k\b)?/gi)]
-      .map((m) => Number(m[1]) * (m[2] ? 1000 : 1));
-    if (!nums.length) continue;
+    const parts = [...String(o).replace(/(\d),(\d{3})/g, '$1$2').matchAll(/(\d+(?:\.\d+)?)\s*(k|m|mm|million)?\b/gi)]
+      .map((m) => ({ v: Number(m[1]), mult: !m[2] ? 1 : /^k$/i.test(m[2]) ? 1000 : 1e6 }));
+    if (!parts.length) continue;
+    // "$80-100K": the K on the high end applies to the bare low end too.
+    if (parts.length >= 2 && parts[0].mult === 1 && parts[1].mult > 1 && parts[0].v < parts[1].v) parts[0].mult = parts[1].mult;
+    const nums = parts.map((p) => p.v * p.mult);
     const t = n(o);
+    const low = String(o).toLowerCase();
     let lo; let hi;
     if (/\b(less than|under|below|up to)\b/.test(t)) { lo = -Infinity; hi = nums[0] - (/\bup to\b/.test(t) ? 0 : 1e-9); }
-    else if (/\+|\b(or more|and above|plus|over|more than)\b/.test(String(o).toLowerCase())) { lo = nums[0]; hi = Infinity; }
+    else if (/\+|\b(or more|and above|plus)\b/.test(low)) { lo = nums[0]; hi = Infinity; }
+    else if (/\b(over|more than|above|greater than)\b/.test(t)) { lo = nums[0] + 1e-9; hi = Infinity; }
     else if (nums.length >= 2) { [lo, hi] = [nums[0], nums[1]]; }
     else { lo = nums[0]; hi = nums[0]; }
     if (num >= lo && num <= hi) hits.push(o);
@@ -64,14 +69,24 @@ export function whenHolds(when, job = {}) {
   return null;
 }
 
-/** The confirmed knockout a bank answer hits for this job: { entry, holds } or null. */
+/**
+ * The confirmed knockout a bank answer hits for this job: { entry, holds } or null. Every matching
+ * entry is checked: one that holds wins, then one that may hold (unknown), then none.
+ */
 export function knockoutFor(bank, key, value, job) {
+  let best = null;
+  const rank = { true: 2, null: 1, false: 0 };
   for (const k of bank.knockouts) {
     if (k.status !== 'confirmed' || k.key !== key || k.value !== value) continue;
-    return { entry: k, holds: whenHolds(k.when, job) };
+    const holds = whenHolds(k.when, job);
+    if (!best || rank[holds] > rank[best.holds]) best = { entry: k, holds };
   }
-  return null;
+  return best;
 }
+
+// Keys whose answer is about the United States: not used for a job that is not in the US.
+const US_KEYS = new Set(['work_authorized_us', 'needs_sponsorship_now_or_future']);
+const NON_USD = /\b(eur|euros?|gbp|inr|cad|aud|sgd|chf|pln|lakhs?)\b|[€£₹]/i;
 
 const missing = (field, why) => (field.required ? { status: 'needs_answer', reason: why } : { status: 'blank', reason: `optional; ${why}` });
 
@@ -87,6 +102,9 @@ function yesNo(field, value, forms) {
 function fromBank(field, key, ctx) {
   const value = answerFor(ctx.bank, key);
   if (value === undefined) return missing(field, `${key} is not in the answer bank yet`);
+  if (US_KEYS.has(key) && !['dfw', 'texas', 'us_other', 'remote_us'].includes(ctx.job?.locationClass)) {
+    return { status: 'needs_answer', reason: `${key} is about the US; this job is not known to be in the US` };
+  }
   const spec = BANK_KEYS[key];
   let out;
   if (spec.type === 'boolean') out = yesNo(field, value, formsFor(key, value));
@@ -176,13 +194,13 @@ function answerTarget(field, match, ctx) {
     case 'list:employers_worked_for':
     case 'list:relatives_at': {
       const on = onList(ctx.bank, t.slice(5), ctx.job?.employer || '');
-      return yesNo(field, on, on ? ['Yes', 'Y', 'True'] : ['No', 'N', 'False']);
+      return yesNo(field, on, on ? ['Yes', 'True'] : ['No', 'False']);
     }
     case 'salary': {
       const num = salaryNumber(ctx.bank, ctx.job?.family);
       if (num === null) return missing(field, 'no salary to give for this role family');
       if (CHOICE.has(field.type)) {
-        const option = pickRange(field.options, num);
+        const option = pickRange((field.options || []).filter((o) => !NON_USD.test(o)), num);
         return option ? { status: 'answered', value: option, option } : missing(field, 'no range option holds the salary');
       }
       return { status: 'answered', value: String(num) };
