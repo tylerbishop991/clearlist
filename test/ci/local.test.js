@@ -5,7 +5,7 @@ import { releaseProblems } from '../../scripts/ci/release.mjs';
 
 test('local CI: quick runs every gate GitHub ran except the visual ones; --full adds them', () => {
   const quick = plan({ platform: 'win32' }).map((s) => s.name);
-  assert.deepEqual(quick, ['Syntax', 'No runtime dependencies', 'Secrets scan (files)', 'Secrets scan (history)', 'Tests with coverage floor', 'Deploy: updater (sandboxed)', 'Deploy: cutover (sandboxed)']);
+  assert.deepEqual(quick, ['Syntax', 'No runtime dependencies', 'No forbidden automation techniques', 'Secrets scan (files)', 'Secrets scan (history)', 'Tests with coverage floor', 'Deploy: updater (sandboxed)', 'Deploy: cutover (sandboxed)']);
   const full = plan({ full: true, platform: 'win32' }).map((s) => s.name);
   assert.deepEqual(full.slice(-2), ['Visual gate', 'Visual gate catches planted defects']);
   assert.ok(plan({ full: true, platform: 'win32' }).slice(-2).every((s) => s.env?.VISUAL_PIXELS === '1'), 'screenshots are compared on this PC too');
