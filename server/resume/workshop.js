@@ -20,6 +20,7 @@ import { unzip, partsOf } from '../tune/docx.js';
 import { lemma, vocabFor, verbLevel } from './vocab.js';
 import { findTools, namedTools } from './checks.js';
 import { aiMode } from './llm.js';
+import { sharpenShop } from './sharpen-shop.js';
 
 const HEADING = /^\s*(summary|profile|professional summary|about me|objective|skills|technical skills|core skills|key skills|skills (?:&|and) tools|technical proficiencies|tools|experience|work experience|professional experience|relevant experience|work history|career history|employment|employment history|education|education (?:&|and) certifications|certifications|licenses (?:&|and) certifications|training|projects|volunteer experience)\s*:?\s*$/i;
 const SECTION_OF = (h) => (/skill|tools|proficienc/i.test(h) ? 'skills' : /experience|employment|history/i.test(h) ? 'experience' : /summary|profile|about|objective/i.test(h) ? 'summary' : /education|certif|licen|training/i.test(h) ? 'education' : /project/i.test(h) ? 'projects' : 'other');
@@ -198,6 +199,9 @@ export function workshop({ dir, llm, propose, draft, suggest = null, terms = nul
     return { identity: bank.identity, goals: bank.goals || { targetRoles: [], notes: '' }, roles: bank.roles, facts, lines, tracks,
       conflicts: conflicts(bank).map((c) => c.problem), notes: knownSources(dir).map((f) => path.basename(f)), run, shape: shapeProblems(bank), dismissedGaps: Array.isArray(bank.dismissedGaps) ? bank.dismissedGaps : [], interview: Array.isArray(bank.interview?.questions) ? bank.interview.questions : [], suggested: Array.isArray(bank.suggested?.list) ? bank.suggested.list.filter((x) => typeof x?.name === 'string' && Array.isArray(x.targets)) : [] };
   }
+
+  // Sharpen (server/resume/sharpen-shop.js): the run slot and notes saving are this workshop's.
+  const sharp = sharpenShop({ dir, llm, now, slot: { get run() { return run; }, set run(v) { run = v; } }, lock: (fn) => withLock(dir, fn), addNotes: (t, p) => addNotes(t, p) });
 
   /** Load, change, save: refused while a paid run holds the bank. */
   function change(fn) {
@@ -638,6 +642,7 @@ export function workshop({ dir, llm, propose, draft, suggest = null, terms = nul
   /** Start an AI step in the background; the page polls state().run. One at a time, under the lock. */
   function start(kind, { cap = 2.5, name = '', targets = [], replace = null, track = null, files = null, context = '' } = {}) {
     if (kind === 'review') return startReview(track, cap);
+    if (kind === 'sharpen') return sharp.start(track, { lineIds: Array.isArray(files) ? files : null }, Math.min(cap, 0.5));
     if (kind === 'interview') return startInterview(Math.min(cap, 0.5));
     if (!['propose', 'draft', 'version', 'suggest'].includes(kind)) throw bad('which step?');
     // A targeted read (your answers): only notes files this bank already lists, by name.
@@ -848,5 +853,5 @@ export function workshop({ dir, llm, propose, draft, suggest = null, terms = nul
     change((bank) => { if (bank.suggested?.list) bank.suggested.list = bank.suggested.list.filter((x) => String(x?.name || '').toLowerCase() !== name.trim().toLowerCase()); });
   }
 
-  return { answerQuestions, rereadAnswer, skipQuestion, dismissGap, showSkill, showSkills, dropSuggestion, grade, gradeSettled, regrading, reviews, state, setIdentity, setRole, addSkill, setGoals, setFact, setLine, confirmAll, reword, approve, addNotes, upload, original, compare, start, get run() { return run; } };
+  return { sharpen: sharp, answerQuestions, rereadAnswer, skipQuestion, dismissGap, showSkill, showSkills, dropSuggestion, grade, gradeSettled, regrading, reviews, state, setIdentity, setRole, addSkill, setGoals, setFact, setLine, confirmAll, reword, approve, addNotes, upload, original, compare, start, get run() { return run; } };
 }

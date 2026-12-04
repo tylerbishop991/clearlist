@@ -52,7 +52,7 @@ export function createClaude({ apiKey, client, model = MODEL, capUsd = 2.5 } = {
   let spent = 0;
   return {
     get spent() { return spent; },
-    async call(step, { skill, bank, user, schema, effort = 'high', maxTokens = 16000 }) {
+    async call(step, { skill, bank, user, schema, effort = 'high', maxTokens = 16000, model: pin = undefined }) {
       // The most a call can cost: its full output allowance, plus its input as if all of it were
       // written to the cache (about 3 characters a token, rounded up).
       const inputTokens = Math.ceil((String(bank).length + String(skill).length + String(user).length) / 3) + 500;
@@ -63,7 +63,7 @@ export function createClaude({ apiKey, client, model = MODEL, capUsd = 2.5 } = {
       let res;
       try {
       res = await (await getApi()).messages.stream({
-        model: agentFor(step).model || model, // each step runs on its own agent's model
+        model: pin || agentFor(step).model || model, // each step runs on its own agent's model (a pin is for trial scripts only)
         max_tokens: maxTokens,
         system: [
           { type: 'text', text: bank, cache_control: { type: 'ephemeral' } },
