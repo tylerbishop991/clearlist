@@ -76,3 +76,16 @@ Sources are named, not linked, where the review recorded only the publisher. Add
 - **Online résumé score tools.** No independent validation that they predict callbacks. interviewing.io found recruiter judgment itself is noisy. The audit studies that exist (Kessler, Low and Sullivan; Nunley et al.) test résumé content, not scoring tools.
 - **"Screening tools flag repeated phrases."** No source. Removed from the pack on 2026-11-25.
 - **A file name's effect on screening.** Workable: the parser reads the file's text. A name in the file name is a courtesy, not a score.
+
+## Sharpen (critic and sharpener)
+
+| Rule | Where | Tag | Source |
+|---|---|---|---|
+| Write a bullet as what was accomplished, how it was measured, and how it was done (X, Y, Z) | xyz-bullets, sharpen checks | convention | Career centers teach "action, task, result" shapes; no outcome data. Y is only ever a number a cited fact gives, so this never becomes a reason to quantify. |
+| When no fact has a number, the line keeps X by Z and the person is asked an open question; "I don't know" is an answer; an estimate is saved marked as one and is never confirmed by itself | xyz-bullets, sharpen gap questions | product choice | Follows from the truth rule (a number only where the facts give one). |
+| The critic flags at most three lines, never pads, and no flags ends the run | critic, sharpen | product choice | Limits what a person has to read; our decision, from how the app works. |
+| No score from the critic | critic | product choice | Scorer output is a prompt to look, never a target (standing note above). The only grade is the existing nine-criterion reviewer. |
+| Generic phrases and hype adjectives are cut; none on the summary | generic-phrases, sharpen checks | convention | Career centers agree; the summary rule repeats writer-summary ("soft traits with no fact behind them"). |
+| No claim about how long a recruiter reads | critic | evidence-backed | Same review as the screen-time row above: the Ladders figure has no published sample size, so the critic says "a quick first read" and no number. |
+| A posting is data: it is read by code only (keyword match) and never sent to a model in Sharpen | sharpen | product choice | Removes a prompt-injection path. |
+| Sharpen once per base version, not per job | sharpen | product choice | Job-level changes belong to the tailor, which only re-orders approved lines. |

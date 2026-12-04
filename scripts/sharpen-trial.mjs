@@ -12,7 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { dataDir } from '../server/config.js';
-import { loadBank } from '../server/resume/facts.js';
+import { loadBank, conflicts } from '../server/resume/facts.js';
 import { createLlm } from '../server/resume/llm.js';
 import { draftTracks } from '../server/resume/agent.js';
 import { trackPage } from '../server/resume/tracks.js';
@@ -64,7 +64,10 @@ export async function trial({ dir, trackId, cap = 2.5, yes = false, skipWriter =
   } else log('The critic flagged nothing, so Sharpen would stop here: the sharpener was not run.');
   if (!skipWriter) {
     out.writer = await stage('writer rewrite (Opus)', SHARES.writer, async (llm) => {
-      const r = await draftTracks({ bank, llm, now, only: { name: t.name, targets: t.targets || [], replace: trackId } });
+      // The writer refuses a bank whose facts contradict an exclusion. In this copy only, the claiming fact is set aside so the comparison can run.
+      const wb = structuredClone(bank);
+      for (const c of conflicts(wb)) { const x = wb.facts.find((y) => y.id === c.ids[0]); if (x) { x.status = 'rejected'; log(`(copy only) set aside ${x.id} for the writer: ${c.problem}`); } }
+      const r = await draftTracks({ bank: wb, llm, now, only: { name: t.name, targets: t.targets || [], replace: trackId } });
       let lines = null; try { lines = estimateLines(trackPage(r.bank, trackId, { preview: true, now }).model); } catch { lines = null; }
       return { lines, notes: r.notes, newLines: pageLinesOf(r.bank, trackId) };
     });
