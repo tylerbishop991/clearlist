@@ -4,7 +4,7 @@
 // through esc(); no style attributes (CSP). Times render in the viewer's own clock in the browser.
 import { esc } from './render.js';
 
-export const STEPS = { suggest: ['Reading your facts', 'Choosing versions', 'Checking the names'], interview: ['Reading your facts and gaps', 'Thinking of questions', 'Checking every question'], review: ['Reading the page', 'Grading against the rubric', 'Checking every quote'], propose: ['Reading your notes', 'Finding the facts', 'Checking every quote'], version: ['Reading your notes and titles', 'Writing the page', 'Checking every line'], draft: ['Reading your notes and goals', 'Writing the résumés', 'Checking every line'] };
+export const STEPS = { suggest: ['Reading your facts', 'Choosing versions', 'Checking the names'], interview: ['Reading your facts and gaps', 'Thinking of questions', 'Checking every question'], sharpen: ['Reading the page', 'Finding lines a recruiter would pass on', 'Rewriting them', 'Checking every rewrite'], review: ['Reading the page', 'Grading against the rubric', 'Checking every quote'], propose: ['Reading your notes', 'Finding the facts', 'Checking every quote'], version: ['Reading your notes and titles', 'Writing the page', 'Checking every line'], draft: ['Reading your notes and goals', 'Writing the résumés', 'Checking every line'] };
 const ICON = {
   ok: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg>',
   warn: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17v.5"/></svg>',
@@ -16,23 +16,23 @@ const took = (s) => (s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${String(s %
 export function runCard(run, costText = '') {
   if (!run) return '';
   costText = costText && costText.trim() ? ` · ${esc(costText.trim())}` : '';
-  const what = run.kind === 'suggest' ? 'Choosing versions' : run.kind === 'review' ? `Grading ${run.name || 'the writing'}` : run.kind === 'propose' ? 'Reading your résumé' : run.name ? `${run.replace ? 'Rewriting' : 'Writing'} ${run.name}` : 'Drafting your résumés';
+  const what = run.kind === 'suggest' ? 'Choosing versions' : run.kind === 'review' ? `Grading ${run.name || 'the writing'}` : run.kind === 'sharpen' ? `Sharpening ${run.name || 'the page'}` : run.kind === 'propose' ? 'Reading your résumé' : run.name ? `${run.replace ? 'Rewriting' : 'Writing'} ${run.name}` : 'Drafting your résumés';
   if (run.state === 'running') {
     const steps = STEPS[run.kind] || STEPS.version;
     const at = Math.max(0, steps.indexOf(run.step));
     return `<section class="runcard running" data-run="running" data-run-at="${esc(run.at)}" role="status" aria-live="polite">
-<div class="runtop"><span class="runspin" aria-hidden="true"></span><div><b>${esc(what)}…</b><small><span data-run-elapsed>just started</span> · usually ${run.kind === 'review' ? 'about a minute' : '2 to 5 minutes'}. You can leave this page: the result waits here.</small></div></div>
+<div class="runtop"><span class="runspin" aria-hidden="true"></span><div><b>${esc(what)}…</b><small><span data-run-elapsed>just started</span> · usually ${run.kind === 'review' || run.kind === 'sharpen' ? 'about a minute' : '2 to 5 minutes'}. You can leave this page: the result waits here.</small></div></div>
 <div class="runbar" aria-hidden="true"><span></span></div>
 <ol class="runsteps">${steps.map((s, i) => `<li class="${i < at ? 'did' : i === at ? 'now' : ''}">${esc(s)}</li>`).join('')}</ol></section>`;
   }
   const dur = run.finishedAt ? took(secs(run.at, run.finishedAt)) : '';
   if (run.state === 'failed') {
     return `<section class="runcard failed" data-run="failed" data-run-at="${esc(run.at)}" role="alert"><div class="runtop">${ICON.warn}<div><b>${esc(what)} stopped</b><small>${esc(run.message)}${costText}</small></div></div>
-<div class="runacts">${run.kind === 'review' && run.track ? `<button type="button" class="cb sm" data-review="${esc(run.track)}">Try again</button>` : run.replace ? `<button type="button" class="cb sm" data-rewrite="${esc(run.replace)}">Try again</button>` : ''}<button type="button" class="ob sm" data-run-dismiss>Dismiss</button></div></section>`;
+<div class="runacts">${run.kind === 'sharpen' && run.track ? `<button type="button" class="cb sm" data-sharpen="${esc(run.track)}">Try again</button>` : run.kind === 'review' && run.track ? `<button type="button" class="cb sm" data-review="${esc(run.track)}">Try again</button>` : run.replace ? `<button type="button" class="cb sm" data-rewrite="${esc(run.replace)}">Try again</button>` : ''}<button type="button" class="ob sm" data-run-dismiss>Dismiss</button></div></section>`;
   }
   const fit = run.fit ? (run.fit.lines > run.fit.pageLines ? `<span class="runwarn">runs over one page (about ${run.fit.lines} of ${run.fit.pageLines} printed lines)</span>` : `fits one page (about ${run.fit.lines} of ${run.fit.pageLines} printed lines)`) : '';
   const facts = [run.finishedAt ? `Finished <time data-run-time datetime="${esc(run.finishedAt)}">${esc(run.finishedAt.slice(11, 16))} UTC</time>` : '', dur ? `took ${esc(dur)}` : '', fit].filter(Boolean).join(' · ');
-  const look = run.kind === 'review' && run.track ? `<a class="cb sm" href="/resumes/version/${esc(encodeURIComponent(run.track))}#writing">See the grade</a>` : run.track ? `<a class="cb sm" href="/resumes/version/${esc(encodeURIComponent(run.track))}#todo">Review the new lines</a>` : run.kind === 'propose' ? '<a class="cb sm" href="/resumes/original">Review what was read</a>' : '';
+  const look = run.kind === 'sharpen' && run.track ? `<a class="cb sm" href="/resumes/version/${esc(encodeURIComponent(run.track))}#sharpen">See what it found</a>` : run.kind === 'review' && run.track ? `<a class="cb sm" href="/resumes/version/${esc(encodeURIComponent(run.track))}#writing">See the grade</a>` : run.track ? `<a class="cb sm" href="/resumes/version/${esc(encodeURIComponent(run.track))}#todo">Review the new lines</a>` : run.kind === 'propose' ? '<a class="cb sm" href="/resumes/original">Review what was read</a>' : '';
   return `<section class="runcard done" data-run="done" data-run-at="${esc(run.at)}" role="status"><div class="runtop"><span class="runok">${ICON.ok}</span><div><b>${esc(run.message)}</b><small>${facts}${costText}</small></div></div>
 <div class="runacts">${look}<button type="button" class="ob sm" data-run-dismiss>Dismiss</button></div></section>`;
 }

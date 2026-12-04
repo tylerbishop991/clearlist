@@ -9,6 +9,7 @@ import { esc, pageLayout as layout, plural } from './render.js';
 import { paper, costNote } from './resumes-page.js';
 import { runCard, RUN_JS, RUN_CSS } from './run-status.js';
 import { aiCallText, aiMode } from '../resume/llm.js';
+import { sharpenSection, sharpenJs, SHARPEN_CSS } from './sharpen-section.js';
 
 const KIND = { headline: 'Header line', summary: 'Summary', bullet: 'Bullet', skills: 'Skills line' };
 // Same: word for word. Reworded: only your original's words. Adds words: built on your original, with
@@ -227,9 +228,10 @@ ${removed.length ? `<section class="vgroup vleftg" aria-labelledby="v-removed"><
 <p class="vkeys"><kbd>j</kbd> <kbd>k</kbd> move · <kbd>a</kbd> accept · <kbd>r</kbd> reject · <kbd>e</kbd> edit · <kbd>u</kbd> undo · <kbd>n</kbd> next to decide</p>
 ${cmp.left.length ? `<section class="vgroup vleftg" aria-labelledby="v-left"><h2 id="v-left" class="vgh">Left out of this version · ${cmp.left.length}</h2><ul class="vleft">${cmp.left.map((o) => `<li><p>${esc(o.text)}</p><span>${esc(o.section)}</span></li>`).join('')}</ul></section>` : ''}
 ${writingGrade(t, model.review)}
+${sharpenSection(t, model.sharpen || null, model.review || null)}
 ${postingsGrade(model.grade?.tracks?.[t.id], model.grade, model.roles || [], t.id)}
 ${t.model ? `<section class="vgroup" aria-labelledby="v-page"><h2 id="v-page" class="vgh">The whole page</h2><div class="vsheet">${paper(t.model)}</div></section>` : ''}</div>`;
-  return layout({ title: t.name, active: '/resumes', status, nav, now, body, nonce, theme: 'clean', script: JS });
+  return layout({ title: t.name, active: '/resumes', status, nav, now, body, nonce, theme: 'clean', script: JS + sharpenJs() });
 }
 
 const JS = `const root = document.querySelector('.vers');
@@ -335,7 +337,7 @@ document.addEventListener('submit', (e) => {
 });
 ${RUN_JS}`;
 
-const CSS = `${RUN_CSS}
+const CSS = `${RUN_CSS}${SHARPEN_CSS}
 .vers { --ink:#101114; --muted:#5A5F6B; --line:#E6E8ED; --soft:#F6F7F9; --ok:#0B5A3C; --okbg:#E6F6EE; --warn:#6B4500; --warnbg:#F5EAD3; --bad:#8A2B1D; --badbg:#FDE4E1; --blue:#1F3F8C; --bluebg:#E3ECFB; --shadow:0 1px 2px rgba(16,17,20,.04), 0 10px 28px -16px rgba(16,17,20,.18); }
 .vers [hidden] { display:none !important; }
 .vers .crumbs { font-size:13px; color:var(--muted); margin:0 0 8px; padding:0; } .vers .crumbs a { color:var(--ink); }

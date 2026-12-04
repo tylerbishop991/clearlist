@@ -36,9 +36,9 @@ export const REVIEW_SCHEMA = {
   additionalProperties: false,
 };
 
-const flat = (s) => String(s).toLowerCase().replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, '-').replace(/[*_`]+/g, '').replace(/\s+/g, ' ').trim();
+export const flat = (s) => String(s).toLowerCase().replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, '-').replace(/[*_`]+/g, '').replace(/\s+/g, ' ').trim();
 /** A page line as a reader sees it: no heading marks, list markers or quote marks at its start. */
-const lineText = (l) => flat(l.replace(/^\s*(?:#{1,6}\s+|[-*•]\s+|>\s+)/, ''));
+export const lineText = (l) => flat(l.replace(/^\s*(?:#{1,6}\s+|[-*•]\s+|>\s+)/, ''));
 /** The page as plain text, as a reader sees it (no draft markers). */
 export function pageTextFor(bank, trackId, now = new Date()) {
   const p = trackPage(bank, trackId, { preview: true, now });

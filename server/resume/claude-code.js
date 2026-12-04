@@ -99,12 +99,12 @@ export function createClaudeCode({ exe = undefined, model = MODEL, capUsd = 2.5,
   return {
     get billing() { return billing; },
     get spent() { return spent; },
-    async call(step, { skill, bank, user, schema, effort = 'high', timeoutMs = undefined }) {
+    async call(step, { skill, bank, user, schema, effort = 'high', timeoutMs = undefined, model: pin = undefined }) {
       if (!bin) throw new SetupError('Claude Code was not found on this PC. Install the Claude desktop app (or Claude Code), sign in, then try again. Nothing was used.');
       // Every step belongs to exactly one agent: its own prompt rules, model and time limit; any other step is refused.
       const agent = agentFor(step);
       const name = agent.name;
-      const useModel = agent.model || model;
+      const useModel = pin || agent.model || model; // `model` pins one call (trial scripts only); normal steps run on their agent's model
       const limit = timeoutMs || agent.timeoutMs;
       const left = capUsd - spent;
       if (left <= 0.01) throw new BudgetError(`stopped before "${step}": this run has used $${spent.toFixed(2)} of its $${capUsd.toFixed(2)} cap`);

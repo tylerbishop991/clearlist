@@ -51,11 +51,13 @@ export const AGENTS = {
   writer: define('clearlist-writer', 'writer', 'Writes a version (or rewrites one) from your confirmed facts only, citing them line by line, for you to approve; or suggests which versions to write.', 12 * 60 * 1000, { tools: 'Skill' }),
   reviewer: define('clearlist-reviewer', 'reviewer', 'Grades a finished page on a published career-center rubric, quoting the lines behind each score. Changes nothing.', 4 * 60 * 1000, { tools: 'Skill' }),
   interviewer: define('clearlist-interviewer', 'interviewer', 'Asks a few open-ended questions about work the candidate has not written down, each built on one of their confirmed facts.', 2 * 60 * 1000),
+  critic: define('clearlist-critic', 'critic', 'Reads a finished page like a recruiter and flags at most three lines a recruiter would pass on, quoting each. Scores nothing, changes nothing.', 3 * 60 * 1000),
+  sharpener: define('clearlist-sharpener', 'sharpener', 'Rewrites chosen lines in accomplished-X, measured-by-Y, by-doing-Z form from confirmed facts only, and strips generic phrases.', 4 * 60 * 1000, { tools: 'Skill' }),
   tailor: define('clearlist-tailor', 'tailoring', 'Re-orders an approved page for one posting and may swap in other approved lines. Never writes text.', 90 * 1000),
 };
 
 /** The agent behind each AI step, by the step name the code passes to the model client. Any other step is refused. */
-export const AGENT_FOR_STEP = { extract: 'reader', draft: 'writer', suggest: 'writer', review: 'reviewer', tailor: 'tailor', interview: 'interviewer' };
+export const AGENT_FOR_STEP = { extract: 'reader', draft: 'writer', suggest: 'writer', review: 'reviewer', tailor: 'tailor', interview: 'interviewer', critique: 'critic', sharpen: 'sharpener' };
 
 /** The agent that runs a step, or a thrown error: every model call belongs to exactly one agent. */
 export function agentFor(step) {

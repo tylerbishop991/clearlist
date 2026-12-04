@@ -654,7 +654,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
   }
   async function postResume(req, res, op) {
     // A Word file comes as base64: 2 MB of it is a long résumé.
-    const body = await readBody(req, op === 'upload' ? 2 * 1024 * 1024 : op === 'notes' ? TUNE_BODY : MAX_BODY);
+    const body = await readBody(req, op === 'upload' ? 2 * 1024 * 1024 : op === 'notes' || op === 'sharpen-posting' ? TUNE_BODY : MAX_BODY);
     const w = shop();
     if (op === 'goals') w.setGoals({ roles: body.roles, notes: body.notes });
     else if (op === 'identity') w.setIdentity({ name: body.name, headline: body.headline, contact: body.contact, availability: body.availability });
@@ -672,7 +672,10 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     else if (op === 'answer') return json(res, 200, { ok: true, run: w.answerQuestions(body.answers) });
     else if (op === 'reread-answer') return json(res, 200, { ok: true, run: w.rereadAnswer(typeof body.id === 'string' ? body.id : '') });
     else if (op === 'skip-question') w.skipQuestion(typeof body.id === 'string' ? body.id : '');
-    else if (op === 'run') return json(res, 200, { ok: true, run: w.start(body.kind, { name: body.name, targets: body.targets, replace: typeof body.replace === 'string' ? body.replace : null, track: typeof body.track === 'string' ? body.track : null }) });
+    else if (op === 'run') return json(res, 200, { ok: true, run: w.start(body.kind, { name: body.name, targets: body.targets, replace: typeof body.replace === 'string' ? body.replace : null, track: typeof body.track === 'string' ? body.track : null, files: body.kind === 'sharpen' && Array.isArray(body.lineIds) ? body.lineIds : null }) });
+    else if (op === 'sharpen-decide') return json(res, 200, { ok: true, ...(await w.sharpen.decide(String(body.track || ''), { proposal: body.proposal, flag: body.flag, decision: body.decision })) });
+    else if (op === 'sharpen-answer') return json(res, 200, { ok: true, ...w.sharpen.answer(String(body.track || ''), body.gap, body.text) });
+    else if (op === 'sharpen-posting') return json(res, 200, { ok: true, ...w.sharpen.posting(String(body.track || ''), body.text) });
     else if (op === 'upload') return json(res, 200, { ok: true, ...w.upload({ text: body.text, docx: body.docx }) });
     else if (op === 'confirm-all') return json(res, 200, { ok: true, ...w.confirmAll() });
     return json(res, 200, { ok: true });
@@ -812,7 +815,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         if (url.pathname === '/api/learned') return await postLearned(req, res);
         const tm = url.pathname.match(/^[/]api[/]tune(?:[/](save|tailor|pairing|used|brief|claim))?$/);
         if (tm) return await postTune(req, res, tm[1] || 'run');
-        const rm = url.pathname.match(/^[/]api[/]resume[/](goals|identity|role|skill|fact|line|reword|page|notes|run|upload|confirm-all|suggestion|show-skill|show-skills|dismiss-gap|answer|reread-answer|skip-question)$/);
+        const rm = url.pathname.match(/^[/]api[/]resume[/](goals|identity|role|skill|fact|line|reword|page|notes|run|upload|confirm-all|suggestion|show-skill|show-skills|dismiss-gap|answer|reread-answer|skip-question|sharpen-decide|sharpen-answer|sharpen-posting)$/);
         if (rm) { const out = await postResume(req, res, rm[1]); rescorer.request('résumé'); return out; }
         return send(res, 404, 'text/plain', 'not found');
       }
@@ -1001,7 +1004,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         let grade = null, reviews = {}; try { grade = shop().grade(); } catch { grade = null; }
         try { reviews = shop().reviews(); } catch { reviews = {}; }
         let roles = []; try { roles = (shop().state().roles || []).filter((r) => r.status === 'confirmed'); } catch { roles = []; }
-        return html(renderVersion({ ...page, model: { cmp, run: shop().run, grade, review: reviews[cmp.track.id] || null, roles } }));
+        return html(renderVersion({ ...page, model: { cmp, run: shop().run, grade, review: reviews[cmp.track.id] || null, sharpen: (() => { try { return shop().sharpen.view(cmp.track.id); } catch { return null; } })(), roles } }));
       }
       if (url.pathname === '/resumes') {
         // Each part is optional: a résumé-bank or Resume Copilot problem shows on its own part.
