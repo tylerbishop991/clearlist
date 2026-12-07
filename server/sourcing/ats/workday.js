@@ -131,7 +131,14 @@ export function parseSitemapStubs(xml, boardKey) {
   return out;
 }
 
+// Tenants read only from their public sitemap and posting pages (employer-sites.js), whoever
+// suggests the board: careers discovery, the job feed or the board finder.
+const SITEMAP_ONLY_TENANTS = new Set(['methodisthealthsystem']);
+
 export async function fetchJobs(boardKey, { http, company, logger, queries, pageSize = 20, maxPages, maxDetails = 25, now = new Date() }) {
+  if (SITEMAP_ONLY_TENANTS.has(splitBoardKey(boardKey).tenant.toLowerCase())) {
+    throw new Error(`${boardKey} is read from its public sitemap only, not through Workday's JSON`);
+  }
   const stubs = new Map();
   let searched = 0;
   // The sitemap lists the whole board in one request, which matters because Workday rate-limits

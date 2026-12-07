@@ -6,7 +6,7 @@
 import { makeJob } from '../normalize.js';
 import { classifyRole } from '../classify.js';
 import { extractJobPostings, jobPostingFields } from './jsonld.js';
-import { classifyPosting } from '../liveness.js';
+import { classifyPosting, publicAddressGuard } from '../liveness.js';
 import { EMPLOYER_SITES } from '../employer-sites.js';
 
 export const ats = 'sitemap';
@@ -86,7 +86,9 @@ async function collectUrls(boardKey, { http, logger, maxSitemaps = 25 }) {
     roots = roots.filter((r) => r.startsWith(`${boardKey}/`));
     if (!roots.length) roots = [`${boardKey}/siteMap.xml`];
   }
-  if (!roots.length) roots = [`${origin}/sitemap.xml`, `${origin}/sitemap_index.xml`];
+  // Only a guessed address may be missing without meaning anything.
+  const guesses = new Set(roots.length ? [] : [`${origin}/sitemap.xml`, `${origin}/sitemap_index.xml`]);
+  if (!roots.length) roots = [...guesses];
 
   // A dedicated careers host's sitemaps are all about jobs; on a company's main site only
   // job/career-named child sitemaps are worth reading (the rest are products, stores, articles).
@@ -102,10 +104,10 @@ async function collectUrls(boardKey, { http, logger, maxSitemaps = 25 }) {
     seen.add(sm);
     let parsed;
     try {
-      parsed = parseSitemap((await http.request(sm, { headers: { Accept: 'application/xml,text/xml' } })).text);
+      parsed = parseSitemap((await http.request(sm, requestOptions(boardKey, 'application/xml,text/xml'))).text);
     } catch (err) {
-      // A missing sitemap is normal (the two guesses above); any other failure leaves jobs unlisted.
-      if (err.status !== 404 && err.status !== 410) failure = err;
+      // Any failure but a missing guess leaves jobs unlisted.
+      if (!(guesses.has(sm) && (err.status === 404 || err.status === 410))) failure = err;
       logger?.debug('sitemap fetch failed', { sitemap: sm, err });
       continue;
     }
@@ -114,16 +116,33 @@ async function collectUrls(boardKey, { http, logger, maxSitemaps = 25 }) {
       let kids = parsed.sitemaps.filter((k) => !/(blog|news|image|video|press|event|location|categor|tag)/i.test(k));
       if (!dedicated) kids = kids.filter((k) => JOB_SITEMAP.test(k));
       kids.sort((a, b) => Number(JOB_SITEMAP.test(b)) - Number(JOB_SITEMAP.test(a)));
-      queue.unshift(...kids);
+      queue.unshift(...kids.filter((k) => onBoard(boardKey, k)));
     } else {
-      for (const u of parsed.urls) if (isJobUrl(u.loc)) urls.push(u);
+      for (const u of parsed.urls) if (isJobUrl(u.loc) && onBoard(boardKey, u.loc)) urls.push(u);
     }
   }
   const unique = [...new Map(urls.map((u) => [u.loc, u])).values()];
-  return { urls: unique, sitemaps: seen.size, failure };
+  // Stopping at the sitemap limit leaves jobs unlisted too.
+  const truncated = queue.some((s) => !seen.has(s));
+  return { urls: unique, sitemaps: seen.size, failure, truncated };
 }
 
 const JOB_SITEMAP = /job|career|position|requisition|opening|vacanc/i;
+
+// A listed employer site is only ever asked for its own pages, at a public address, whatever its
+// sitemap or a redirect says.
+function onBoard(boardKey, url) {
+  if (!WIDE_SITES.has(boardKey)) return true;
+  try {
+    return new URL(url).origin === new URL(boardKey).origin;
+  } catch {
+    return false;
+  }
+}
+
+function requestOptions(boardKey, accept) {
+  return { headers: { Accept: accept }, ...(WIDE_SITES.has(boardKey) ? { allowUrl: publicAddressGuard } : {}) };
+}
 
 export function isDedicatedCareersHost(hostname) {
   return /^(careers?|jobs|join|work|apply|talent|opportunities)\./i.test(hostname);
@@ -162,7 +181,7 @@ export async function fetchJobs(boardKey, { http, company, logger, maxPages }) {
   const wide = WIDE_SITES.has(boardKey);
   maxPages ??= wide ? WIDE_MAX_PAGES : 40;
   const prefix = /^https?:\/\/[^/]+\/.+/.test(boardKey) ? boardKey : null;
-  const { urls, sitemaps, failure } = await collectUrls(boardKey, { http, logger });
+  const { urls, sitemaps, failure, truncated } = await collectUrls(boardKey, { http, logger });
   const { picked, unfilterable } = selectJobUrls(urls, { prefix, wide });
   const jobs = [];
   let noMarkup = 0;
@@ -170,7 +189,7 @@ export async function fetchJobs(boardKey, { http, company, logger, maxPages }) {
   let gone = 0;
   for (const u of picked.slice(0, maxPages)) {
     try {
-      const page = await http.request(u.loc, { headers: { Accept: 'text/html' } });
+      const page = await http.request(u.loc, requestOptions(boardKey, 'text/html'));
       const job = parsePage(page.text, u.loc, { boardKey, company });
       if (job) jobs.push(job);
       // A sitemap can list a job for days after it was taken down. A page that says so (404/410, or
@@ -198,5 +217,5 @@ export async function fetchJobs(boardKey, { http, company, logger, maxPages }) {
   // A listed Workday site's sitemap holds only its latest 100 postings, so a job missing from it may
   // still be open: the posting checks close those.
   const capped = wide && new URL(boardKey).hostname.endsWith('.myworkdayjobs.com');
-  return { jobs, total: urls.length, complete: picked.length <= maxPages && failed === 0 && noMarkup === 0 && !failure && !capped };
+  return { jobs, total: urls.length, complete: picked.length <= maxPages && failed === 0 && noMarkup === 0 && !failure && !truncated && !capped };
 }

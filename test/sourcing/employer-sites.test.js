@@ -5,6 +5,7 @@ import * as sitemap from '../../server/sourcing/ats/sitemap.js';
 import { runPipeline } from '../../server/sourcing/pipeline.js';
 import { openStore } from '../../server/sourcing/store.js';
 import { createHttpClient } from '../../server/sourcing/http.js';
+import * as workday from '../../server/sourcing/ats/workday.js';
 import { fakeHttp } from './helpers.js';
 
 const BSW = 'https://jobs.bswhealth.com';
@@ -89,4 +90,28 @@ test('robots.txt answered 429 closes the origin instead of allowing everything',
   const http = createHttpClient({ fetchImpl, minIntervalMs: 0, sleep: async () => {} });
   await assert.rejects(http.request('https://example.com/page'), { code: 'ROBOTS_DISALLOWED' });
   assert.deepEqual(fetched, Array(4).fill('https://example.com/robots.txt'), 'robots.txt is retried, the page never asked');
+});
+
+test('Methodist is never read through Workday JSON, whoever suggests the board', async () => {
+  const http = fakeHttp({});
+  await assert.rejects(workday.fetchJobs('methodisthealthsystem|wd1|MHS_Careers', { http, company: 'Methodist' }), /sitemap only/);
+  assert.equal(http.calls.length, 0);
+});
+
+test('employer sites: sitemap entries on another host are never opened', async () => {
+  const job = `${BSW}/us/en/job/ID1/Application-Support-Analyst`;
+  const index = `<sitemapindex><sitemap><loc>http://127.0.0.1/s.xml</loc></sitemap><sitemap><loc>${BSW}/s1.xml</loc></sitemap></sitemapindex>`;
+  const http = fakeHttp({ [`sitemaps ${BSW}`]: [`${BSW}/index.xml`], [`${BSW}/index.xml`]: index, [`${BSW}/s1.xml`]: urlset(job, 'http://169.254.169.254/job/Systems-Analyst'), [job]: page('Application Support Analyst') });
+  await sitemap.fetchJobs(BSW, { http, company: 'BSW' });
+  assert.deepEqual(http.calls.map((c) => c.url), [`${BSW}/index.xml`, `${BSW}/s1.xml`, job]);
+});
+
+test('sitemap reads: a listed child that is missing, or one left unread at the limit, makes the read partial', async () => {
+  const job = `${BSW}/us/en/job/ID1/Application-Support-Analyst`;
+  const index = (n) => `<sitemapindex>${Array.from({ length: n }, (_, i) => `<sitemap><loc>${BSW}/s${i}.xml</loc></sitemap>`).join('')}</sitemapindex>`;
+  const routes = (n, kids) => ({ [`sitemaps ${BSW}`]: [`${BSW}/index.xml`], [`${BSW}/index.xml`]: index(n), ...Object.fromEntries(Array.from({ length: kids }, (_, i) => [`${BSW}/s${i}.xml`, urlset(job)])), [job]: page('Application Support Analyst') });
+  const missing = await sitemap.fetchJobs(BSW, { http: fakeHttp(routes(2, 1)), company: 'BSW' });
+  assert.equal(missing.complete, false);
+  const long = await sitemap.fetchJobs(BSW, { http: fakeHttp(routes(30, 30)), company: 'BSW' });
+  assert.equal(long.complete, false);
 });
