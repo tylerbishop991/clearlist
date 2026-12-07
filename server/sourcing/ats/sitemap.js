@@ -141,7 +141,9 @@ function onBoard(boardKey, url) {
 }
 
 function requestOptions(boardKey, accept) {
-  return { headers: { Accept: accept }, ...(WIDE_SITES.has(boardKey) ? { allowUrl: publicAddressGuard } : {}) };
+  if (!WIDE_SITES.has(boardKey)) return { headers: { Accept: accept } };
+  // Workday answers 500 to the "Accept-Language: *" that Node sends by default.
+  return { headers: { Accept: accept, 'Accept-Language': 'en-US' }, allowUrl: publicAddressGuard };
 }
 
 export function isDedicatedCareersHost(hostname) {
