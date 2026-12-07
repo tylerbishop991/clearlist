@@ -129,7 +129,9 @@ export async function runPipeline({ employers, store, http, logger = silentLogge
       // An employer that has since been given a website is due at once: its last try had nowhere to start.
       const startedBlind = Boolean(seed.domain) && store.lastDiscoveryPages?.(employerId) === 0;
       const discoveryDue = !last || startedBlind || Date.parse(now()) - Date.parse(last) > rediscoverAfterDays * 86400000;
-      if (lean) row.discovery = 'skipped';
+      // noDiscovery: this employer's boards are fixed by the seed (see employer-sites.js).
+      const fixed = lean || Boolean(seed.noDiscovery);
+      if (fixed) row.discovery = 'skipped';
       else if (rediscover || (!hasWorking() && discoveryDue)) await runDiscovery();
       else if (!hasWorking()) row.discovery = 'cooldown';
 
@@ -242,7 +244,7 @@ export async function runPipeline({ employers, store, http, logger = silentLogge
       };
 
       // Known boards first; if none of them work (stale hint, moved ATS), discover once and retry.
-      if ((await fetchPending()) === 0 && !lean && !discovered && discoveryDue) {
+      if ((await fetchPending()) === 0 && !fixed && !discovered && discoveryDue) {
         log.info('no known board worked, running careers discovery');
         await runDiscovery();
         await fetchPending();

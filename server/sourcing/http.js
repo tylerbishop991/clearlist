@@ -115,11 +115,18 @@ export function createHttpClient({
       const p = (async () => {
         const url = `${origin}/robots.txt`;
         try {
-          const res = await schedule(url, () => rawFetch(url, { method: 'GET' }));
+          let res = await schedule(url, () => rawFetch(url, { method: 'GET' }));
+          // A rate-limited robots.txt is asked again after the usual pause.
+          for (let attempt = 0; res.status === 429 && attempt < maxRetries; attempt++) {
+            stats.retries++;
+            await sleep(backoffMs(attempt, res));
+            res = await schedule(url, () => rawFetch(url, { method: 'GET' }));
+          }
           if (res.status >= 200 && res.status < 300) {
             return { parsed: parseRobots(await res.text()), policy: 'file' };
           }
-          if (res.status >= 300 && res.status < 500) {
+          // 429 is "slow down", not "there is no robots.txt": the origin stays closed for this run.
+          if (res.status >= 300 && res.status < 500 && res.status !== 429) {
             // RFC 9309: robots.txt "unavailable" (4xx) means no restrictions.
             return { parsed: null, policy: 'allow-all' };
           }
