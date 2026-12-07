@@ -2,4 +2,7 @@
 # Local CI before every push (GitHub Actions is off for this private repo). Quick gates only; the
 # visual gate runs with `node scripts/ci/local.mjs --full` before a merge or release.
 # Enable once per clone: git config core.hooksPath .githooks   (skip one push: git push --no-verify)
+# Git hands hooks GIT_DIR and friends. Left set, the sandboxed tests' own "git init" rewrites this
+# repository instead of their sandbox (it once set core.bare=true).
+unset $(git rev-parse --local-env-vars)
 exec node scripts/ci/local.mjs
