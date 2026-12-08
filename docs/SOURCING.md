@@ -70,6 +70,15 @@ The 2026-11-20 build produced 510 employers and excluded 313 candidates, each wi
   no readable board; time budget with least-recently-checked employers first.
 - `log.js`: JSON-lines logs with a run ID (stderr and `data/logs/sourcing-<date>.jsonl`).
 
+## Employer sitemap sites
+
+`server/sourcing/employer-sites.js` lists employers read from their public sitemap and posting pages
+(the `sitemap` reader): Baylor Scott & White, Children's Health and Methodist Health System. Their
+robots.txt was read and allows it (2026-12-07). For these, any IT-sounding title is opened (up to 150
+pages, target roles first); the title filter and matching still decide what is kept, so Epic analyst
+postings are recorded as hidden with a reason. Methodist is on Workday but is never read through
+Workday's JSON endpoints. Texas Health, Parkland and SmartRecruiters are not read.
+
 ## Data rules
 
 - Only jobs in a target role family are stored. Location eligibility (DFW or US-remote) is applied when

@@ -54,7 +54,8 @@ try {
   Write-Host "sandbox $sandbox"
   # The working tree as it is (committed or not) becomes the fake remote's history.
   New-Item -ItemType Directory -Force -Path $work | Out-Null
-  robocopy $repoRoot $work /E /XD .git node_modules data /NFL /NDL /NJH /NJS /NP | Out-Null
+  # /XF .git: in a git worktree .git is a file, and copying it would point the sandbox at the real repo.
+  robocopy $repoRoot $work /E /XD .git node_modules data /XF .git /NFL /NDL /NJH /NJS /NP | Out-Null
   New-Item -ItemType Directory -Force -Path (Join-Path $work 'data') | Out-Null
   robocopy (Join-Path $repoRoot 'data\seeds') (Join-Path $work 'data\seeds') /E /NFL /NDL /NJH /NJS /NP | Out-Null
   Invoke-TestGit @('init', '-q', '--bare', $bare) | Out-Null

@@ -13,6 +13,7 @@ import { openStore } from './store.js';
 import { loadSeeds } from './seeds.js';
 import { runPipeline } from './pipeline.js';
 import { withFoundBoards } from './finder.js';
+import { withEmployerSites } from './employer-sites.js';
 import { dataPath } from '../config.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -58,7 +59,7 @@ if (national && fs.existsSync(dataPath('jsearch-boards.json'))) {
   }
 }
 // Boards scripts/find-boards.mjs found for DFW employers whose careers pages led nowhere readable.
-if (!national) employers = withFoundBoards(employers, path.join(root, 'data', 'seeds', 'found-boards.json'), logger);
+if (!national) employers = withEmployerSites(withFoundBoards(employers, path.join(root, 'data', 'seeds', 'found-boards.json'), logger));
 if (values.only) {
   const want = new Set(values.only.split(',').map((s) => s.trim()));
   employers = employers.filter((e) => want.has(e.slug));
