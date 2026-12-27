@@ -5,9 +5,9 @@
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue)
 ![Version](https://img.shields.io/badge/release-v0.46.0-1F3864)
 
-**Evidence-based job matching, multi-ATS verification, and guardrailed multi-agent automation — engineered with deterministic QA gates so zero unverified claims or broken UI ever ship.**
+**Evidence-based job matching, multi-ATS verification, and guardrailed agent automation backed by deterministic QA gates so zero unverified claims or broken UI ever get shipped.**
 
-Clearlist crawls Dallas–Fort Worth and national employer career systems directly (never scraping middleman job boards), verifies listing liveness while respecting `robots.txt` and per-host rate limits, scores every role against a structured skills profile with explainable show/hide reasons, and governs scoped Claude Code agents behind automated anti-hallucination, visual, accessibility, and mutation-testing gates.
+Clearlist directly crawls Dallas–Fort Worth and national employer career systems (no middleman job boards). It checks listing liveness while respecting `robots.txt` and per-host rate limits, scores every role against a structured skills profile with explainable show or hide reasons, and automates scoped Claude Code agent governance behind anti-hallucination, visual, accessibility, and mutation gates.
 
 ---
 
@@ -61,7 +61,7 @@ flowchart TD
 ## Deterministic QA & AI Guardrails
 
 ### 1. The 30-Mutant Playwright Visual, Accessibility & Security Gate ([`test/visual/mutants.mjs`](test/visual/mutants.mjs))
-Instead of assuming visual and UI tests catch real regressions, CI deliberately injects **30 broken code mutations** into the live UI renderer and asserts that the Playwright gate catches every single defect before restoring source files:
+Don't just assume your visual and UI tests catch regressions. CI forces **30 broken code mutations** into the live UI renderer, then asserts that the Playwright gate catches every defect before restoring source files:
 
 | Mutant Category | Example Injected Defect | Gate Assertion Triggered |
 | :--- | :--- | :--- |
@@ -74,9 +74,9 @@ Instead of assuming visual and UI tests catch real regressions, CI deliberately 
 | **Pixel Precision** | Shifts paper background `#FFFFFF` → `#F3F4F6` or border-radius `22px` → `6px` | Containerized Linux pixel diff catches drift |
 
 ### 2. Anti-Hallucination Multi-Agent Architecture ([`server/agents/`](server/agents/))
-- **Separation of Concerns:** Agents (`clearlist-reader`, `clearlist-writer`, `clearlist-reviewer`, `clearlist-tailor`, `clearlist-critic`, `clearlist-interviewer`, `clearlist-sharpener`) are defined as scoped Markdown specs with **14 dedicated skill rubrics** — reviewer and writer are strictly separated.
-- **Evidence-Only Output:** Every skill is classified as `Supported`, `Partial`, or `Not evidenced`. Unsupported skills are listed as private gaps and never written into employer-facing output unless explicitly attested by the user.
-- **DOCX Safety & ATS Lab:** Automated tests verify that base resume bytes/contact/education blocks are never corrupted, hidden/white/tiny text tricks are blocked, and parsing accuracy is measured across synthetic `.docx` variants.
+- **Separation of Concerns:** Seven file-defined agents (`clearlist-reader`, `clearlist-writer`, `clearlist-reviewer`, `clearlist-tailor`, `clearlist-critic`, `clearlist-interviewer`, `clearlist-sharpener`) working from scoped Markdown specs, with **14 dedicated skill rubrics** to keep reviewer and writer strictly isolated.
+- **Evidence-Only Output:** Every skill is classified as `Supported`, `Partial`, or `Not evidenced`. Unsupported skills stay confined to private gaps and are never written to employer-facing output unless the user explicitly attests to them.
+- **DOCX Safety and ATS Lab:** Automated tests ensure base resume bytes, contact blocks, and education sections are never corrupted, block hidden or tiny-text tricks, and measure `.docx` parsing accuracy across synthetic variants.
 
 ### 3. Cross-OS CI/CD & Release Automation ([`.github/workflows/`](.github/workflows/))
 - **[`ci.yml`](.github/workflows/ci.yml):** Runs on every PR and push to `main` across `ubuntu-latest` and `windows-latest`, enforcing Conventional Commit PR titles, zero unapproved runtime dependency creep, full git-history secret scanning, 90%/70% coverage floors, sandboxed PowerShell deploy/cutover tests, and the pinned Playwright Docker visual + 30-mutant gate.
