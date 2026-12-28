@@ -22,17 +22,30 @@ const ICON = {
   plus: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
   check: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg>',
   up: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4m0 0l-5 5m5-5l5 5M5 20h14"/></svg>',
+  eye: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>',
 };
 
-/** One résumé as it reads: name and headline, summary, roles and their bullets, education, skills. */
+/** One résumé as it reads: name and headline, summary, roles and their bullets, named projects, education, skills. */
 export function paper(m) {
-  const list = (xs) => (xs.length ? `<ul>${xs.map((b) => `<li>${esc(b)}</li>`).join('')}</ul>` : '');
-  const roles = m.roles.map((r) => `<div class="rrole"><p class="rrh"><span><b>${esc(r.title)}</b>, ${esc(r.employer)}${r.location ? ` · ${esc(r.location)}` : ''}</span><span>${esc(r.dates)}</span></p>${list(r.bullets)}${r.sections.map((s) => `<p class="rsec">${esc(s.label)}</p>${list(s.bullets)}`).join('')}</div>`).join('');
-  return `<div class="rpaper"><p class="rname">${esc(m.header.name)}</p>${m.header.headline ? `<p class="rhead">${esc(m.header.headline)}</p>` : ''}${m.header.contact.length ? `<p class="rcontact">${m.header.contact.map(esc).join(' · ')}</p>` : ''}${m.header.availability ? `<p class="rcontact">${esc(m.header.availability)}</p>` : ''}
+  const fmtItem = (s) => {
+    const str = String(s || '');
+    const colon = str.match(/^([^:]{2,36}:)(\s+.+)$/);
+    if (colon && m.projectGroups?.length) return `<b>${esc(colon[1])}</b>${esc(colon[2])}`;
+    const dash = str.match(/^([^—–]{3,75})(\s+[—–]\s+.+)$/);
+    if (dash && m.projectGroups?.length && !/^\w+\s+(?:across|into|using|with|for|on|in)\b/i.test(str)) return `<b>${esc(dash[1])}</b>${esc(dash[2])}`;
+    return esc(str);
+  };
+  const list = (xs) => (xs.length ? `<ul>${xs.map((b) => `<li>${fmtItem(b)}</li>`).join('')}</ul>` : '');
+  const exec = Boolean(m.projectGroups?.length);
+  const roles = m.roles.map((r) => `<div class="rrole"><p class="rrh"><span><b>${esc(r.title)}</b>${exec ? ' — ' : ', '}${esc(r.employer)}${!exec && r.location ? ` · ${esc(r.location)}` : ''}</span><span>${esc(exec && r.location ? r.location : r.dates)}</span></p>${exec ? `<p class="rdates">${esc(r.dates)}</p>` : ''}${list(r.bullets)}${r.sections.map((s) => `<p class="rsec">${esc(s.label)}</p>${list(s.bullets)}`).join('')}</div>`).join('');
+  const projectsHtml = exec
+    ? `<h4>Projects</h4>${m.projectGroups.map((g) => `<div class="rrole">${g.title ? `<p class="rrh"><span><b>${esc(g.title)}</b></span><span>${esc(g.stack || '')}</span></p>` : ''}${list(g.bullets)}</div>`).join('')}`
+    : (m.projects.length ? `<h4>Projects</h4>${list(m.projects)}` : '');
+  return `<div class="rpaper${exec ? ' exec' : ''}"><p class="rname">${esc(m.header.name)}</p>${m.header.headline ? `<p class="rhead">${esc(m.header.headline)}</p>` : ''}${m.header.contact.length ? `<p class="rcontact">${m.header.contact.map(esc).join(exec ? ' | ' : ' · ')}</p>` : ''}${m.header.availability ? `<p class="rcontact">${esc(m.header.availability)}</p>` : ''}
 ${m.summary.length ? `<h4>Summary</h4><p>${esc(m.summary.join(' '))}</p>` : ''}
-${roles ? `<h4>Experience</h4>${roles}` : ''}${m.projects.length ? `<h4>Projects</h4>${list(m.projects)}` : ''}
+${roles ? `<h4>Experience</h4>${roles}` : ''}${projectsHtml}
 ${m.education.length ? `<h4>Education</h4>${m.education.map((e) => `<p class="rrh"><span><b>${esc(e.credential)}</b>, ${esc(e.school)}</span><span>${esc(e.dates)}</span></p>`).join('')}` : ''}
-${m.certifications.length ? `<h4>Certifications</h4>${list(m.certifications)}` : ''}${m.skills.length ? `<h4>Skills</h4>${m.skills.map((s) => `<p>${esc(s)}</p>`).join('')}` : ''}</div>`;
+${m.certifications.length ? `<h4>Certifications</h4>${list(m.certifications)}` : ''}${m.skills.length ? `<h4>Skills</h4>${m.skills.map((s) => `<p>${fmtItem(s)}</p>`).join('')}` : ''}</div>`;
 }
 
 /** A thin progress bar (SVG, so no style attribute): how much of a version you have decided. */
@@ -54,7 +67,7 @@ function versionCard(t, prog, g, rv, res) {
 <div class="rvbody"><header><h2 id="r-${esc(t.id)}">${esc(t.name)}</h2>${status}</header>
 ${t.targets.length ? `<p class="rchips">${t.targets.slice(0, 4).map((x) => `<span>${esc(x)}</span>`).join('')}${t.targets.length > 4 ? `<span>+${t.targets.length - 4}</span>` : ''}</p>` : ''}
 <div class="rprog">${bar(decided, p.total)}<span class="num">${decided}/${p.total}</span></div><p class="rmeta">${meta}</p>${length}${t.ok || res?.sent ? `<p class="rresults${res && res.sent ? '' : ' none'}"><b>Results</b> ${esc(resultsLine(res))}${res && res.sent ? ' <a href="/applications">Applications</a>' : ''}</p>` : ''}${rv ? `<p class="rgrade">Writing: <b class="num">${rv.total}/${rv.max}</b> on the career-center rubric${rv.stale ? ' (page changed since)' : ''} <a href="${href}#writing">See why</a></p>` : ''}${g && g.postings && g.coverage != null ? `<p class="rgrade"><b class="num">${g.coverage}%</b> shown of what ${plural(g.postings, 'matching posting')} ${g.postings === 1 ? 'requires' : 'require'}${g.gaps.length ? `; top gap: ${esc(g.gaps[0].term)}` : ''} <a href="${href}#postings">Details</a></p>` : ''}
-<div class="rbtns"><a class="cb" href="${href}">${ICON.cols}Side by side</a>${t.ok ? `<a class="ob icon" href="/resumes/base/${esc(encodeURIComponent(t.id))}" aria-label="Download ${esc(t.name)} as Word">${ICON.down}<span>.docx</span></a>` : ''}</div></div></article>`;
+<div class="rbtns"><a class="cb" href="${href}">${ICON.cols}Side by side</a>${t.model ? `<a class="ob icon" href="/resumes/preview/${esc(encodeURIComponent(t.id))}" aria-label="Preview ${esc(t.name)} full page">${ICON.eye}<span>Preview</span></a>` : ''}${t.ok ? `<a class="ob icon" href="/resumes/base/${esc(encodeURIComponent(t.id))}" aria-label="Download ${esc(t.name)} as Word">${ICON.down}<span>.docx</span></a>` : ''}</div></div></article>`;
 }
 
 /** Versions the writer suggested from your facts: each written on its own when you pick it. */
@@ -118,7 +131,7 @@ export function renderResumes({ status, nav, now, nonce, model }) {
   const claimed = library.claimed.length ? `<section class="card" aria-labelledby="r-claims"><h2 id="r-claims" class="cardh">Skills you said you have, to settle · ${library.claimed.length}</h2>
 <p class="rnote">These were added to tuned copies before. Now a skill reaches your résumé only as a fact in your own words: add each skill you really used and isn't already in your facts, and drop the rest.</p><ul class="rclaims">${library.claimed.map((c) => `<li><span>${esc(c.text)}</span><small>${esc(c.date || '')}</small>${toolIn(c.text) ? `<a class="cb sm" href="/resumes/add-skill?term=${encodeURIComponent(toolIn(c.text))}&amp;claim=${encodeURIComponent(c.text)}">Add ${esc(toolIn(c.text))} as a fact</a>` : '<small>a posting line, not a skill: drop it, or add the skill it names</small>'}<button type="button" class="ob" data-unclaim="${esc(c.text)}">Drop</button></li>`).join('')}</ul></section>` : '';
   const sentList = `<section class="card" aria-labelledby="r-sent"><h2 id="r-sent" class="cardh">Copies you sent · ${sent.length}</h2>
-${sent.length > 50 ? '<p class="rnote">Showing the newest 50.</p>' : ''}${sent.length ? `<ul class="rsent">${sent.slice(0, 50).map((r) => `<li><div><b>${esc(r.title || 'Pasted job')}</b>${r.company ? ` at ${esc(r.company)}` : ''}<small>${esc(shortDay(r.at))} · ${esc(r.label)}</small></div><a class="ob" href="/tune/rebuild/${esc(r.id)}">Download</a></li>`).join('')}</ul>`
+${sent.length > 50 ? '<p class="rnote">Showing the newest 50.</p>' : ''}${sent.length ? `<ul class="rsent">${sent.slice(0, 50).map((r) => `<li><div><b>${esc(r.title || 'Pasted job')}</b>${r.company ? ` at ${esc(r.company)}` : ''}<small>${esc(shortDay(r.at))} · ${esc(r.label)}</small></div><a class="ob" href="/tune/rebuild/${esc(r.id)}">Download</a><a class="ob" href="/tune/preview/${esc(r.id)}">Preview</a></li>`).join('')}</ul>`
     : '<p class="rnote">None yet. Download a tuned résumé from a job and mark it used (or press I applied on Today right after).</p>'}</section>`;
   const old = copilot.rows.length ? `<section class="card rold" aria-labelledby="r-old"><h2 id="r-old" class="cardh">Older: Resume Copilot copies · ${copilot.rows.length}</h2><button class="ob sm" type="button" data-toggle="r-oldlist" aria-expanded="false">Show them</button><div id="r-oldlist" hidden>${copilot.rows.length > 20 ? '<p class="rnote">Showing the newest 20.</p>' : ''}<ul class="rsent">${copilot.rows.slice(0, 20).map((r) => `<li><div><b>${r.url ? `<a href="${esc(safeUrl(r.url))}" target="_blank" rel="noopener noreferrer">${esc(r.title || 'Untitled role')}</a>` : esc(r.title || 'Untitled role')}</b> at ${esc(r.company || 'a company')}<small>${esc(String(r.created_at || '').slice(0, 10))} · ${esc(r.status || '')}</small></div></li>`).join('')}</ul></div></section>` : '';
   const body = `<style nonce="${nonce}">${CSS}</style><div class="board resumes">
@@ -267,6 +280,14 @@ const CSS = `${RUN_CSS}
 .resumes .rname { font:700 18px var(--sans); } .resumes .rhead { color:#393D47; } .resumes .rcontact { font-size:13px; color:var(--muted); }
 .resumes .rpaper h4 { margin:14px 0 4px; font:600 11px var(--mono); letter-spacing:.08em; text-transform:uppercase; color:var(--muted); border-bottom:1px solid var(--line); padding-bottom:3px; }
 .resumes .rrh { display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap; } .resumes .rrh span:last-child { font-size:13px; color:var(--muted); }
+.resumes .rpaper.exec { font-family:Arial,Helvetica,sans-serif; padding:22px 26px; line-height:1.42; color:#222222; background:#FFFFFF; }
+.resumes .rpaper.exec .rname { text-align:center; color:#1F3864; font:700 22px/1.2 Arial,Helvetica,sans-serif; margin:0 0 3px; }
+.resumes .rpaper.exec .rhead { text-align:center; color:#222222; font:700 13.5px/1.3 Arial,Helvetica,sans-serif; margin:0 0 3px; }
+.resumes .rpaper.exec .rcontact { text-align:center; color:#555555; font:400 12px/1.3 Arial,Helvetica,sans-serif; margin:0 0 10px; }
+.resumes .rpaper.exec h4 { color:#1F3864; font:700 13px/1.3 Arial,Helvetica,sans-serif; letter-spacing:.03em; border-bottom:1.5px solid #1F3864; margin:13px 0 6px; padding-bottom:2px; }
+.resumes .rpaper.exec .rrole { margin:8px 0 6px; }
+.resumes .rpaper.exec .rdates { font-style:italic; font-size:12.5px; color:#555555; margin:1px 0 4px; }
+.resumes .rpaper.exec ul { margin:3px 0 8px; padding-left:18px; } .resumes .rpaper.exec li { margin:3.5px 0; }
 .resumes .rsec { font-weight:600; font-size:13px; color:#393D47; }
 .resumes .rclaims, .resumes .rsent { list-style:none; margin:8px 0 0; padding:0; display:grid; gap:8px; }
 .resumes .rclaims li, .resumes .rsent li { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; border-top:1px solid #EEF0F3; padding-top:8px; min-width:0; }

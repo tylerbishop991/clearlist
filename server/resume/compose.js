@@ -41,8 +41,33 @@ export function compose(bank, page, now = new Date()) {
       sections: (r.sections || []).map((s) => ({ id: s.id, label: s.start && !/\b(19|20)\d\d\b/.test(s.label) ? `${s.label}, ${dateRange({ start: s.start, end: s.end || r.end })}` : s.label, bullets: bullets.filter((b) => b.roleId === r.id && b.sectionId === s.id).map((b) => b.text) })).filter((s) => s.bullets.length),
     })).filter((r) => r.bullets.length || r.sections.length),
     projects: bullets.filter((b) => b.roleId === PROJECTS).map((b) => b.text),
+    projectGroups: Array.isArray(bank.projectSections) && bank.projectSections.length
+      ? (() => {
+          const pBullets = bullets.filter((b) => b.roleId === PROJECTS).map((b) => b.text);
+          const groupFor = (txt) => bank.projectSections.find((s) => (s.match || []).some((m) => txt.includes(m))) || null;
+          const seenOrder = [];
+          for (const txt of pBullets) {
+            const g = groupFor(txt);
+            if (g && !seenOrder.includes(g.id)) seenOrder.push(g.id);
+          }
+          const bySec = new Map(bank.projectSections.map((s) => [s.id, s]));
+          const groups = seenOrder
+            .map((id) => bySec.get(id))
+            .filter(Boolean)
+            .map((s) => ({
+              id: s.id,
+              title: s.title,
+              stack: s.stack || '',
+              bullets: pBullets.filter((txt) => groupFor(txt)?.id === s.id),
+            }))
+            .filter((g) => g.bullets.length);
+          const ungrouped = pBullets.filter((txt) => !groupFor(txt));
+          if (ungrouped.length) groups.push({ id: '_other', title: '', stack: '', bullets: ungrouped });
+          return groups;
+        })()
+      : [],
     education: roles.filter((r) => r.kind === 'education').map((r) => ({ roleId: r.id, school: r.employer, credential: r.title,
-      dates: r.end ? `${r.end > nowYm ? 'Expected ' : ''}${monthYear(r.end)}` : '' })),
+      dates: r.start && r.end && r.start.slice(0, 4) !== r.end.slice(0, 4) ? `${r.start.slice(0, 4)} – ${r.end.slice(0, 4)}` : (r.end ? `${r.end > nowYm ? 'Expected ' : ''}${monthYear(r.end)}` : '') })),
     certifications: [...usable(bank).values()].filter((f) => f.kind === 'certification').map((f) => f.claim),
     skills: page.skills || [],
   };
@@ -67,7 +92,14 @@ export function toMarkdown(model) {
       out.push('');
     }
   }
-  if (model.projects.length) out.push('## Projects', ...model.projects.map((b) => `- ${b}`), '');
+  if (model.projectGroups?.length) {
+    out.push('## Projects');
+    for (const g of model.projectGroups) {
+      if (g.title) out.push(`### ${g.title}${g.stack ? ` (${g.stack})` : ''}`);
+      out.push(...g.bullets.map((b) => `- ${b}`));
+    }
+    out.push('');
+  } else if (model.projects.length) out.push('## Projects', ...model.projects.map((b) => `- ${b}`), '');
   if (model.education.length) out.push('## Education', ...model.education.map((e) => `${e.credential}, ${e.school}${e.dates ? ` (${e.dates})` : ''}`), '');
   if (model.certifications.length) out.push('## Certifications', ...model.certifications.map((c) => `- ${c}`), '');
   if (model.skills.length) out.push('## Skills', ...model.skills.map((s) => `- ${s}`));

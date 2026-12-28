@@ -10,6 +10,8 @@ import { paper, costNote } from './resumes-page.js';
 import { runCard, RUN_JS, RUN_CSS } from './run-status.js';
 import { aiCallText, aiMode } from '../resume/llm.js';
 import { sharpenSection, sharpenJs, SHARPEN_CSS } from './sharpen-section.js';
+import { docxPreview, DOCX_PREVIEW_CSS, DOCX_PREVIEW_JS } from './docx-preview.js';
+import { buildDocx } from '../tune/build.js';
 
 const KIND = { headline: 'Header line', summary: 'Summary', bullet: 'Bullet', skills: 'Skills line' };
 // Same: word for word. Reworded: only your original's words. Adds words: built on your original, with
@@ -212,7 +214,8 @@ export function renderVersion({ status, nav, now, nonce, model }) {
   const groups = [];
   for (const r of cmp.rows) { const g = GROUP(r); if (!groups.length || groups[groups.length - 1][0] !== g) groups.push([g, []]); groups[groups.length - 1][1].push(r); }
   const chip = (key, label, n, cls = '') => `<button type="button" class="vchip ${cls}" data-filter="${key}" aria-pressed="${key === 'all'}">${label}<span class="num">${n}</span></button>`;
-  const body = `<style nonce="${nonce}">${CSS}</style><div class="board vers" data-track="${esc(t.id)}">
+  const execPreview = t.model?.projectGroups?.length ? docxPreview(buildDocx(t.model), { scope: 'dpv' }) : null;
+  const body = `<style nonce="${nonce}">${CSS}${execPreview ? `${DOCX_PREVIEW_CSS}${execPreview.css}` : ''}</style><div class="board vers" data-track="${esc(t.id)}">
 <p class="crumbs"><a href="/resumes">Résumés</a> / <span>${esc(t.name)}</span></p>
 <div class="vhero"><div><h1>${esc(t.name)} <span class="vpill ${t.ok ? 'confirmed' : 'proposed'}">${t.ok ? 'Final' : 'In review'}</span></h1>
 <p class="vchips">${t.targets.map((x) => `<span>${esc(x)}</span>`).join('') || '<span>No titles yet</span>'}</p>${fill(t)}</div>
@@ -221,7 +224,7 @@ ${runLine(run)}${!cmp.original ? '<p class="vprob vbanner">Upload your original 
     : cmp.original.notes && !cmp.rewritten ? `<p class="vinfo">Compared with the notes your facts were read from (${esc(cmp.original.file)}). Upload your résumé on the Résumés tab to compare with it instead.</p>` : ''}
 ${cmp.rewritten ? `<div class="vsum"><b>What this rewrite changed</b><span><i class="d-rew"></i>${plural(counts.rewritten || 0, 'line')} reworded</span><span><i class="d-new"></i>${plural(counts.fresh || 0, 'new line')}</span><span><i class="d-same"></i>${plural(counts.unchanged || 0, 'line')} unchanged</span>${removed.length ? `<a href="#v-removed"><i class="d-out"></i>${plural(removed.length, 'line')} taken out</a>` : ''}</div>` : ''}
 <div class="vtools"><div class="vfilters" role="group" aria-label="Show">${chip('all', 'All', cmp.rows.length)}${chip('todo', 'To decide', todo, 'c-todo')}${cmp.rewritten ? `${chip('rewritten', 'Rewritten', counts.rewritten || 0, 'c-rew')}${chip('new', 'New line', counts.fresh || 0, 'c-new')}${chip('unchanged', 'Unchanged', counts.unchanged || 0, 'c-same')}` : `${chip('same', 'Same words', counts.same, 'c-same')}${chip('reworded', 'Reworded', counts.reworded, 'c-rew')}${chip('adds', 'Adds words', counts.adds, 'c-add')}${chip('new', `Not in your ${src}`, counts.new, 'c-new')}`}</div>
-<div class="vbtns"><button type="button" class="ob sm" data-next>Next to decide <kbd>n</kbd></button><button type="button" class="ob sm" data-safe>Accept all “Same words”</button></div></div>
+<div class="vbtns"><a class="ob sm" href="/resumes/preview/${esc(encodeURIComponent(t.id))}">Page preview</a><button type="button" class="ob sm" data-next>Next to decide <kbd>n</kbd></button><button type="button" class="ob sm" data-safe>Accept all “Same words”</button></div></div>
 <p class="vlegend">${cmp.rewritten ? `<span><del>struck</del> taken out</span><span><ins>green</ins> added in the rewrite</span><span><mark>highlighted</mark> (new lines) not in your ${src}: check it is true</span>` : `<span><mark>highlighted</mark> words aren't in the ${src} beside it: check each is true</span>`}<span class="vlg-fix">${ICON.warn}Check before accepting</span><span class="vlg-look">${ICON.info}Worth a look</span></p>
 ${groups.map(([g, rs]) => `<section class="vgroup" aria-label="${esc(g)}"><h2 class="vgh">${esc(g)}</h2><ol class="vrows" data-rows>${rs.map((r) => row(r, src)).join('')}</ol></section>`).join('')}
 ${removed.length ? `<section class="vgroup vleftg" aria-labelledby="v-removed"><h2 id="v-removed" class="vgh">Taken out in the rewrite · ${removed.length}</h2><p class="vnote">These lines were in the version before the rewrite and nothing in the new one replaces them.</p><ul class="vleft">${removed.map((o) => `<li><p>${esc(o.text)}</p><span>${esc(KIND[o.kind] || o.kind)}</span></li>`).join('')}</ul></section>` : ''}
@@ -230,8 +233,10 @@ ${cmp.left.length ? `<section class="vgroup vleftg" aria-labelledby="v-left"><h2
 ${writingGrade(t, model.review)}
 ${sharpenSection(t, model.sharpen || null, model.review || null)}
 ${postingsGrade(model.grade?.tracks?.[t.id], model.grade, model.roles || [], t.id)}
-${t.model ? `<section class="vgroup" aria-labelledby="v-page"><h2 id="v-page" class="vgh">The whole page</h2><div class="vsheet">${paper(t.model)}</div></section>` : ''}</div>`;
-  return layout({ title: t.name, active: '/resumes', status, nav, now, body, nonce, theme: 'clean', script: JS + sharpenJs() });
+${t.model ? (execPreview
+  ? `<section class="vgroup dp-print-keep" aria-labelledby="v-page" data-dp-root><div class="vpagehead"><h2 id="v-page" class="vgh">The whole page (8.5" × 11" .docx preview)</h2><div class="vbtns"><span class="dp-meter" data-dp-meter>Measuring page…</span><button type="button" class="ob sm" data-dp-guides aria-pressed="false">Margin guides</button><a class="ob sm" href="/resumes/preview/${esc(encodeURIComponent(t.id))}">Full-screen preview</a></div></div>${execPreview.html}</section>`
+  : `<section class="vgroup" aria-labelledby="v-page"><h2 id="v-page" class="vgh">The whole page</h2><div class="vsheet">${paper(t.model)}</div></section>`) : ''}</div>`;
+  return layout({ title: t.name, active: '/resumes', status, nav, now, body, nonce, theme: 'clean', script: JS + sharpenJs() + (execPreview ? DOCX_PREVIEW_JS : '') });
 }
 
 const JS = `const root = document.querySelector('.vers');
@@ -425,10 +430,20 @@ const CSS = `${RUN_CSS}${SHARPEN_CSS}
 .vers .vleft li { display:flex; justify-content:space-between; gap:12px; align-items:baseline; padding:10px 14px; border:1.5px dashed #D3D7DE; border-radius:14px; font-size:14px; color:#393D47; } .vers .vleft p { margin:0; overflow-wrap:anywhere; }
 .vers .vleft span { flex:none; font:500 11px var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--muted); }
 .vers .vsheet { background:#FFFFFF; border:1px solid var(--line); border-radius:6px; box-shadow:0 2px 6px rgba(16,17,20,.06), 0 24px 48px -24px rgba(16,17,20,.25); padding:36px 44px; max-width:820px; margin:0 auto; }
+.vers .vpagehead { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:10px; }
+.vers .vpagehead .vgh { margin:0; }
 .vers .vsheet .rpaper { border:0; padding:0; background:transparent; font:14px/1.5 var(--sans); color:var(--ink); } .vers .vsheet p { margin:2px 0; } .vers .vsheet ul { margin:4px 0 8px; padding-left:18px; }
 .vers .vsheet .rname { font:700 22px var(--sans); } .vers .vsheet .rhead { color:#393D47; } .vers .vsheet .rcontact { font-size:13px; color:var(--muted); }
 .vers .vsheet h4 { margin:16px 0 6px; font:600 11px var(--mono); letter-spacing:.08em; text-transform:uppercase; color:var(--muted); border-bottom:1px solid var(--line); padding-bottom:4px; }
 .vers .vsheet .rrh { display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap; } .vers .vsheet .rrh span:last-child { font-size:13px; color:var(--muted); }
+.vers .rpaper.exec { font-family:Arial,Helvetica,sans-serif; line-height:1.45; color:#222222; }
+.vers .rpaper.exec .rname { text-align:center; color:#1F3864; font:700 24px/1.2 Arial,Helvetica,sans-serif; margin:0 0 4px; }
+.vers .rpaper.exec .rhead { text-align:center; color:#222222; font:700 14px/1.3 Arial,Helvetica,sans-serif; margin:0 0 3px; }
+.vers .rpaper.exec .rcontact { text-align:center; color:#555555; font:400 12.5px/1.3 Arial,Helvetica,sans-serif; margin:0 0 12px; }
+.vers .rpaper.exec h4 { color:#1F3864; font:700 13.5px/1.3 Arial,Helvetica,sans-serif; letter-spacing:.03em; border-bottom:1.5px solid #1F3864; margin:15px 0 7px; padding-bottom:3px; }
+.vers .rpaper.exec .rrole { margin:10px 0 8px; }
+.vers .rpaper.exec .rdates { font-style:italic; font-size:12.5px; color:#555555; margin:1px 0 5px; }
+.vers .rpaper.exec ul { margin:4px 0 10px; padding-left:18px; } .vers .rpaper.exec li { margin:4px 0; }
 .vers .card { background:#FFFFFF; border:1px solid var(--line); border-radius:20px; padding:18px 20px; min-width:0; box-shadow:var(--shadow); }
 .vers .cardh { font:500 11px var(--mono); letter-spacing:.08em; text-transform:uppercase; color:var(--muted); margin:0 0 10px; overflow-wrap:anywhere; }
 .vers .vnote { margin:6px 0 0; font-size:13.5px; color:var(--muted); }

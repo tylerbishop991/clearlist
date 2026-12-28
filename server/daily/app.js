@@ -45,6 +45,8 @@ import { isDate } from '../sourcing/applications.js';
 import { boardQuery, boardModel, renderJobsBoard, renderTodayFocus, listingCheck, checkedWithin, LISTING } from './board.js';
 import { REMOVED } from '../sourcing/liveness.js';
 import { renderTune, renderTuneResult, renderTuneBrief } from './tune-page.js';
+import { docxPreview, renderDocxPreviewPage } from './docx-preview.js';
+import { buildDocx } from '../tune/build.js';
 import { tuneService } from '../tune/service.js';
 import { workshop as resumeWorkshop } from '../resume/workshop.js';
 import { proposeFacts } from '../resume/extract.js';
@@ -760,6 +762,12 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     if (op === 'save') return json(res, 200, { ok: true, ...tuner.save(a) });
     if (op === 'tailor') return json(res, 200, { ok: true, ...(await tuner.tailor({ baseId: a.baseId, jobKey: a.jobKey, text: typeof body.text === 'string' ? body.text : null })) });
     if (op === 'brief') { const b = tuner.run(a); return json(res, 200, { ok: true, html: renderTuneBrief({ base: b.base, report: b.report }) }); }
+    if (op === 'preview') {
+      const r = tuner.run(a);
+      if (!r.report.checks.ok) return json(res, 400, { error: 'Safety check failed: cannot preview.' });
+      const prev = docxPreview(r.bytes, { scope: 'dpt' });
+      return json(res, 200, { ok: true, html: prev.html, css: prev.css, changes: r.report.applied.length });
+    }
     const r = tuner.run(a);
     return json(res, 200, { ok: true, html: renderTuneResult({ base: r.base, report: r.report, job: a.jobKey ? tuner.job(a.jobKey) : null }) });
   }
@@ -824,7 +832,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         const pm = url.pathname.match(/^[/]api[/]profile[/](adopt|preview|save|restore)$/);
         if (pm) return await postProfile(req, res, pm[1]);
         if (url.pathname === '/api/learned') return await postLearned(req, res);
-        const tm = url.pathname.match(/^[/]api[/]tune(?:[/](save|tailor|pairing|used|brief|claim))?$/);
+        const tm = url.pathname.match(/^[/]api[/]tune(?:[/](save|tailor|pairing|used|brief|claim|preview))?$/);
         if (tm) return await postTune(req, res, tm[1] || 'run');
         const rm = url.pathname.match(/^[/]api[/]resume[/](goals|identity|role|skill|fact|line|reword|page|notes|run|upload|confirm-all|suggestion|show-skill|show-skills|dismiss-gap|answer|reread-answer|skip-question|sharpen-decide|sharpen-answer|sharpen-posting)$/);
         if (rm) { const out = await postResume(req, res, rm[1]); rescorer.request('résumé'); return out; }
@@ -1007,6 +1015,65 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         let state = null, original = null, problem = null;
         try { const w = shop(); state = w.state(); original = w.original(); } catch (err) { problem = err.message; }
         return html(renderOriginal({ ...page, model: { state, original, problem } }));
+      }
+      const pm = url.pathname.match(/^[/]resumes[/]preview[/]([a-z0-9-]{1,80})$/);
+      if (pm) {
+        const lib = tuner.library();
+        const tr = lib.tracks.find((x) => x.id === pm[1] && x.model);
+        if (!tr) return send(res, 404, 'text/plain', 'No résumé version with that name.');
+        const tracks = lib.tracks.filter((x) => x.model).map((x) => ({ id: x.id, name: x.name }));
+        return html(renderDocxPreviewPage({
+          ...page,
+          model: {
+            title: tr.name,
+            subtitle: 'Native 8.5" × 11" US Letter .docx layout preview — exact font sizes, margins, tabs, and line spacing.',
+            backHref: '/resumes',
+            backLabel: 'Résumés',
+            downloadHref: tr.ok ? `/resumes/base/${encodeURIComponent(tr.id)}` : null,
+            editHref: `/resumes/version/${encodeURIComponent(tr.id)}`,
+            tracks,
+            currentId: tr.id,
+            bytes: buildDocx(tr.model),
+            badge: tr.ok ? 'Final' : 'In review',
+          },
+        }));
+      }
+      const tpm = url.pathname.match(/^[/]tune[/]preview[/]([a-f0-9]{16})$/);
+      if (tpm) {
+        const temp = tuner.temp(tpm[1]);
+        if (temp) {
+          return html(renderDocxPreviewPage({
+            ...page,
+            model: {
+              title: temp.meta.fileName || 'Tuned résumé copy',
+              subtitle: 'Tuned 8.5" × 11" US Letter .docx copy.',
+              backHref: '/resumes',
+              backLabel: 'Résumés',
+              downloadHref: `/tune/file/${tpm[1]}`,
+              editHref: null,
+              bytes: temp.bytes,
+              badge: 'Tuned copy',
+            },
+          }));
+        }
+        try {
+          const r = tuner.rebuild(tpm[1]);
+          return html(renderDocxPreviewPage({
+            ...page,
+            model: {
+              title: r.fileName || 'Sent résumé copy',
+              subtitle: 'Rebuilt word-for-word from the copy you sent.',
+              backHref: '/resumes',
+              backLabel: 'Résumés',
+              downloadHref: `/tune/rebuild/${tpm[1]}`,
+              editHref: null,
+              bytes: r.bytes,
+              badge: 'Sent copy',
+            },
+          }));
+        } catch (err) {
+          return send(res, err.status || 404, 'text/plain', err.status ? `Can't preview: ${err.message}` : 'That tuned copy is gone.');
+        }
       }
       const vm = url.pathname.match(/^[/]resumes[/]version[/]([a-z0-9-]{1,80})$/);
       if (vm) {

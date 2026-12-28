@@ -3,6 +3,7 @@
 // see each change before and after, approve or refuse new pairings once, see the gaps (never added),
 // download the copy, then mark it used. Every value goes through esc(); no style attributes (CSP).
 import { esc, pageLayout as layout, plural } from './render.js';
+import { DOCX_PREVIEW_CSS, DOCX_PREVIEW_JS } from './docx-preview.js';
 
 const IMPORTANCE = { required: 'Required', preferred: 'Preferred', mentioned: 'Mentioned' };
 const SECTION = { skills: 'Skills', 'technical skills': 'Skills', summary: 'Summary', profile: 'Summary', experience: 'Experience', 'work experience': 'Experience', 'professional experience': 'Experience', projects: 'Projects', certifications: 'Certifications' };
@@ -57,9 +58,10 @@ ${report.already.length ? `<p class="tnote">Already in the job's words: ${esc(re
   const usedNote = !job ? 'Pasted text: Mark as used keeps the record; copy its Résumé sent line into the application yourself.'
     : app ? `Mark as used fills Résumé sent on your application${app.resume ? ` (now "${esc(app.resume)}")` : ''}.`
       : 'No application for this job yet. Mark it Applied first, and Mark as used fills its Résumé sent; otherwise it keeps the record only.';
-  const actions = `<section class="card tcard tact" aria-labelledby="t-act"><h2 id="t-act" class="cardh">Your copy</h2>
+  const actions = `<section class="card tcard tact" aria-labelledby="t-act" data-dp-root><h2 id="t-act" class="cardh">Your copy</h2>
 <p class="tnote">${esc(base.name)} [${esc(base.sha.slice(0, 6))}] + ${plural(report.applied.length, 'wording change')}. The base file never changes; the copy is kept for 7 days or until you mark it used.</p>
-<div class="tbtns"><button class="cb" type="button" data-download${c.ok ? '' : ' disabled'}>${job ? 'Tailor and download' : 'Download tuned copy'}</button><button class="ob" type="button" data-used disabled>Mark as used</button></div>
+<div class="tbtns"><button class="cb" type="button" data-download${c.ok ? '' : ' disabled'}>${job ? 'Tailor and download' : 'Download tuned copy'}</button><button class="ob" type="button" data-preview${c.ok ? '' : ' disabled'} aria-expanded="false">Preview page</button><button class="ob" type="button" data-used disabled>Mark as used</button><span class="dp-meter" data-dp-meter hidden></span></div>
+<div class="tprev" data-preview-box hidden></div>
 <p class="tnote" data-usednote>${usedNote} Download first.</p></section>`;
   return `${check}<section class="card tcard" aria-labelledby="t-chg"><h2 id="t-chg" class="cardh">Changes · ${report.applied.length}</h2>${changes}</section>${pending}${hand}${declined}${gaps}${actions}`;
 }
@@ -73,7 +75,7 @@ export function renderTune({ status, nav, now, nonce, model }) {
 <label class="fld" for="t-base"><span>Base résumé</span><select id="t-base" name="base">${opts}</select></label>
 <label class="fld" for="t-text"><span>Job description${job ? ' (from the posting; edit or paste over it if it is cut short)' : ''}</span><textarea id="t-text" name="text" rows="${job ? 8 : 12}" maxlength="60000" required>${esc(text || '')}</textarea></label>
 <div class="tbtns"><button class="cb" type="submit">Tune</button></div></form>` : '';
-  const sentList = sent.length ? `<section class="card tcard" aria-labelledby="t-sent"><h2 id="t-sent" class="cardh">Sent copies · ${sent.length}</h2><ul class="tlist">${sent.slice(0, 20).map((r) => `<li><div><b>${esc(r.label)}</b><small>${esc(shortDay(r.at))}${r.title ? ` · ${r.jobKey ? `<a href="/job/${esc(encodeURIComponent(r.jobKey))}">${esc(r.title)}</a>` : esc(r.title)}` : ''}${r.company ? ` at ${esc(r.company)}` : ''}</small></div><div class="tbtns"><a class="ob sm" href="/tune/rebuild/${esc(r.id)}">Rebuild copy</a></div></li>`).join('')}</ul></section>` : '';
+  const sentList = sent.length ? `<section class="card tcard" aria-labelledby="t-sent"><h2 id="t-sent" class="cardh">Sent copies · ${sent.length}</h2><ul class="tlist">${sent.slice(0, 20).map((r) => `<li><div><b>${esc(r.label)}</b><small>${esc(shortDay(r.at))}${r.title ? ` · ${r.jobKey ? `<a href="/job/${esc(encodeURIComponent(r.jobKey))}">${esc(r.title)}</a>` : esc(r.title)}` : ''}${r.company ? ` at ${esc(r.company)}` : ''}</small></div><div class="tbtns"><a class="ob sm" href="/tune/preview/${esc(r.id)}">Preview</a><a class="ob sm" href="/tune/rebuild/${esc(r.id)}">Rebuild copy</a></div></li>`).join('')}</ul></section>` : '';
   const body = `<style nonce="${nonce}">${TUNE_CSS}</style><div class="board tune tunebox">
 <div class="bh1"><div><h1>Tune résumé</h1><p class="sub">${lede}</p></div></div>
 ${problem ? `<p class="tcheck bad" role="alert">${esc(problem)}</p>` : ''}${form}
@@ -137,6 +139,31 @@ if (out) out.addEventListener('click', async (e) => {
     catch (err) { toast('Not saved: ' + err.message); pair.disabled = false; return; }
     return retune(pair.dataset.pair === 'approved' ? 'Approved: used from now on' : 'Never used again');
   }
+  const prevBtn = e.target.closest('[data-preview]');
+  if (prevBtn) {
+    const box = out.querySelector('[data-preview-box]');
+    const meter = out.querySelector('[data-dp-meter]');
+    if (!box) return;
+    if (!box.hidden) { box.hidden = true; if (meter) meter.hidden = true; prevBtn.setAttribute('aria-expanded', 'false'); prevBtn.textContent = 'Preview page'; return; }
+    prevBtn.disabled = true;
+    try {
+      const r = await post('/api/tune/preview', req());
+      const st = document.querySelector('style');
+      if (st) {
+        const mark = '/*dp-live*/';
+        const baseCss = st.textContent.includes(mark) ? st.textContent.slice(0, st.textContent.indexOf(mark)) : st.textContent;
+        st.textContent = baseCss + mark + '\\n' + r.css;
+      }
+      box.innerHTML = r.html;
+      box.hidden = false;
+      if (meter) meter.hidden = false;
+      prevBtn.setAttribute('aria-expanded', 'true');
+      prevBtn.textContent = 'Hide preview';
+      measureDocxSheets();
+    } catch (err) { toast('Preview failed: ' + err.message); }
+    finally { prevBtn.disabled = false; }
+    return;
+  }
   if (e.target.closest('[data-download]')) {
     const b = e.target.closest('[data-download]'); b.disabled = true;
     // For a job, the same one path as Today: tailored, or your page as approved if the agent can't answer.
@@ -164,9 +191,12 @@ if (out) out.addEventListener('click', async (e) => {
     try { const r = await post('/api/tune/used', { id: copyId }); store.set('clearlist.toast', { msg: r.filled ? 'Résumé sent: ' + r.label : 'Recorded: ' + r.label }); location.reload(); }
     catch (err) { toast('Not saved: ' + err.message); b.disabled = false; }
   }
-});`;
+});
+${DOCX_PREVIEW_JS}`;
 
-export const TUNE_CSS = `
+export const TUNE_CSS = `${DOCX_PREVIEW_CSS}
+.tprev { margin-top:14px; }
+.tprev[hidden], .dp-meter[hidden] { display:none !important; }
 .tune { max-width:980px; }
 .tunebox .card { background:#FFFFFF; border:1px solid #E6E8ED; border-radius:20px; padding:18px 20px; margin-top:14px; color:#101114; }
 .tunebox .cardh { font:500 11px var(--mono); letter-spacing:.08em; text-transform:uppercase; color:#5A5F6B; margin:0 0 10px; }
