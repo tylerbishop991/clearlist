@@ -15,7 +15,11 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 export const GENERIC_RULES = [
   ['anthropic-key', /sk-ant-[A-Za-z0-9_-]{10,}/],
-  ['openai-key', /\bsk-[A-Za-z0-9]{32,}\b/],
+  ['openai-key', /\bsk-(?:proj-)?[A-Za-z0-9_-]{24,}\b/],
+  ['openrouter-key', /\bsk-or-v1-[A-Za-z0-9_-]{20,}\b/],
+  ['groq-key', /\bgsk_[A-Za-z0-9_-]{20,}\b/],
+  ['gemini-key', /\bAIza[A-Za-z0-9_-]{28,}\b/],
+  ['xai-key', /\bxai-[A-Za-z0-9_-]{20,}\b/],
   ['aws-access-key', /\bAKIA[0-9A-Z]{16}\b/],
   ['github-token', /\bgh[pousr]_[A-Za-z0-9]{30,}\b/],
   ['private-key', /-----BEGIN [A-Z ]*PRIVATE KEY-----/],

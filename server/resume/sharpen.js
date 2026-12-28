@@ -35,7 +35,7 @@ export const DIRECTIONS = {
   skipped: 'Tighten this line: plain words, nothing the facts do not state.',
 };
 /** Words that are never an experience claim, whatever a fact says. Product names are the person's to exclude; these two are a floor. */
-export const ALWAYS_EXCLUDED = ['Postman', 'Playwright'];
+export const ALWAYS_EXCLUDED = ['Postman'];
 
 export const CRITIC_SCHEMA = obj({
   flags: { type: 'array', items: obj({ quote: str, why: str, type: { type: 'string', enum: FLAG_TYPES } }) },

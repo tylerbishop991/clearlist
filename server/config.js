@@ -6,6 +6,27 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { rejectRuleProblems, resolveRejectRules } from './matching/reject-rules.js';
+import { PROVIDERS } from './resume/llm.js';
+
+const ALLOWED_AI_PROVIDERS = new Set(['auto', 'plan', 'api', ...PROVIDERS.map((p) => p.id)]);
+
+/** Loads KEY=VALUE pairs from a .env file into `env` without overwriting variables already set. */
+export function loadDotEnv(file, env = process.env) {
+  if (!file || !fs.existsSync(file)) return env;
+  for (const raw of fs.readFileSync(file, 'utf8').split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || line.startsWith('#')) continue;
+    const m = line.match(/^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/);
+    if (!m) continue;
+    const key = m[1];
+    let val = m[2].trim();
+    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+      val = val.slice(1, -1);
+    }
+    if (env[key] === undefined || env[key] === '') env[key] = val;
+  }
+  return env;
+}
 
 export const repoRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -55,6 +76,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   // Where the profile in use comes from: 'file' (profilePath) or 'resume' (your résumé facts and
   // What you want, falling back to the file). See server/active-profile.js.
   profileSource: 'file',
+  // Which LLM provider powers the Résumés & Tuning agents ('auto' probes signed-in CLIs and API keys).
+  ai: Object.freeze({ provider: 'auto', model: null, baseUrl: null }),
 });
 
 /** Validate raw settings (as stored) and resolve them over the defaults. Throws on any problem. */
@@ -64,16 +87,18 @@ export function settingsFrom(raw, env = process.env, label = 'settings.json') {
   const backup = { ...DEFAULT_SETTINGS.backup, ...(raw.backup || {}) };
   if (env.CLEARLIST_BACKUP_COPY) backup.copyTo = env.CLEARLIST_BACKUP_COPY;
   const matching = { ...DEFAULT_SETTINGS.matching, ...(raw.matching || {}) };
+  const ai = resolveAi(raw.ai);
   const profilePath = env.CLEARLIST_PROFILE || (raw.profilePath ?? null);
   const problems = [
     ...backupProblems(backup),
     ...rejectRuleProblems(raw.rejectRules),
     ...matchingProblems(raw.matching, matching),
+    ...aiProblems(raw.ai, ai),
     ...(profilePath !== null && (typeof profilePath !== 'string' || !profilePath.trim()) ? [`profilePath must be a file path or null (got ${JSON.stringify(profilePath)})`] : []),
     ...(raw.profileSource !== undefined && !['file', 'resume'].includes(raw.profileSource) ? [`profileSource must be "file" or "resume" (got ${JSON.stringify(raw.profileSource)})`] : []),
   ];
   if (problems.length) throw new Error(`${label}: ${problems.join('; ')}`);
-  return { ...raw, backup, matching, profilePath, rejectRules: resolveRejectRules(raw.rejectRules) };
+  return { ...raw, backup, matching, ai, profilePath, rejectRules: resolveRejectRules(raw.rejectRules) };
 }
 
 function readRaw(file) {
@@ -143,5 +168,32 @@ function matchingProblems(raw, { showAt }) {
   if (raw !== undefined && (!raw || typeof raw !== 'object' || Array.isArray(raw))) return ['matching must be an object'];
   for (const key of Object.keys(raw || {})) if (!Object.hasOwn(DEFAULT_SETTINGS.matching, key)) out.push(`matching.${key} is not a setting`);
   if (!Number.isInteger(showAt) || showAt < 0 || showAt > 100) out.push(`matching.showAt must be a whole number from 0 to 100 (got ${JSON.stringify(showAt)})`);
+  return out;
+}
+
+function resolveAi(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ...DEFAULT_SETTINGS.ai };
+  const trimOrNull = (v) => (typeof v === 'string' ? (v.trim() || null) : v ?? null);
+  return {
+    provider: typeof raw.provider === 'string' ? raw.provider.trim().toLowerCase() : (raw.provider ?? DEFAULT_SETTINGS.ai.provider),
+    model: trimOrNull(raw.model),
+    baseUrl: trimOrNull(raw.baseUrl),
+  };
+}
+
+function aiProblems(raw, ai) {
+  if (raw === undefined) return [];
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return ['ai must be an object'];
+  const out = [];
+  for (const key of Object.keys(raw)) if (!Object.hasOwn(DEFAULT_SETTINGS.ai, key)) out.push(`ai.${key} is not a setting`);
+  if (typeof ai.provider !== 'string' || !ALLOWED_AI_PROVIDERS.has(ai.provider)) {
+    out.push(`ai.provider must be a known provider (got ${JSON.stringify(ai.provider)})`);
+  }
+  if (ai.model !== null && (typeof ai.model !== 'string' || ai.model.length > 120)) {
+    out.push('ai.model must be a model name up to 120 characters or null');
+  }
+  if (ai.baseUrl !== null && (typeof ai.baseUrl !== 'string' || ai.baseUrl.length > 300 || !/^https?:\/\/[^\s]+$/i.test(ai.baseUrl))) {
+    out.push('ai.baseUrl must be an http:// or https:// URL up to 300 characters or null');
+  }
   return out;
 }

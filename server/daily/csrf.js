@@ -67,11 +67,23 @@ export function withToken(html, tok) {
 }
 
 // Things that look like credentials, replaced before any text from outside the app (agent output,
-// CLI errors) is served: Anthropic keys and tokens, and the values of known secret variables.
-const SECRET_VARS = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN'];
+// CLI errors) is served: cloud provider keys/tokens and the values of known secret variables.
+const SECRET_VARS = [
+  'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN',
+  'OPENAI_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_API_KEY',
+  'OPENROUTER_API_KEY', 'GROQ_API_KEY', 'DEEPSEEK_API_KEY', 'XAI_API_KEY',
+  'CLEARLIST_AI_API_KEY',
+];
 export function redactSecrets(text, env = process.env) {
   if (typeof text !== 'string') return text;
-  let out = text.replace(/sk-ant-[A-Za-z0-9_-]{8,}/g, '[redacted]');
+  let out = text
+    .replace(/sk-ant-[A-Za-z0-9_-]{8,}/g, '[redacted]')
+    .replace(/sk-proj-[A-Za-z0-9_-]{16,}/g, '[redacted]')
+    .replace(/sk-or-v1-[A-Za-z0-9_-]{16,}/g, '[redacted]')
+    .replace(/\bsk-[A-Za-z0-9_-]{24,}\b/g, '[redacted]')
+    .replace(/\bgsk_[A-Za-z0-9_-]{20,}\b/g, '[redacted]')
+    .replace(/\bAIza[A-Za-z0-9_-]{24,}\b/g, '[redacted]')
+    .replace(/\bxai-[A-Za-z0-9_-]{20,}\b/g, '[redacted]');
   for (const k of SECRET_VARS) { const v = env[k]; if (v && v.length >= 8) out = out.split(v).join('[redacted]'); }
   return out;
 }

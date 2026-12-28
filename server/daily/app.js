@@ -638,7 +638,17 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
 
   // ---------- Tune résumé (hidden page; server/tune) ----------
   // Its files live in <data>/tune, apart from the job store: the daily run never reads or writes them.
-  const tuner = tuneService({ dir, store, now, settings: () => { try { return loadSettings({ dir }); } catch { return {}; } }, llm: (o) => llmFactory(o) });
+  const aiOpts = () => {
+    try {
+      const a = loadSettings({ dir }).ai || {};
+      return {
+        ...(a.provider ? { provider: a.provider } : {}),
+        ...(a.model ? { model: a.model } : {}),
+        ...(a.baseUrl ? { baseUrl: a.baseUrl } : {}),
+      };
+    } catch { return {}; }
+  };
+  const tuner = tuneService({ dir, store, now, settings: () => { try { return loadSettings({ dir }); } catch { return {}; } }, llm: (o) => llmFactory({ ...aiOpts(), ...o }) });
   // Building and editing résumés (the Résumés tab): one workshop per bank folder, so an AI step's
   // progress survives between requests. A new bank starts in the data folder (or settings.resumeDir).
   const workshops = new Map();
@@ -648,7 +658,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
   }
   function shop() {
     const where = bankWhere();
-    if (!workshops.has(where)) workshops.set(where, resumeWorkshop({ dir: where, llm: llmFactory, propose, draft, suggest, terms: (targets, bank) => postingTerms(store.db, targets, vocabFor(bank)),
+    if (!workshops.has(where)) workshops.set(where, resumeWorkshop({ dir: where, llm: (o) => llmFactory({ ...aiOpts(), ...o }), propose, draft, suggest, terms: (targets, bank) => postingTerms(store.db, targets, vocabFor(bank)),
       postings: () => store.db.prepare('SELECT title, company, description, dedupe_key FROM sourced_jobs WHERE closed_at IS NULL AND description IS NOT NULL AND length(description) > 200').all(), now: () => new Date(now()) }));
     return workshops.get(where);
   }
@@ -769,6 +779,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     const patch = {};
     if (body.rejectRules !== undefined) patch.rejectRules = body.rejectRules;
     if (body.showAt !== undefined) patch.matching = { showAt: body.showAt };
+    if (body.ai !== undefined) patch.ai = body.ai;
     let settings;
     try {
       settings = saveSettings(patch, { dir });
@@ -906,7 +917,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
             for (const id of new Set(r.rejected_by || [])) hiddenBy[id] = (hiddenBy[id] || 0) + 1;
           }
         } catch { /* counts are optional */ }
-        return html(renderSettings({ ...page, rules: settings.rejectRules, showAt: settings.matching.showAt, levels: LEVELS, profileProblem, hiddenBy, learned: learnedForSettings(settings) }));
+        return html(renderSettings({ ...page, rules: settings.rejectRules, showAt: settings.matching.showAt, ai: settings.ai, levels: LEVELS, profileProblem, hiddenBy, learned: learnedForSettings(settings) }));
       }
       if (url.pathname.startsWith('/job/')) {
         const key = decodePath(url.pathname.slice(5));

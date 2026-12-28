@@ -11,8 +11,8 @@ import { findTools } from '../resume/checks.js';
 /** The skill an old claim names (a known tool), or null when it is a whole posting sentence. */
 const toolIn = (text) => findTools(String(text || ''))[0]?.canon || null;
 
-/** What a finished run used: a bill for the API, a share of the plan for Claude Code. */
-export const costNote = (run) => (run.billing === 'plan' ? ` Ran on your Claude plan (about $${Number(run.spent || 0).toFixed(2)} of usage, no API charge).` : run.billing === 'console' ? ` Ran through Claude Code on a Console account: billed about $${Number(run.spent || 0).toFixed(2)}.` : ` Cost $${Number(run.spent || 0).toFixed(2)}.`);
+/** What a finished run used: a bill for an API, local $0.00 inference, or a share of a signed-in plan. */
+export const costNote = (run) => (run.billing === 'local' ? ' Ran locally ($0.00, no API charge).' : run.billing === 'plan' ? ` Ran on your signed-in AI plan (about $${Number(run.spent || 0).toFixed(2)} of usage, no API charge).` : run.billing === 'console' ? ` Ran through Claude Code on a Console account: billed about $${Number(run.spent || 0).toFixed(2)}.` : ` Cost $${Number(run.spent || 0).toFixed(2)}.`);
 
 const shortDay = (iso) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 const ICON = {

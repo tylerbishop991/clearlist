@@ -20,7 +20,12 @@ $log = Join-Path $DataDir 'logs\daily-page.log'
 New-Item -ItemType Directory -Force -Path (Split-Path $log) | Out-Null
 # A key saved as a user environment variable after this session started is not in our
 # environment yet; read it from the registry so the page can run the AI steps. Never logged.
-foreach ($name in @('ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN')) {
+foreach ($name in @(
+  'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN',
+  'OPENAI_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_API_KEY',
+  'OPENROUTER_API_KEY', 'GROQ_API_KEY', 'DEEPSEEK_API_KEY', 'XAI_API_KEY',
+  'CLEARLIST_AI', 'CLEARLIST_AI_MODEL', 'CLEARLIST_AI_BASE_URL', 'CLEARLIST_AI_API_KEY'
+)) {
   if (-not [Environment]::GetEnvironmentVariable($name, 'Process')) {
     $v = [Environment]::GetEnvironmentVariable($name, 'User')
     if ($v) { [Environment]::SetEnvironmentVariable($name, $v, 'Process') }

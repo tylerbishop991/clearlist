@@ -5,11 +5,12 @@ import http from 'node:http';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { openStore } from '../server/sourcing/store.js';
-import { dataDir, dataPath, dataDirProblem } from '../server/config.js';
+import { dataDir, dataPath, dataDirProblem, loadDotEnv } from '../server/config.js';
 import { createApp } from '../server/daily/app.js';
 import { createHttpClient } from '../server/sourcing/http.js';
 import { checkPosting } from '../server/sourcing/liveness.js';
 
+loadDotEnv(dataPath('.env'));
 const { values } = parseArgs({ options: { port: { type: 'string', default: '4318' }, db: { type: 'string', default: dataPath('sourcing.db') } } });
 // Refuse a data folder (or a --db) in OneDrive before opening anything (auto-apply plan H).
 const oneDrive = dataDirProblem(dataDir()) || dataDirProblem(path.dirname(path.resolve(values.db)));

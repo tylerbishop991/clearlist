@@ -213,6 +213,12 @@ details.group > summary a { order:4; font:500 13px var(--sans); color:var(--desk
 .range .ends span:last-child { text-align:right; }
 .savebar { display:flex; align-items:center; gap:14px; padding:18px 24px; border-top:1px solid var(--rule); background:var(--paper-2); }
 .savebar .note { color:var(--muted); }
+.ai-cfg { padding:20px 24px; border-top:1px solid var(--rule); display:grid; gap:12px; }
+.ai-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:12px; }
+.ai-fld { display:grid; gap:5px; }
+.ai-fld label { font:600 13px var(--sans); color:var(--ink); }
+.ai-in { width:100%; max-width:100%; min-height:44px; box-sizing:border-box; padding:8px 12px; border-radius:10px; border:1px solid var(--rule); background:var(--paper); color:var(--ink); font:400 14px var(--sans); }
+.ai-in:focus-visible { outline:2px solid var(--ink); outline-offset:2px; }
 .err { color:var(--verm); } .ok { color:var(--green); }
 p.err { max-width:640px; margin:0 auto 16px; padding:10px 14px; border-radius:10px; background:var(--verm-soft); color:#7A1E0E; }
 @keyframes rise { from { opacity:0; transform:translateY(12px); } }
@@ -959,8 +965,11 @@ ${rows || `<p class="lempty">As you pass on jobs, Clearlist spots what they have
 ${(learned.dismissed || []).length ? `<div class="rule lrow"><div><div class="n">Not asked about again</div><div class="d">You said to keep showing these: ${esc(learned.dismissed.map((d) => d.label).join(', '))}</div></div><div class="lacts">${learned.dismissed.map((d) => `<button type="button" class="ob quiet" data-learn="undismiss" data-trait="${esc(d.id)}">Ask about ${esc(d.label.toLowerCase())} again</button>`).join('')}</div></div>` : ''}</section>`;
 }
 
-// Settings: one paper sheet of ruled rows, and the show line as a ruler.
-export function renderSettings({ status, rules, showAt, levels, nonce, profileProblem, hiddenBy = {}, now, nav, learned = null }) {
+import { PROVIDERS } from '../resume/llm.js';
+// Settings: one paper sheet of ruled rows, AI provider selector, and the show line as a ruler.
+export function renderSettings({ status, rules, showAt, ai = { provider: 'auto', model: null, baseUrl: null }, levels, nonce, profileProblem, hiddenBy = {}, now, nav, learned = null }) {
+  const curProv = ai?.provider || 'auto';
+  const aiBlock = `<div class="ai-cfg"><div class="n">AI provider &amp; model (Résumés &amp; Tuning)</div><div class="d">Auto-Detect uses whichever signed-in CLI plan (Codex, Claude Code, Gemini CLI) or API key is ready on this PC, or pick any cloud/local provider directly.</div><div class="ai-fld"><label for="ai-prov">Provider</label><select id="ai-prov" name="ai.provider" class="ai-in">${PROVIDERS.map((p) => `<option value="${esc(p.id)}"${p.id === curProv ? ' selected' : ''}>${esc(p.label)}</option>`).join('')}</select></div><div class="ai-grid"><div class="ai-fld"><label for="ai-mod">Model override (optional)</label><input id="ai-mod" name="ai.model" class="ai-in" maxlength="120" placeholder="Default for chosen provider" value="${esc(ai?.model || '')}"></div><div class="ai-fld"><label for="ai-url">Custom / Local Base URL (optional)</label><input id="ai-url" name="ai.baseUrl" class="ai-in" maxlength="300" placeholder="http://127.0.0.1:8080/v1" value="${esc(ai?.baseUrl || '')}"></div></div></div>`;
   const extra = {
     seniority: `<div class="extra" role="group" aria-label="Levels to hide">${levels.map((l) => `<label class="tog"><input type="checkbox" name="seniority.level" value="${l}"${rules.seniority.levels.includes(l) ? ' checked' : ''}><span>${l[0].toUpperCase()}${l.slice(1)}</span></label>`).join('')}</div>`,
     yearsAbove: `<div class="extra"><span class="note" id="yrs-l">Hide when more than</span><span class="stepper"><button type="button" data-step="-1" aria-label="Fewer years">−</button><input type="number" name="yearsAbove.max" min="0" max="40" value="${esc(rules.yearsAbove.max)}" aria-labelledby="yrs-l yrs-r" class="num"><button type="button" data-step="1" aria-label="More years">+</button></span><span class="note" id="yrs-r">years are required</span></div>`,
@@ -972,6 +981,7 @@ ${profileProblem ? `<p class="err">${esc(profileProblem)}</p>` : ''}
 <div class="head"><span class="label">Hide before scoring</span></div>${RULES.map(rule).join('')}
 <div class="showline"><div class="row2"><div><div class="label" id="sa-l">Show jobs scoring at least</div><div class="d">Lower it to see more jobs; raise it to see fewer.</div></div><input type="number" class="showat num" name="showAt" min="0" max="100" value="${esc(showAt)}" aria-labelledby="sa-l"></div>
 <div class="range"><input type="range" id="showAt-range" min="0" max="100" value="${esc(showAt)}" aria-labelledby="sa-l"><svg viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><rect class="fair" x="0" width="65" height="6"/><rect class="good" x="65" width="15" height="6"/><rect class="strong" x="80" width="20" height="6"/></svg><div class="ends"><span>Fair · 0–64</span><span>Good</span><span>Strong · 80+</span></div></div></div>
+${aiBlock}
 <div class="savebar"><button class="b primary" type="submit">Save and re-check</button><span id="msg" role="status" class="note"></span></div>
 </div></form>${learnedSection(learned)}`;
   return layout({ title: 'Settings', active: '/settings', status, nav, now, body, nonce, script: `${SETTINGS_JS}\n${LEARN_JS}`, theme: 'clean' });
@@ -1259,6 +1269,11 @@ f.addEventListener('submit', async (e) => {
       mainframe: { enabled: on('mainframe') },
     },
     showAt: Number(f.elements.showAt.value),
+    ai: {
+      provider: f.elements['ai.provider'].value,
+      model: f.elements['ai.model'].value.trim() || null,
+      baseUrl: f.elements['ai.baseUrl'].value.trim() || null,
+    },
   };
   msg.className = 'note'; msg.textContent = 'Saving...';
   try {
