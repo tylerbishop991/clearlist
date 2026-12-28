@@ -35,7 +35,7 @@ Clearlist reads the key from a file in its data folder, which is never committed
 1. Open PowerShell and run:
 
    ```powershell
-   notepad C:\Users\tyler\clearlist-data\.env
+   notepad C:\Users\<user>\clearlist-data\.env
    ```
 
    Notepad asks whether to create the file: click **Yes**.
@@ -46,7 +46,7 @@ Clearlist reads the key from a file in its data folder, which is never committed
    RAPIDAPI_KEY=<your key>
    ```
 
-3. Save and close Notepad. Make sure the file is named `.env` and not `.env.txt`. Run `dir C:\Users\tyler\clearlist-data\.env` in PowerShell to check.
+3. Save and close Notepad. Make sure the file is named `.env` and not `.env.txt`. Run `dir C:\Users\<user>\clearlist-data\.env` in PowerShell to check.
 
 **The other option:** set the key as an environment variable for your Windows account. Clearlist checks this first.
 
@@ -99,7 +99,7 @@ To use fewer requests, lower the cap. For example, `JSEARCH_MONTHLY_CAP=100` in 
 
 | Where the job leads | What happens |
 |---|---|
-| A job board Clearlist already reads (Greenhouse, Lever, Ashby, Workday, …) | The board is added to `C:\Users\tyler\clearlist-data\jsearch-boards.json`, and the national pass reads it from then on with the usual open/closed tracking. |
+| A job board Clearlist already reads (Greenhouse, Lever, Ashby, Workday, …) | The board is added to `C:\Users\<user>\clearlist-data\jsearch-boards.json`, and the national pass reads it from then on with the usual open/closed tracking. |
 | The employer's own site or iCIMS/Taleo page | Stored with that link. It goes through the same location, title and seniority filters and the morning posting check. If the page can't be checked (iCIMS and Taleo forbid it), the job stays on Today only while JSearch keeps listing it (3 days). |
 | Only LinkedIn, Indeed or other aggregators | Kept as a lead marked `employer_posting_not_found`. It is never shown and never offered to auto-apply. |
 

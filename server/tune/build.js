@@ -1,5 +1,5 @@
 // A base résumé as a .docx, built from one of the résumé agent's final pages (server/resume/tracks.js).
-// Styled in Tyler's executive 1-page Master Resume design: Arial, centered Navy (#1F3864) header,
+// Styled in an executive 1-page Master Resume design: Arial, centered Navy (#1F3864) header,
 // Navy uppercase section rules, flush-right locations & project tech stacks, and balanced full-page spacing.
 // The same page always gives the same bytes (stored ZIP, fixed dates), so its sha256 names that version of the base.
 import { zip, xmlEsc } from './docx.js';

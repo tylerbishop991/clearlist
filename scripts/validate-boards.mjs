@@ -4,7 +4,7 @@
 // already holds are skipped. Results go to a resumable state file, one JSON line per board.
 //   node scripts/validate-boards.mjs --feashliaa <dir> --lastround <csv> [--ats a,b] [--limit N]
 //        [--db path] [--state file] [--write] [--max-seeds N] [--out file]
-// The lists are downloaded by hand once (see docs/MORE-JOBS-PLAN.md, D9) and never committed.
+// The lists are downloaded by hand once and never committed.
 // --limit caps the boards checked this run; run it again to continue where it stopped.
 // --write turns the state file into the seed list (best boards first, at most --max-seeds).
 // A result is kept until the state file is deleted: a board with no eligible job is not checked again.

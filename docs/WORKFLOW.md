@@ -1,12 +1,12 @@
 # Whole-first workflow for Clearlist
 
-Written 2026-11-21. It mirrors the Slice & Forge workflow that worked for tyler's game, adapted to a web app. It stands on its own and is meant for whoever runs the next piece of work, person or agent. "The owner" below means tyler.
+Written 2026-11-21. Stands on its own and is meant for whoever runs the next piece of work, person or agent.
 
 ## The rule in one line
 
 Build the whole thing rough first, judge it in motion end to end, then refine.
 
-This applies to anything the owner sees or moves through: pages, layout, type, colour, motion, interactions and flows. Server code still goes in small pieces, each reviewed before the next. That means sourcing, matching, the store, the actions API, settings, backups, the deploy scripts and anything that touches his data.
+This applies to anything the owner sees or moves through: pages, layout, type, colour, motion, interactions and flows. Server code still goes in small pieces, each reviewed before the next. That means sourcing, matching, the store, the actions API, settings, backups, the deploy scripts and anything that touches stored data.
 
 ## Why: what this project learned
 
@@ -26,7 +26,7 @@ This applies to anything the owner sees or moves through: pages, layout, type, c
 | Builder | Opus 5.5 | Implements from a precise brief, including fixes after a review finding. |
 | Gatherer / tester | Sonnet 5.5 | Captures references, frames and videos; runs the flow and measurement probes; gathers review data; does other easy tasks. |
 | Independent reviewer | Fable 5.2, high effort or above | Reviews code before it ships, especially server and data code. Never the agent that built it. |
-| The owner | tyler | Picks the direction, makes look and workflow calls, and gives the final sign-off on his own page. |
+| The owner | Product owner | Picks the direction, makes look and workflow calls, and gives the final sign-off on the live page. |
 
 The lead looks at every frame itself before telling the owner anything is ready.
 
@@ -60,7 +60,7 @@ The lead looks at every frame itself before telling the owner anything is ready.
 7. **Refine.** Polish one change at a time, and re-run the whole flow after each round, not just the part that changed.
 8. **Show the owner.**
    - Short real-use videos of the flow at normal and half speed.
-   - A live preview he can click through on his PC: the branch running against a copy of his data, which never touches the real store.
+   - A live preview he can click through on his PC: the branch running against a copy of stored data, which never touches the real store.
    - Lead with those, not stills or setup steps.
 
    His live look is the gate.
@@ -74,7 +74,7 @@ The lead looks at every frame itself before telling the owner anything is ready.
 4. **Evidence:**
    - `npm test`, with the coverage floor;
    - the visual gate, which runs the page's own browser code and must pass in CI;
-   - a real run against a copy of his data: decisions, Undo, settings re-check, the daily run.
+   - a real run against a copy of stored data: decisions, Undo, settings re-check, the daily run.
 
    Sonnet runs it; Fable checks.
 5. **Next step.** Repeat. A failing finding is fixed, and the fix itself is reviewed.
@@ -85,9 +85,9 @@ The lead looks at every frame itself before telling the owner anything is ready.
 - Whole-flow frames at four sizes for every UI change, plus stills and a timed breakdown.
 - Real-use videos at normal and half speed, plus a live preview for the owner.
 - Independent review of code before it ships. Track B is reviewed by Fable at high effort.
-- Real evidence: tests, CI and a run on a copy of his data. Never only a reviewer's word.
+- Real evidence: tests, CI and a run on a copy of stored data. Never only a reviewer's word.
 - The visual gate (`docs/VISUAL-GATE.md`) passes, and every one of its checks is proved by a planted defect.
-- The owner's sign-off on his own page is the final gate. A reviewer's pass is not the finish line for a look.
+- The owner's sign-off on the live page is the final gate. A reviewer's pass is not the finish line for a look.
 
 ## Rules that keep it safe
 

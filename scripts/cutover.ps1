@@ -3,7 +3,7 @@
   One-time switch of the daily run from the dev checkout to released code. Dry run by default.
 
 .DESCRIPTION
-  Before: run-daily.bat runs whatever branch is checked out in C:\Users\tyler\clearlist, and the
+  Before: run-daily.bat runs whatever branch is checked out in C:\Users\<user>\clearlist, and the
   store lives in clearlist\data. After: it runs <Root>\current (installed by update.ps1) and the
   store lives in <DataDir>. Steps, each recorded in <DataDir>\cutover\<stamp>\manifest.json:
     1. Save the scheduled task's settings, the current run-daily.bat, the node_modules\clearlist

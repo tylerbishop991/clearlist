@@ -1,7 +1,7 @@
 # Releasing and deploying Clearlist
 
 The daily run on the PC only ever runs a **released, smoke-tested** version. Development happens in
-`C:\Users\tyler\clearlist`; the daily run uses `C:\Users\tyler\clearlist-releases\current`.
+`C:\Users\<user>\clearlist`; the daily run uses `C:\Users\<user>\clearlist-releases\current`.
 
 ## Layout on the PC
 
@@ -64,10 +64,10 @@ The result goes to `clearlist-data\update-status.json`, and the full log to `cle
 ## Roll back
 
 ```powershell
-powershell -NoProfile -File C:\Users\tyler\clearlist-releases\current\scripts\update.ps1 -Version v0.1.0
+powershell -NoProfile -File C:\Users\<user>\clearlist-releases\current\scripts\update.ps1 -Version v0.1.0
 ```
 
-Migrations are additive only, so an older release still reads the newer store and no data is lost. If `current` itself is broken, run the same command from the dev checkout instead: `C:\Users\tyler\clearlist\scripts\update.ps1`.
+Migrations are additive only, so an older release still reads the newer store and no data is lost. If `current` itself is broken, run the same command from the dev checkout instead: `C:\Users\<user>\clearlist\scripts\update.ps1`.
 
 ### Your profile
 
@@ -83,9 +83,9 @@ Once the profile is Clearlist's own (Profile → Make it Clearlist's own), it li
 `scripts\cutover.ps1` moves the scheduled task from the dev folder to released code. Every change it makes is recorded first, so it can be undone.
 
 ```powershell
-powershell -NoProfile -File C:\Users\tyler\clearlist\scripts\update.ps1                      # 1. install the first release
-powershell -NoProfile -File C:\Users\tyler\clearlist-releases\current\scripts\cutover.ps1    # 2. dry run: read the plan
-powershell -NoProfile -File C:\Users\tyler\clearlist-releases\current\scripts\cutover.ps1 -Apply
+powershell -NoProfile -File C:\Users\<user>\clearlist\scripts\update.ps1                      # 1. install the first release
+powershell -NoProfile -File C:\Users\<user>\clearlist-releases\current\scripts\cutover.ps1    # 2. dry run: read the plan
+powershell -NoProfile -File C:\Users\<user>\clearlist-releases\current\scripts\cutover.ps1 -Apply
 ```
 
 With `-Apply`, it:

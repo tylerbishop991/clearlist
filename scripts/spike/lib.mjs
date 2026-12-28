@@ -8,7 +8,7 @@ export const NEVER = Object.freeze([/(^|\.)linkedin\.com$/i, /(^|\.)indeed\.com$
 export const isLoopback = (host) => /^(127\.0\.0\.1|localhost|\[::1\])$/i.test(String(host || '').replace(/:\d+$/, ''));
 
 /**
- * Whether a posting URL may be opened. Real sites need `watching` (Tyler at the PC); LinkedIn and
+ * Whether a posting URL may be opened. Real sites need `watching` (the user at the PC); LinkedIn and
  * Indeed never; only http(s).
  */
 export function urlProblem(raw, { watching = false } = {}) {
@@ -16,7 +16,7 @@ export function urlProblem(raw, { watching = false } = {}) {
   try { u = new URL(raw); } catch { return `not a URL: ${raw}`; }
   if (!/^https?:$/.test(u.protocol)) return `only http(s) URLs: ${raw}`;
   if (NEVER.some((re) => re.test(u.hostname))) return `never automated (site terms ban it): ${u.hostname}`;
-  if (!isLoopback(u.host) && !watching) return `${u.hostname} is a real site: run with --watching, with Tyler at the PC`;
+  if (!isLoopback(u.host) && !watching) return `${u.hostname} is a real site: run with --watching, with the user at the PC`;
   if (!isLoopback(u.host) && u.protocol !== 'https:') return `real sites over https only: ${raw}`;
   return null;
 }
@@ -85,7 +85,7 @@ export function classifyPage({ text = '', baseline = '', url = '', startUrl = ''
   return 'form';
 }
 
-// Profile keys the spike fills, by label. Everything else is left for Tyler to fill by hand.
+// Profile keys the spike fills, by label. Everything else is left for the user to fill by hand.
 export const FIELD_RULES = Object.freeze([
   { key: 'firstName', re: /^(legal )?first name|^given name|^preferred first name/i },
   { key: 'lastName', re: /^(legal )?last name|^surname|^family name/i },
@@ -123,7 +123,7 @@ export function backgroundPost({ method, url, resourceType }) {
  *            GET) is aborted, so a page that submits itself on a change or a file choice cannot;
  *            fetch/XHR posts still go through, or the résumé upload could not be observed.
  *   armed    fill mode, fill done: every request that could send something is aborted.
- *   human    hand-submit mode, after the prompt: Tyler presses Submit, so nothing is blocked.
+ *   human    hand-submit mode, after the prompt: the user presses Submit, so nothing is blocked.
  * Clearlist's own port (4318) is never reachable, on any host name (x.localhost, [::1], 0.0.0.0).
  */
 export function guardDecision({ phase = 'filling', method = 'GET', url = '', resourceType = '' } = {}) {

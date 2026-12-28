@@ -2,7 +2,7 @@
 
 Auto-apply plan M0.5 (`docs/AUTO-APPLY-PLAN.md`, section K). This folder is deleted once the one-page result is written; nothing in the product imports it.
 
-**Run it only with Tyler at the PC.** It opens real employer forms in a visible Chrome.
+**Run it only with the user at the PC.** It opens real employer forms in a visible Chrome.
 
 ## What it does
 

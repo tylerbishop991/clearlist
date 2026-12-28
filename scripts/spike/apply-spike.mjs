@@ -1,4 +1,4 @@
-// Auto-apply M0.5 reality spike. THROWAWAY (see scripts/spike/README.md). Runs ONLY with Tyler
+// Auto-apply M0.5 reality spike. THROWAWAY (see scripts/spike/README.md). Runs ONLY with the user
 // watching: a visible, unmodified Chrome opens each posting, fills the obvious fields, uploads the
 // résumé, and STOPS before Submit. Nothing in this file clicks anything.
 //
@@ -170,7 +170,7 @@ export async function runPosting(browser, posting, { profile, dir, rl = null, wa
       await shot('stopped-before-submit');
       return rec;
     }
-    // Hand-submit: wait for the page to move on (Tyler pressed Submit), up to waitMs.
+    // Hand-submit: wait for the page to move on (the user pressed Submit), up to waitMs.
     let state = after;
     const until = Date.now() + waitMs;
     while (state.outcome === 'form' && Date.now() < until && !rl) { await page.waitForTimeout(3000); state = await pageState(page, rec.httpStatus, ctx); }

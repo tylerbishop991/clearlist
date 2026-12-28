@@ -93,7 +93,7 @@ test('the guard never lets the browser reach Clearlist, by any name', () => {
   assert.equal(guardDecision({ url: 'not a url' }), 'abort');
 });
 
-test('the guard: no form submit while filling, nothing sent once armed, all allowed for Tyler', () => {
+test('the guard: no form submit while filling, nothing sent once armed, all allowed for the user', () => {
   // Filling: a form POST navigation (a page submitting itself on a change) is stopped; the
   // résumé upload (fetch/XHR) goes through so it can be observed.
   assert.equal(guardDecision({ phase: 'filling', url: 'https://x/apply', method: 'POST', resourceType: 'document' }), 'abort');
@@ -165,7 +165,7 @@ test('fixture run: fills, uploads on choose, stops before Submit, sends nothing 
     assert.equal(r.uploadOnChoose, true);
     assert.deepEqual(r.filled.map((f) => f.key).sort(), ['email', 'firstName', 'lastName', 'linkedin', 'phone', 'resume']);
     assert.deepEqual(r.sensitiveSkipped, ['Social Security Number']);
-    assert.ok(r.leftForYou.some((l) => /Why do you want/.test(l)), 'the essay is left for Tyler');
+    assert.ok(r.leftForYou.some((l) => /Why do you want/.test(l)), 'the essay is left for the user');
     assert.ok(hits.includes('POST /upload/resume'), hits.join(', '));
     assert.ok(!hits.some((h) => h.startsWith('POST /submit')), 'nothing was submitted, even by the form that submits itself on a file choice');
     const auto = results[1];
