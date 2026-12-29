@@ -52,11 +52,12 @@ export function renderJob({ status, nav, now, nonce, model, resume = null }) {
   const facts = [summary.pay ? `<span class="pay">${esc(summary.pay)}</span>` : '<span>Pay not listed</span>', `<span>${esc(summary.setup || LOC_NAME[job.loc_class] || 'Setup not listed')}</span>`,
     summary.years ? `<span><b>${esc(summary.years)}+</b> yrs</span>` : '', summary.degree ? `<span>Degree ${esc(summary.degree)}</span>` : '', age != null ? `<span>Posted ${age === 0 ? 'today' : `${plural(age, 'day')} ago`}</span>` : ''].filter(Boolean).join('');
   const history = [...events.map((e) => ({ at: e.at, what: EVENT_LABEL[e.event] || e.event })), ...actions.map((a) => ({ at: a.at, what: a.action === 'not_for_me' ? `passed${a.reason ? ` (${a.reason})` : ''}` : a.action }))].sort((a, b) => (a.at < b.at ? -1 : 1));
+  const isGone = Boolean(job.closed_at || job.check_state === 'dead');
   const body = `<style nonce="${nonce}">${TUNE_CSS}</style><p class="crumbs"><a href="/">Today</a> / <a href="/jobs">Jobs</a> / <span>${esc(job.title)}</span></p>
 <article class="sheet paper wide">
 <div class="sheethead"><div><div class="kicker">${job.employer_slug ? `<a href="/company/${esc(encodeURIComponent(job.employer_slug))}">${esc(job.company)}</a>` : esc(job.company)} · ${esc(places(job.location))}</div>
 <h1 class="title">${esc(job.title)}</h1><div class="facts num">${facts}</div>
-<div class="row-actions"><a class="b primary" href="${esc(safeUrl(job.url))}" target="_blank" rel="noopener noreferrer">Open posting ↗</a>${resumeJump(resume)}${last ? stateTag(last.action) : ''}${job.closed_at ? '<span class="status no">Closed</span>' : ''}</div></div>
+<div class="row-actions"><a class="b primary" href="${esc(safeUrl(job.url))}" target="_blank" rel="noopener noreferrer">Open posting ↗</a>${resumeJump(resume)}<button class="b" type="button" data-job-gone="${esc(job.dedupe_key)}" data-gone-now="${isGone ? '1' : '0'}">${isGone ? 'Reopen posting' : 'Posting gone'}</button>${last ? stateTag(last.action) : ''}${job.closed_at ? '<span class="status no">Closed</span>' : ''}</div></div>
 <div class="score ${cls}" role="img" aria-label="Match ${n ?? 'not scored'}${n == null ? '' : ` of 100, ${word}`}"><span class="big" aria-hidden="true">${n ?? '—'}</span><span class="word" aria-hidden="true">${word}</span>${n == null ? '' : ruler(n)}</div></div>
 <div class="cols">
 <div class="main">
@@ -71,8 +72,19 @@ ${summary.skills.length ? `<section class="sec skills"><div class="label">Skills
 <section class="sec"><div class="label">History</div>${history.length ? `<ol class="timeline">${history.map((h) => `<li><span class="when num">${esc(when(h.at, now))}</span><span>${esc(h.what)}</span></li>`).join('')}</ol>` : '<p class="muted">No events yet.</p>'}
 ${copies.length > 1 ? `<p class="note">${plural(copies.length, 'copy')} of this posting seen.</p>` : ''}${matches.length > 1 ? `<p class="note">Scored ${plural(matches.length, 'time')}; first ${esc(matches[matches.length - 1].run_date)}.</p>` : ''}</section>
 </aside></div></article>`;
-  return layout({ title: job.title, active: '/jobs', status, nav, now, body, nonce, theme: 'clean', script: resume?.bases?.length ? TUNE_JS : '' });
+  return layout({ title: job.title, active: '/jobs', status, nav, now, body, nonce, theme: 'clean', script: `${resume?.bases?.length ? `${TUNE_JS}\n` : ''}${JOB_GONE_JS}` });
 }
+
+const JOB_GONE_JS = `document.addEventListener('click', async (e) => {
+  const b = e.target.closest('button[data-job-gone]'); if (!b || b.disabled) return;
+  const gone = b.dataset.goneNow !== '1';
+  b.disabled = true;
+  try {
+    await post('/api/job/gone', { key: b.dataset.jobGone, gone });
+    store.set('clearlist.toast', { msg: gone ? 'Marked posting gone — moved off Today and Jobs.' : 'Reopened posting — back on Today and Jobs.' });
+    location.reload();
+  } catch (err) { toast('Not saved: ' + err.message); b.disabled = false; }
+});`;
 
 // ---------- Jobs (search) ----------
 export function renderJobs({ status, nav, now, nonce, model, query }) {

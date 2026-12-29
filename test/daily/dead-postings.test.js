@@ -13,12 +13,25 @@ const NOW = '2026-11-24T16:00:00.000Z';
 const job = (id, title) => makeJob({ ats: 'greenhouse', boardKey: 'acme', externalId: id, company: 'Acme', title, location: 'Dallas, TX',
   url: `https://jobs.acme.com/jobs/${id}000`, postedAt: '2026-11-23T00:00:00.000Z', description: 'Requirements\n- SQL' });
 
-let dir; let store; let server; let port; let ids; const checks = [];
+let dir; let store; let server; let port; let ids; let realApp; const checks = [];
 let verdict = { state: 'live', reason: 'The posting page shows the job' };
 const get = (p) => new Promise((resolve, reject) => {
   http.get({ host: '127.0.0.1', port, path: p, headers: { host: `127.0.0.1:${port}` } }, (res) => {
     let text = ''; res.on('data', (c) => { text += c; }); res.on('end', () => resolve({ status: res.statusCode, text }));
   }).on('error', reject);
+});
+const post = (p, body, headers = {}) => new Promise((resolve, reject) => {
+  const data = JSON.stringify(body);
+  const req = http.request({
+    host: '127.0.0.1', port, path: p, method: 'POST',
+    headers: { host: `127.0.0.1:${port}`, origin: `http://127.0.0.1:${port}`, 'content-type': 'application/json', ...realApp.csrfHeaders(), ...headers },
+  }, (res) => {
+    let text = ''; res.on('data', (c) => { text += c; });
+    res.on('end', () => resolve({ status: res.statusCode, text, json: () => JSON.parse(text) }));
+  });
+  req.on('error', reject);
+  req.write(data);
+  req.end();
 });
 
 before(async () => {
@@ -40,9 +53,9 @@ before(async () => {
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   port = server.address().port;
   // The app checks Host against its port: rebuild it with the real one.
-  const real = createApp({ store, dir, port, now: () => NOW, checkJob });
+  realApp = createApp({ store, dir, port, now: () => NOW, checkJob });
   server.removeAllListeners('request');
-  server.on('request', (req, res) => real(req, res));
+  server.on('request', (req, res) => realApp(req, res));
 });
 after(() => { server.close(); store.close(); fs.rmSync(dir, { recursive: true, force: true }); });
 
@@ -83,3 +96,43 @@ test('opening a job re-checks its posting at most once an hour and records what 
   assert.equal(store.db.prepare('SELECT closed_reason FROM sourced_jobs WHERE id = ?').get(ids[2].id).closed_reason, 'removed');
   assert.doesNotMatch((await get('/')).text, /Unchecked Support Analyst/, 'and it is gone from Today');
 });
+
+test('user can manually report a dead posting (Posting gone) and undo it without polluting user_actions', async () => {
+  const key = ids[3].dedupe_key;
+  const actionsBefore = store.db.prepare('SELECT COUNT(*) AS n FROM user_actions').get().n;
+
+  // CSRF required
+  const unauth = await post('/api/job/gone', { key, gone: true }, { cookie: '', 'x-clearlist-csrf': '' });
+  assert.equal(unauth.status, 403);
+
+  // Unknown key -> 404
+  assert.equal((await post('/api/job/gone', { key: 'missing:job', gone: true })).status, 404);
+
+  // Report Checked QA Analyst gone
+  const goneRes = await post('/api/job/gone', { key, gone: true });
+  assert.equal(goneRes.status, 200);
+  assert.equal(goneRes.json().ok, true);
+  assert.equal(goneRes.json().gone, true);
+
+  // Zero user_actions added (does not train not_for_me learned filters)
+  const actionsAfter = store.db.prepare('SELECT COUNT(*) AS n FROM user_actions').get().n;
+  assert.equal(actionsAfter, actionsBefore, 'never pollutes user_actions or learned filters');
+
+  // Removed from Today & Jobs, listed on Filtered out as Reported gone by you, shown as Closed with Reopen on /job/:key
+  assert.doesNotMatch((await get('/')).text, /Checked QA Analyst/);
+  assert.doesNotMatch((await get('/jobs?tab=all')).text, /Checked QA Analyst/);
+  const filt = await get('/filtered');
+  assert.match(filt.text, /Checked QA Analyst/);
+  assert.match(filt.text, /Reported gone by you/);
+  const jobPage = await get(`/job/${encodeURIComponent(key)}`);
+  assert.match(jobPage.text, /Reopen posting/);
+
+  // Undo (gone: false) restores it to Today and Jobs
+  const undoRes = await post('/api/job/gone', { key, gone: false });
+  assert.equal(undoRes.status, 200);
+  assert.equal(undoRes.json().gone, false);
+  const backToday = await get('/');
+  assert.match(backToday.text, /Checked QA Analyst/, 'restored to Today after Undo');
+  assert.match(backToday.text, /Posting gone/, 'Today card renders Posting gone button');
+});
+

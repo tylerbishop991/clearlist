@@ -4,8 +4,8 @@
 // Order matters: the first family whose pattern matches wins.
 export const ROLE_FAMILIES = [
   ['app_support', /\b(application|applications|app|production|prod|platform|systems?)\s+support\b|\bl2 support\b|\bsupport engineer\b/i],
-  ['sre_devops', /\b(site reliability|sre|devops|dev ops|reliability engineer|platform engineer|cloud (engineer|operations)|observability|release engineer|build engineer)\b/i],
-  ['qa_test', /\b(qa|quality assurance|software quality|sdet|software (development )?engineer in test|test (automation )?(engineer|analyst|lead)|software tester|tester|testing analyst|automation tester)\b/i],
+  ['sre_devops', /\b(site reliability|sre|devsecops|devops|dev ops|reliability engineer|(?<!test\s+|qa\s+)platform engineer|cloud (engineer|operations)|observability|release engineer|build engineer|ci\/cd engineer|deployment engineer|environment engineer|infrastructure automation)\b/i],
+  ['qa_test', /\b(qa|qa\/qe|quality assurance|software quality|quality engineer(ing)?|sdet|software (development )?engineer in test|test (automation |infrastructure |platform |framework |systems? |tooling )?(engineer|analyst|lead|developer)|software tester|tester|testing analyst|automation tester)\b/i],
   // A bare "Support Specialist" is too often billing, sales or admin support: require an IT qualifier.
   ['tech_support', /\b(technical support|tech support|it support|help ?desk|service ?desk|desktop support|end[- ]user (support|computing|services)|(it|computer|software|systems?|network|technology) support (analyst|specialist|technician|engineer|representative|associate)|it technician|deskside|it specialist|it analyst|field (it|technology) technician)\b/i],
   // A bare "Systems Engineer" is usually aerospace/defense systems engineering in DFW: require an IT qualifier.
@@ -43,7 +43,7 @@ const EXCLUDE_TITLE = new RegExp([
   '\\b(driver|mechanic|warehouse|forklift|janitor|custodian|cook|bartender|expeditor|dishwasher|busser|restaurant)\\b',
   '\\b(customer service|call center|collections|billing|administrative support|admin support|sales support|order support)\\b',
   // Manufacturing / physical quality roles, not software QA.
-  '\\b(quality (inspector|technician|control inspector|auditor)|inspector|food safety|supplier quality|laborator(y|ies)|lab qa|clinical lab)\\b',
+  '\\b(quality (inspector|technician|control inspector|auditor)|inspector|food safety|(supplier|manufacturing|hardware|automotive|aerospace|medical device|mechanical|electrical|design|plant|field|customer|vendor) quality|laborator(y|ies)|lab qa|clinical lab)\\b',
 ].join('|'), 'i');
 
 export function classifyRole(title) {

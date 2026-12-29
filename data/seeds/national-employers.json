@@ -1,6 +1,6 @@
 {
   "_comment": "Written by scripts/validate-boards.mjs. National boards from published ATS slug lists, each read live and kept only when it listed a role-family job in DFW or US-remote. Read nightly by `node server/sourcing/cli.js --kind national`.",
-  "generatedAt": "2026-12-03T01:16:25.804Z",
+  "generatedAt": "2026-12-29T18:23:42.992Z",
   "sources": [
     {
       "name": "feashliaa/job-board-aggregator",
@@ -17,8 +17,8 @@
   "counts": {
     "candidates": 18524,
     "checked": 18425,
-    "kept": 731,
-    "written": 731
+    "kept": 736,
+    "written": 736
   },
   "employers": [
     {
@@ -15929,6 +15929,111 @@
         {
           "ats": "lever",
           "boardKey": "zingtree"
+        }
+      ]
+    },
+    {
+      "slug": "wd-broadcom-wd1-external-career",
+      "name": "Broadcom",
+      "domain": null,
+      "provenance": {
+        "source": "national",
+        "via": [
+          "curated-enterprise"
+        ],
+        "checkedAt": "2026-12-29T18:19:12.036Z",
+        "eligibleJobs": 1,
+        "totalJobs": 537,
+        "sampleUrl": "https://broadcom.wd1.myworkdayjobs.com/External_Career/job/USA-TX-Plano-Legacy-Drive-Suite-700/Senior-Software-Engineer---Quality-Assurance_R027442"
+      },
+      "boardHints": [
+        {
+          "ats": "workday",
+          "boardKey": "broadcom|wd1|External_Career"
+        }
+      ]
+    },
+    {
+      "slug": "wd-centene-wd5-centene-external",
+      "name": "Centene",
+      "domain": null,
+      "provenance": {
+        "source": "national",
+        "via": [
+          "curated-enterprise"
+        ],
+        "checkedAt": "2026-12-29T18:19:25.575Z",
+        "eligibleJobs": 2,
+        "totalJobs": 121,
+        "sampleUrl": "https://centene.wd5.myworkdayjobs.com/Centene_External/job/Remote-FL/Senior-Contact-Center-Systems-Analyst_1677970"
+      },
+      "boardHints": [
+        {
+          "ats": "workday",
+          "boardKey": "centene|wd5|Centene_External"
+        }
+      ]
+    },
+    {
+      "slug": "wd-boeing-wd1-external-careers",
+      "name": "Boeing",
+      "domain": null,
+      "provenance": {
+        "source": "national",
+        "via": [
+          "curated-enterprise"
+        ],
+        "checkedAt": "2026-12-29T18:19:39.355Z",
+        "eligibleJobs": 1,
+        "totalJobs": 149,
+        "sampleUrl": "https://boeing.wd1.myworkdayjobs.com/EXTERNAL_CAREERS/job/USA---Richardson-TX/Lead-Software-Engineer-Developer---DevSecOps_JR2026531486-1"
+      },
+      "boardHints": [
+        {
+          "ats": "workday",
+          "boardKey": "boeing|wd1|EXTERNAL_CAREERS"
+        }
+      ]
+    },
+    {
+      "slug": "wd-crowdstrike-wd5-crowdstrikecareers",
+      "name": "CrowdStrike",
+      "domain": null,
+      "provenance": {
+        "source": "national",
+        "via": [
+          "curated-enterprise"
+        ],
+        "checkedAt": "2026-12-29T18:24:03.997Z",
+        "eligibleJobs": 1,
+        "totalJobs": 117,
+        "sampleUrl": "https://crowdstrike.wd5.myworkdayjobs.com/crowdstrikecareers/job/USA---Remote/Professional-Services-Technical-Operations-Engineer--Agentic-AI--Remote-_R30948"
+      },
+      "boardHints": [
+        {
+          "ats": "workday",
+          "boardKey": "crowdstrike|wd5|crowdstrikecareers"
+        }
+      ]
+    },
+    {
+      "slug": "wd-nvidia-wd5-nvidiaexternalcareersite",
+      "name": "NVIDIA",
+      "domain": null,
+      "provenance": {
+        "source": "national",
+        "via": [
+          "curated-enterprise"
+        ],
+        "checkedAt": "2026-12-29T18:24:32.678Z",
+        "eligibleJobs": 5,
+        "totalJobs": 159,
+        "sampleUrl": "https://nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite/job/US-CA-Remote/Senior-AI-infrastructure-engineer---Hardware-Infrastructure-Engineering_JR2024816"
+      },
+      "boardHints": [
+        {
+          "ats": "workday",
+          "boardKey": "nvidia|wd5|NVIDIAExternalCareerSite"
         }
       ]
     }

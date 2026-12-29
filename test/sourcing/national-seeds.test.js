@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { makeJob } from '../../server/sourcing/normalize.js';
 import { feedUrl } from '../../server/sourcing/ats/greenhouse.js';
 import { loadSeeds } from '../../server/sourcing/seeds.js';
-import { validKey, parseFeashliaa, parseLastRound, splitCsvLine, mergeCandidates, checkBoard, seedSlug, toSeed } from '../../server/sourcing/national-seeds.js';
+import { validKey, parseFeashliaa, parseLastRound, splitCsvLine, mergeCandidates, checkBoard, seedSlug, toSeed, SEED_ADAPTERS } from '../../server/sourcing/national-seeds.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -61,8 +61,14 @@ test('Greenhouse descriptions can be left out of a read', () => {
 });
 
 test('a validated board becomes a national seed the national pass accepts', () => {
+  assert.ok(SEED_ADAPTERS.workable && SEED_ADAPTERS.rippling && SEED_ADAPTERS.workday);
+  assert.equal(SEED_ADAPTERS.smartrecruiters, undefined, 'smartrecruiters stays out: api.smartrecruiters.com/robots.txt disallows crawlers');
   assert.equal(seedSlug('workday', 'Acme|wd5|External_Careers'), 'wd-acme-wd5-external-careers');
   assert.equal(seedSlug('greenhouse', 'acme'), 'gh-acme');
+  assert.equal(seedSlug('workable', 'Acme-Co'), 'wk-acme-co');
+  assert.equal(seedSlug('rippling', 'Acme_Labs'), 'rp-acme-labs');
+  const lr = parseLastRound('ats_vendor,company_name,board_slug\nworkable,Workable Co,workableco\nrippling,Rippling Co,ripplingco\nsmartrecruiters,Blocked Co,blocked');
+  assert.deepEqual(lr.map((r) => [r.ats, r.boardKey]), [['workable', 'workableco'], ['rippling', 'ripplingco']]);
   const seed = toSeed({ ats: 'greenhouse', boardKey: 'acme', name: null, via: ['feashliaa'] }, { total: 9, eligible: 2, sampleUrl: 'https://x/1' }, '2026-12-02T00:00:00.000Z');
   assert.equal(seed.name, 'acme');
   assert.equal(seed.provenance.source, 'national');

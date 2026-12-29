@@ -212,13 +212,17 @@ export function tuneService({ dir, store, now = () => new Date().toISOString(), 
     const out = tune({ base: bytes, jdText, approvals: { ...files.approvals(), claimed: [] } });
     if (!out.report.checks.ok) throw bad(`the copy failed its safety check: ${[...out.report.checks.problems, ...out.report.checks.unexpectedWords.map((w) => `unexpected word "${w}"`)].join('; ')}`, 409);
     const swaps = out.report.applied.map((a) => ({ job: a.jobSays, resume: a.youSay }));
-    // The tailored page is this copy's base: the Résumé sent record names it as tailored, and a rebuild reproduces it.
+    // The tailored page is this copy's base: the Résumé sent record names it as tailored internally, while the downloaded .docx file name stays clean.
     const baseName = plan ? `${base.name} tailored` : base.name;
-    const name = fileName(baseName, j.company);
+    const name = fileName(base.name, j.company);
     const id = files.saveTemp(out.bytes, bytes, { baseId: plan ? `${base.id}-tailored` : base.id, baseName, sha: sha256(bytes), copySha: sha256(out.bytes), jobKey: j.key, company: j.company || null, swaps, jdText, fileName: name, tailored: Boolean(plan), tailoredFrom: plan ? base.sha : null });
     return { id, fileName: name, swaps, tailored: Boolean(plan), changes: plan ? plan.changes : [], moved: plan?.moved || 0, swapped: plan?.swapped || [], fallback, usage: client?.spent || 0, billing: client?.billing || null };
   }
-  const fileName = (baseName, company) => `${baseName} - ${company || 'tuned'}`.replace(/[^\w .()-]+/g, '').trim().slice(0, 80) + '.docx';
+  const fileName = (baseName, company) => {
+    const cleanBase = String(baseName || 'Resume').replace(/\s+tailored$/i, '').trim() || 'Resume';
+    const raw = company ? `${cleanBase} - ${company}` : cleanBase;
+    return raw.replace(/[^\w .()&-]+/g, '').replace(/\s+/g, ' ').trim().slice(0, 80) + '.docx';
+  };
 
   /**
    * Mark a downloaded copy as the one you sent: keep a small record (job, base name + sha256, the

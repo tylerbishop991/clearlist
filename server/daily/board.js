@@ -18,6 +18,18 @@ export const WHY = [
   ['other', 'Other rules', 'Agencies, deal-breakers and your other switches.', () => true],
 ];
 const WHY_IDS = new Set(WHY.map((w) => w[0]));
+export const AGE_BUCKETS = [[1, '24h'], [3, '3d'], [7, '7d'], [14, '14d'], [30, '30d']];
+const AGE_DAYS = new Set(AGE_BUCKETS.map(([d]) => d));
+
+export function ageCountsOf(rows, now) {
+  const counts = { all: rows.length, 1: 0, 3: 0, 7: 0, 14: 0, 30: 0 };
+  for (const r of rows) {
+    const a = r.ageDays !== undefined ? r.ageDays : daysAgo(r.posted_at || r.first_seen_at, now);
+    if (a == null) continue;
+    for (const [d] of AGE_BUCKETS) if (a <= d) counts[d] += 1;
+  }
+  return counts;
+}
 const PAGE = 40;
 // Listing check thresholds. A weak sign alone is only a fact; one strong sign or two weak ones
 // make "Check before applying". Clearlist's own missed reads never count: only a board that is
@@ -76,17 +88,24 @@ export function listingCheck(row, now, { freshHours = LISTING.boardCheckHours } 
 
 export function boardQuery(params) {
   const q = Object.fromEntries(params);
+  const d = Number(q.days);
   return {
     tab: ['for-you', 'filtered', 'all'].includes(q.tab) ? q.tab : 'for-you',
     why: WHY_IDS.has(q.why) ? q.why : (q.why === 'ghost' ? 'ghost' : ''),
     q: String(q.q || '').trim().slice(0, 120),
     shown: Math.max(PAGE, Math.min(2000, Math.floor(Number(q.shown)) || PAGE)),
+    days: AGE_DAYS.has(d) ? d : 0,
+    sort: q.sort === 'new' ? 'new' : 'match',
   };
 }
 
 /** Everything the page shows, from the board rows. Pure: easy to test. */
 export function boardModel(rows, query, now) {
-  const all = rows.map((r) => { const c = listingCheck(r, now); return { ...r, why: whyOf(r), ghost: c.check, listingNote: c.note }; });
+  const all = rows.map((r) => {
+    const c = listingCheck(r, now);
+    const ageDays = daysAgo(r.posted_at || r.first_seen_at, now);
+    return { ...r, why: whyOf(r), ghost: c.check, listingNote: c.note, ageDays };
+  });
   const hidden = all.filter((r) => r.status !== 'shown');
   // Per reason: every job it held back, and the jobs it alone held back (loosen it and they come back).
   const reasons = WHY.map(([id, label, hint]) => {
@@ -99,9 +118,12 @@ export function boardModel(rows, query, now) {
   if (query.why === 'ghost') list = list.filter((r) => r.ghost.length);
   else if (query.why) list = list.filter((r) => r.why.includes(query.why));
   if (needle) list = list.filter((r) => `${r.title} ${r.company} ${r.location}`.toLowerCase().includes(needle));
+  const ageCounts = ageCountsOf(list, now);
+  if (query.days > 0) list = list.filter((r) => r.ageDays != null && r.ageDays <= query.days);
+  if (query.sort === 'new') list = [...list].sort((a, b) => (a.ageDays ?? 9999) - (b.ageDays ?? 9999) || (Number(b.score) || 0) - (Number(a.score) || 0));
   return {
     total: all.length, shownN: all.filter((r) => r.status === 'shown').length, hiddenN: hidden.length,
-    reasons, ghosts, all, list: list.slice(0, query.shown), matching: list.length,
+    reasons, ghosts, ageCounts, all, list: list.slice(0, query.shown), matching: list.length,
   };
 }
 
@@ -113,9 +135,18 @@ const link = (query, over) => {
   if (q.tab && q.tab !== 'for-you') parts.push(`tab=${encodeURIComponent(q.tab)}`);
   if (q.why) parts.push(`why=${encodeURIComponent(q.why)}`);
   if (q.q) parts.push(`q=${encodeURIComponent(q.q)}`);
+  if (q.days > 0) parts.push(`days=${encodeURIComponent(q.days)}`);
+  if (q.sort && q.sort !== 'match') parts.push(`sort=${encodeURIComponent(q.sort)}`);
   if (q.shown && q.shown > PAGE) parts.push(`shown=${q.shown}`);
   return `/jobs${parts.length ? `?${parts.join('&')}` : ''}`;
 };
+
+function dateFilterBar({ hrefFor, days = 0, sort = 'match', ageCounts = null }) {
+  if (!ageCounts) return '';
+  const chip = (d, label, count) => `<a class="wc${days === d ? ' on' : ''}" href="${esc(hrefFor({ days: d }))}"${days === d ? ' aria-current="true"' : ''}>${esc(label)} <span>${count}</span></a>`;
+  const sortChip = (s, label) => `<a class="wc${sort === s ? ' on' : ''}" href="${esc(hrefFor({ sort: s }))}"${sort === s ? ' aria-current="true"' : ''}>${esc(label)}</a>`;
+  return `<div class="daterow" role="group" aria-label="Posted date and sort">${chip(0, 'All', ageCounts.all)}${AGE_BUCKETS.map(([d, l]) => chip(d, l, ageCounts[d] ?? 0)).join('')}<span class="dsep" aria-hidden="true"></span>${sortChip('match', 'Best match')}${sortChip('new', 'Newest first')}</div>`;
+}
 /** Score band: class, word, ring colour, number colour (Signal: colour only where it means something). */
 const bandOf = (n) => (n >= 80 ? { cls: 'hi', word: 'Strong match', ring: '#1FA873', fg: '#0B6A47' } : n >= 65 ? { cls: 'mid', word: 'Good match', ring: '#5B97F2', fg: '#1D4FB0' } : { cls: 'lo', word: 'Fair match', ring: '#F0A35E', fg: '#8A4306' });
 const DECIDED = { applied: 'Applied', saved: 'Saved', not_for_me: 'Passed' };
@@ -231,7 +262,7 @@ function pane(r, i, now, ctx, { compact = false, part = 'main' } = {}) {
   const headline = !shown ? 'Filtered out of your Today.' : n >= 80 ? 'Strong fit. Worth a tailored application.' : n >= 65 ? 'Good fit. Worth applying.' : 'Possible fit. Check the gaps first.';
   const verdict = shown
     ? `<div class="tile s2 verdict v-${b.cls}"><small>Fit</small><p class="vt">${headline}</p>${r.ghost?.length ? `<p class="lchk"><b>Check before applying:</b> ${esc(r.ghost.join('; '))}. Open the posting and make sure it is still taking applications before you tailor anything.</p>` : ''}${reasons.length ? `<ul>${reasons.slice(0, 2).map((x) => `<li>✓ ${esc(shorten(x, 170))}</li>`).join('')}</ul>` : ''}
-<div class="vb" role="group" aria-label="Decide">${url ? `<a class="go" href="${url}" target="_blank" rel="noopener noreferrer">Apply on their site ↗</a>` : ''}<button type="button" class="ob" data-act="applied" data-key="${key}" data-i="${i}" aria-pressed="${r.action === 'applied'}">I applied</button><button type="button" class="ob save" data-act="${r.action === 'saved' ? 'cleared' : 'saved'}" data-key="${key}" data-i="${i}" aria-pressed="${r.action === 'saved'}">${r.action === 'saved' ? 'Saved' : 'Save'}</button><button type="button" class="ob quiet" data-act="not_for_me" data-key="${key}" data-i="${i}" aria-pressed="${r.action === 'not_for_me'}">Not for me</button></div>${resumePick(r, i, ctx, part)}</div>`
+<div class="vb" role="group" aria-label="Decide">${url ? `<a class="go" href="${url}" target="_blank" rel="noopener noreferrer">Apply on their site ↗</a>` : ''}<button type="button" class="ob" data-act="applied" data-key="${key}" data-i="${i}" aria-pressed="${r.action === 'applied'}">I applied</button><button type="button" class="ob save" data-act="${r.action === 'saved' ? 'cleared' : 'saved'}" data-key="${key}" data-i="${i}" aria-pressed="${r.action === 'saved'}">${r.action === 'saved' ? 'Saved' : 'Save'}</button><button type="button" class="ob quiet" data-act="not_for_me" data-key="${key}" data-i="${i}" aria-pressed="${r.action === 'not_for_me'}">Not for me</button><button type="button" class="ob quiet" data-gone="${key}" data-i="${i}" aria-pressed="false" title="Report that the employer took this posting down (x)">Posting gone</button></div>${resumePick(r, i, ctx, part)}</div>`
     : `<div class="tile s2 verdict v-off"><small>Fit</small><p class="vt">${headline}</p><ul>${(r.reasons || []).slice(0, 3).map((x) => `<li>${esc(reasonText(x))}</li>`).join('')}</ul>${url ? `<div class="vb"><a class="go" href="${url}" target="_blank" rel="noopener noreferrer">View posting ↗</a></div>` : ''}</div>`;
   const gapTile = gap
     ? `<div class="tile gapt"><small>Gap to address</small><p class="t2">${esc(shorten(gap.text, 70))}</p><p class="cap">${esc(gap.note)}.${gap.st === 'part' && /degree/i.test(gap.text) && ctx.years ? ` Your profile shows ${ctx.years} years of hands-on work; say so plainly.` : ''}</p></div>`
@@ -268,11 +299,12 @@ export function renderJobsBoard({ status, nav, now, nonce, model, query }) {
   const intro = query.tab === 'for-you'
     ? `<p class="sub">${m.shownN ? `${plural(m.shownN, 'job')} matched your profile today.` : 'Nothing matched today.'} <a href="${link(query, { tab: 'filtered', shown: 0 })}">${m.hiddenN} more were filtered out</a>${top ? `, mostly ${top}` : ''}.</p>`
     : '<p class="sub">Every open job, and for the ones that did not make your list, the reason.</p>';
+  const dateBar = dateFilterBar({ hrefFor: (over) => link(query, { ...over, shown: 0 }), days: query.days, sort: query.sort, ageCounts: m.ageCounts });
   const body = `<div class="board">
 <header class="bh1"><div><h1>Jobs</h1>${intro}</div>
-<form class="bsearch" method="get" action="/jobs" role="search"><input type="hidden" name="tab" value="${esc(query.tab)}">${query.why ? `<input type="hidden" name="why" value="${esc(query.why)}">` : ''}<label class="sr" for="bq">Search jobs</label><input id="bq" type="search" name="q" value="${esc(query.q)}" placeholder="Search title, company or place"><button class="cb" type="submit">Search</button></form></header>
+<form class="bsearch" method="get" action="/jobs" role="search"><input type="hidden" name="tab" value="${esc(query.tab)}">${query.why ? `<input type="hidden" name="why" value="${esc(query.why)}">` : ''}${query.days ? `<input type="hidden" name="days" value="${query.days}">` : ''}${query.sort !== 'match' ? `<input type="hidden" name="sort" value="${esc(query.sort)}">` : ''}<label class="sr" for="bq">Search jobs</label><input id="bq" type="search" name="q" value="${esc(query.q)}" placeholder="Search title, company or place"><button class="cb" type="submit">Search</button></form></header>
 <nav class="tabs2" aria-label="Which jobs">${tab('for-you', 'For you', m.shownN)}${tab('all', 'All open', m.total)}${tab('filtered', 'Filtered out', m.hiddenN)}</nav>
-${whyChips}
+${dateBar}${whyChips}
 ${m.list.length ? `<div class="md"><div class="lcol"><ol class="jlist">${m.list.map((r, i) => item(r, i, now, m.ctx.mine)).join('')}</ol>
 ${m.matching > m.list.length ? `<a class="cb more" href="${link(query, { shown: query.shown + PAGE })}">Show ${Math.min(PAGE, m.matching - m.list.length)} more</a>` : ''}</div>
 <div class="dcol" id="jobsheet" aria-label="Job details"><div class="sheetbar"><button type="button" class="back">← All jobs</button></div>${m.list.map((r, i) => pane(r, i, now, m.ctx)).join('')}</div></div>` : `<p class="empty2">No jobs here${query.q ? ` match “${esc(query.q)}”` : ''}.</p>`}
@@ -352,6 +384,21 @@ md.addEventListener('click', async (e) => {
   } catch (err) { toast('Not saved: ' + err.message); }
   finally { for (const x of group) x.disabled = false; }
 });
+md.addEventListener('click', async (e) => {
+  const b = e.target.closest('button[data-gone]'); if (!b || b.disabled) return;
+  const key = b.dataset.gone, i = +b.dataset.i;
+  const gone = b.getAttribute('aria-pressed') !== 'true';
+  b.disabled = true;
+  try {
+    await post('/api/job/gone', { key, gone });
+    b.setAttribute('aria-pressed', String(gone));
+    b.textContent = gone ? 'Reopen posting' : 'Posting gone';
+    const tag = md.querySelector('[data-tag="' + i + '"]');
+    if (tag) { tag.textContent = gone ? 'Posting gone' : ''; tag.hidden = !gone; }
+    toast(gone ? 'Marked posting gone — moved to Filtered out.' : 'Reopened posting.');
+  } catch (err) { toast('Not saved: ' + err.message); }
+  finally { b.disabled = false; }
+});
 })();`;
 
 // ---------- Today: one job at a time, the same detail as Jobs ----------
@@ -409,16 +456,38 @@ ${p.today != null ? `<p>${p.today ? `${p.today} of today's jobs ${p.today === 1 
 }
 const undoLine = (r) => (r ? `<p class="lnundo" role="status">${r.mode === 'hide' ? 'Hiding' : 'Showing fewer'} ${esc(r.label)} now. <button type="button" class="ob quiet" data-learn="undo" data-trait="${esc(r.id)}">Undo</button> <a href="/settings#lh">Change in Settings</a></p>` : '');
 
-export function renderTodayFocus({ status, nav, now, nonce, rows, ctx, counts, due = [], learn = {}, setup = '' }) {
+export function todayQuery(params) {
+  const d = Number(params.get('days'));
+  return {
+    days: AGE_DAYS.has(d) ? d : 0,
+    sort: params.get('sort') === 'new' ? 'new' : 'match',
+  };
+}
+
+const todayLink = (f, over) => {
+  const q = { ...f, ...over };
+  const parts = [];
+  if (q.days > 0) parts.push(`days=${encodeURIComponent(q.days)}`);
+  if (q.sort && q.sort !== 'match') parts.push(`sort=${encodeURIComponent(q.sort)}`);
+  return `/${parts.length ? `?${parts.join('&')}` : ''}`;
+};
+
+export function renderTodayFocus({ status, nav, now, nonce, rows, ctx, counts, due = [], learn = {}, setup = '', filter = null }) {
   // Until setup is done, the next step sits at the top of Today (server/daily/setup.js).
   const setupBlock = setup ? `<style nonce="${nonce}">${SETUP_CSS}</style>${setup}` : '';
   const pattern = learn.pattern || null;
   const learnJs = pattern || learn.recent ? `\n${LEARN_JS}` : '';
+  const dateBar = filter?.ageCounts && filter.totalShown > 0
+    ? dateFilterBar({ hrefFor: (over) => todayLink(filter, over), days: filter.days, sort: filter.sort, ageCounts: filter.ageCounts })
+    : '';
   if (!rows.length) {
-    const msg = !counts ? 'No results yet. The daily run fills this page each morning.'
-      : `Nothing left to decide today. ${counts.hidden} jobs were filtered out; Done has what you decided.`;
-    const body = `<div class="board today2"><header class="tdhead"><div><h1>Today</h1><p>${esc(dayName(now))}</p></div></header>
-${setupBlock}${undoLine(learn.recent)}${noticed(pattern, 'top')}${followUps(due, now)}<div class="tdempty"><p>${esc(msg)}</p><p><a href="/done">See Done</a> · <a href="/jobs">Browse all jobs</a></p></div></div>`;
+    const filteredOutByDate = Boolean(filter?.days && filter.totalShown > 0);
+    const msg = filteredOutByDate
+      ? `No matches on Today were posted within the last ${filter.days === 1 ? '24 hours' : `${filter.days} days`}.`
+      : !counts ? 'No results yet. The daily run fills this page each morning.'
+        : `Nothing left to decide today. ${counts.hidden} jobs were filtered out; Done has what you decided.`;
+    const body = `<div class="board today2"><header class="tdhead"><div><h1>Today</h1><p>${esc(dayName(now))}${filteredOutByDate ? ` · <a href="/">Show all ${filter.totalShown}</a>` : ''}</p></div></header>
+${dateBar}${setupBlock}${undoLine(learn.recent)}${noticed(pattern, 'top')}${followUps(due, now)}<div class="tdempty"><p>${esc(msg)}</p><p>${filteredOutByDate ? '<a href="/">Show all on Today</a> · ' : ''}<a href="/done">See Done</a> · <a href="/jobs">Browse all jobs</a></p></div></div>`;
     const script = `${due.length ? FOLLOW_UP_JS : ''}${learnJs}`;
     return layout({ title: 'Today', active: '/', status, nav, now, body, nonce, theme: 'clean', script });
   }
@@ -430,7 +499,7 @@ ${setupBlock}${undoLine(learn.recent)}${noticed(pattern, 'top')}${followUps(due,
   const body = `<div class="board today2" data-start="${start}">
 <header class="tdhead"><div><h1>Today</h1><p><span>${esc(dayName(now))}</span> · <b class="num" data-left>${left}</b> to decide · <a href="/done">Done</a> · <a href="/filtered">Filtered out</a></p></div>
 <div class="prog" role="group" aria-label="Today's jobs">${dash}</div><div class="prog2" aria-hidden="true">${rows.map((r, i) => `<i class="b-${bandOf(r.score).cls}${r.action ? ` ${DASH[r.action] || ''}` : ''}${i === start ? ' on' : ''}"></i>`).join('')}</div></header>
-${setupBlock}${undoLine(learn.recent)}${noticed(pattern, 'top')}<div class="tdwrap">${followUps(due, now)}<div class="tdcard">${panes}</div>
+${dateBar}${setupBlock}${undoLine(learn.recent)}${noticed(pattern, 'top')}<div class="tdwrap">${followUps(due, now)}<div class="tdcard">${panes}</div>
 <div class="tdrail">${noticed(pattern, 'rail')}${rows.map((r, i) => pane(r, i, now, ctx, { compact: true, part: 'side' })).join('')}
 <aside class="tdnext" aria-label="Up next"><small>Up next</small><ol>${next}</ol><p class="cap tdend" hidden>That's the last one today.</p></aside></div></div>
 <nav class="tdnav" aria-label="Move between jobs"><button type="button" class="ob" data-move="-1">← Previous</button><span class="kb">j / k move · a applied · s save · n not for me · u undo</span><button type="button" class="ob" data-move="1">Next job →</button></nav>
@@ -523,6 +592,29 @@ async function decide(b) {
   finally { for (const x of group) x.disabled = false; }
 }
 root.addEventListener('click', (e) => { const b = e.target.closest('button[data-act]'); if (b && !b.disabled) decide(b); });
+async function markGone(b) {
+  const key = b.dataset.gone, i = +b.dataset.i;
+  const group = [...b.parentElement.querySelectorAll('button')];
+  const gone = b.getAttribute('aria-pressed') !== 'true';
+  for (const x of group) x.disabled = true;
+  try {
+    await post('/api/job/gone', { key, gone });
+    b.setAttribute('aria-pressed', String(gone));
+    b.textContent = gone ? 'Reopen posting' : 'Posting gone';
+    for (const d of [dashes[i], bits[i]]) { if (!d) continue; d.classList.toggle('d-no', gone); }
+    leftEl.textContent = left();
+    if (gone) {
+      last = { i, key, kind: 'gone' };
+      toast('Marked posting gone — moved to Filtered out. Press u to undo.');
+      const n = cur + 1 < panes.length ? cur + 1 : null;
+      if (n != null) setTimeout(() => { if (cur === i) show(n, 1); }, reduce ? 0 : 450);
+    } else {
+      toast('Reopened posting.');
+    }
+  } catch (err) { toast('Not saved: ' + err.message); }
+  finally { for (const x of group) x.disabled = false; }
+}
+root.addEventListener('click', (e) => { const b = e.target.closest('button[data-gone]'); if (b && !b.disabled) markGone(b); });
 // The copy you download here is kept by id, so "I applied" on this job (on this page) records exactly that copy as the résumé sent.
 const tuned = {};
 // A different résumé picked: the tailored result below it no longer applies.
@@ -565,10 +657,12 @@ addEventListener('keydown', (e) => {
   else if (e.key === 'a' && btn('applied')) btn('applied').click();
   else if (e.key === 's' && btn('saved')) btn('saved').click();
   else if (e.key === 'n' && btn('not_for_me')) btn('not_for_me').click();
+  else if (e.key === 'x') { const g = pane.querySelector('button[data-gone]'); if (g) g.click(); }
   else if (e.key === 'o') { const a = pane.querySelector('a.go'); if (a) a.click(); }
   else if (e.key === 'u' && last) {
     const l = last; last = null;
-    post('/api/action', { key: l.key, action: l.prev || 'cleared' }).then(() => location.reload()).catch((err) => toast('Could not undo: ' + err.message));
+    const req = l.kind === 'gone' ? post('/api/job/gone', { key: l.key, gone: false }) : post('/api/action', { key: l.key, action: l.prev || 'cleared' });
+    req.then(() => location.reload()).catch((err) => toast('Could not undo: ' + err.message));
   }
 });
 })();`;

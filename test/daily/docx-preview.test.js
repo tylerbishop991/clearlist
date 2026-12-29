@@ -159,4 +159,11 @@ test('POST /api/tune/preview and GET /tune/preview/:id preview live, temp and re
   const resumesPage = await call('GET', '/resumes');
   assert.equal(resumesPage.status, 200);
   assert.ok(resumesPage.text.includes(`/tune/preview/${used.record}`), 'Copies you sent links to native preview');
+
+  // 4. Downloaded filenames never leak internal words like "tailored" or "tuned" to recruiters
+  assert.doesNotMatch(saved.fileName, /\b(tailored|tuned)\b/i, `pasted save fileName is clean: ${saved.fileName}`);
+  const dlRebuilt = await call('GET', `/tune/rebuild/${used.record}`);
+  assert.equal(dlRebuilt.status, 200);
+  assert.doesNotMatch(dlRebuilt.headers['content-disposition'], /\b(tailored|tuned)\b/i);
 });
+

@@ -329,6 +329,9 @@ body.clean { --desk:#FFFFFF; --desk-2:#F4F4F1; --desk-ink:#141413; --desk-muted:
 .tab span { font-weight:500; font-variant-numeric:tabular-nums; }
 .tab:hover { color:var(--desk-ink); } .tab.on { color:var(--desk-ink); border-bottom-color:#141413; }
 .whyrow { display:flex; flex-wrap:wrap; gap:8px; margin:14px 0 0; }
+.daterow { display:flex; align-items:center; flex-wrap:wrap; gap:6px; margin:12px 0 0; }
+.daterow .wc { min-height:30px; padding:0 10px; font-size:12.5px; flex:none; }
+.daterow .dsep { width:1px; height:18px; background:#D9D9D4; margin:0 2px; flex:none; }
 /* Companies: Watching / Not read, and the searchable list of employers Clearlist can't read. */
 .covtabs, .covsearch, .covlist, .page-h + .covtabs + .covsearch + .whyrow, .covtabs ~ .note { max-width:820px; margin-left:auto; margin-right:auto; }
 .covtabs { display:flex; gap:8px; margin-bottom:16px; }
@@ -514,7 +517,9 @@ body.clean main { max-width:1440px; } body.clean .top .in { max-width:1392px; } 
 @media (max-width:1180px) { .bento { grid-template-columns:repeat(2, minmax(0,1fr)); } .s4 { grid-column:span 2; } .rq { grid-template-columns:1fr; } }
 @media (max-width:600px) { .bento { grid-template-columns:minmax(0,1fr); } .s2, .s4 { grid-column:span 1; } .pp { grid-template-columns:1fr; } .rq li { grid-template-columns:1fr; gap:6px; } .rq .st { justify-self:start; } }
 /* Today, Signal: one job at a time with the Jobs detail, a progress strip, and what's next. */
-.today2 .tdhead { display:flex; justify-content:space-between; align-items:flex-end; gap:16px 24px; flex-wrap:wrap; margin:0 0 18px; }
+.today2 .tdhead { display:flex; justify-content:space-between; align-items:flex-end; gap:16px 24px; flex-wrap:wrap; margin:0 0 10px; }
+.today2 .daterow { margin:0 0 12px; }
+@media (max-width:700px) { .daterow { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; padding-bottom:2px; } .daterow::-webkit-scrollbar { display:none; } }
 .today2 .tdhead h1 { font:700 32px/1.15 var(--sans); letter-spacing:-.025em; margin:0; }
 .today2 .tdhead p { margin:6px 0 0; color:#5A5F6B; font-size:15px; } .today2 .tdhead p b { color:#101114; }
 .today2 .tdhead a { color:#101114; display:inline-block; padding:10px 2px; }

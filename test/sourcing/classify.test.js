@@ -10,6 +10,14 @@ test('role families for target titles', () => {
     'Senior DevOps Engineer': 'sre_devops',
     'QA Analyst': 'qa_test',
     'Software Development Engineer in Test': 'qa_test',
+    'Test Infrastructure Engineer': 'qa_test',
+    'Test Platform Engineer': 'qa_test',
+    'Test Framework Engineer': 'qa_test',
+    'Quality Engineer II': 'qa_test',
+    'Automation Quality Engineer': 'qa_test',
+    'DevSecOps Engineer': 'sre_devops',
+    'CI/CD Engineer': 'sre_devops',
+    'Deployment Engineer': 'sre_devops',
     'IT Service Desk Analyst': 'tech_support',
     'Desktop Support Technician': 'tech_support',
     'Systems Administrator': 'it_ops',
@@ -22,7 +30,7 @@ test('role families for target titles', () => {
 });
 
 test('excluded and out-of-scope titles carry a reason', () => {
-  for (const title of ['QA Intern', 'Director, Site Reliability', 'Quality Inspector', 'Registered Nurse - Support', 'Accounting Manager', 'Software Engineer']) {
+  for (const title of ['QA Intern', 'Director, Site Reliability', 'Quality Inspector', 'Supplier Quality Engineer', 'Manufacturing Quality Engineer', 'Customer Quality Engineer', 'Registered Nurse - Support', 'Accounting Manager', 'Software Engineer']) {
     const r = classifyRole(title);
     assert.equal(r.family, null, title);
     assert.ok(r.reason, title);

@@ -13,7 +13,7 @@ import { activeLearned, findPatterns, learnedOf, traitsOf, TRAITS, MIN_PASSES } 
 import { summarize } from '../matching/summary.js';
 import { ACTIONS } from '../sourcing/store.js';
 import { runStatus } from './status.js';
-import { renderToday, renderDone, renderFiltered, renderSettings, NOT_FOR_ME_REASONS } from './render.js';
+import { renderToday, renderDone, renderFiltered, renderSettings, NOT_FOR_ME_REASONS, daysAgo } from './render.js';
 import { renderJob, renderJobs, renderCompanies, coverageQuery, renderCompany, renderWelcome } from './pages.js';
 import { renderResumes } from './resumes-page.js';
 import { jobBoard, listingSignals, jobTexts, jobByKey, searchJobs, companies, coverage, companyBySlug, insightsInputs } from '../sourcing/reads.js';
@@ -42,7 +42,7 @@ import { skillsModel } from './skills-model.js';
 import { profileStore } from '../profile-store.js';
 import { copilotApplied, copilotPending, importCopilot } from '../sourcing/copilot-import.js';
 import { isDate } from '../sourcing/applications.js';
-import { boardQuery, boardModel, renderJobsBoard, renderTodayFocus, listingCheck, checkedWithin, LISTING } from './board.js';
+import { boardQuery, boardModel, renderJobsBoard, renderTodayFocus, todayQuery, ageCountsOf, listingCheck, checkedWithin, LISTING } from './board.js';
 import { REMOVED } from '../sourcing/liveness.js';
 import { renderTune, renderTuneResult, renderTuneBrief } from './tune-page.js';
 import { docxPreview, renderDocxPreviewPage } from './docx-preview.js';
@@ -167,6 +167,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     if (r.closed_at && r.closed_reason === 'filtered') return 'Now set aside by your title rules';
     if (r.closed_at && r.closed_reason === 'retired') return "Clearlist can no longer read the employer's job board";
     const when = new Date(r.checked_at && r.check_state === 'dead' ? r.checked_at : r.closed_at || now()).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    if (r.check_reason === 'Reported gone by you') return `Reported gone by you (${when})`;
     return `${REMOVED} (found ${when})`;
   }
 
@@ -451,6 +452,16 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
     const tunedId = typeof body.tunedId === 'string' && /^[a-f0-9]{16}$/.test(body.tunedId) ? body.tunedId : null;
     const used = action === 'applied' && tunedId ? tuner.markUsedFor(key, tunedId) : null;
     return json(res, 200, { ok: true, id, ...(used ? { resume: used.label || null, resumeError: used.error || null } : {}) });
+  }
+
+  async function postJobGone(req, res) {
+    const body = await readBody(req);
+    const key = typeof body.key === 'string' ? body.key.trim() : '';
+    if (!key || key.length > 500) return json(res, 400, { error: 'which job? (key)' });
+    const gone = body.gone !== false;
+    const out = store.reportPostingGone(key, { gone, at: now() });
+    if (!out.found) return json(res, 404, { error: 'job not found' });
+    return json(res, 200, { ok: true, gone: out.gone, changed: out.changed });
   }
 
   // Work on an application: add a step, set the follow-up, the outcome or its details (recruiter,
@@ -773,9 +784,14 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
   }
   // A .docx download: the bytes as an attachment, with an ASCII file name and the UTF-8 one.
   function sendDocx(res, bytes, name) {
-    // Recruiters and screeners look for the person's name in the file name: "Sam Sample - Backend QA.docx".
+    // Recruiters and screeners look for the person's name in the file name: "Sam Sample - Backend QA.docx" (never "tailored" or "tuned").
+    name = String(name || 'Resume.docx')
+      .replace(/\s+tailored(?=\s+-|\.docx$)/gi, '')
+      .replace(/\s+-\s+tuned(?=\.docx$)/gi, '')
+      .replace(/\s+/g, ' ')
+      .trim();
     let who = '';
-    try { who = String(shop().state().identity?.name || '').replace(/[^\w .'-]+/g, '').trim(); } catch { who = ''; }
+    try { who = String(shop().state().identity?.name || '').replace(/[^\w .'&-]+/g, '').trim(); } catch { who = ''; }
     if (who && !name.toLowerCase().includes(who.toLowerCase())) name = `${who} - ${name}`;
     res.writeHead(200, { 'content-type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff',
       'content-disposition': `attachment; filename="${name.replace(/[^\x20-\x7e]|["\\]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(name)}` });
@@ -823,6 +839,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         if (!csrf.verify(req)) return send(res, 403, 'text/plain', 'This page is out of date: reload it and try again.');
         if (!String(req.headers['content-type'] || '').startsWith('application/json')) return send(res, 415, 'text/plain', 'JSON only');
         if (url.pathname === '/api/action') return await postAction(req, res);
+        if (url.pathname === '/api/job/gone') return await postJobGone(req, res);
         if (url.pathname === '/api/settings') return await postSettings(req, res);
         if (url.pathname === '/api/application') return await postApplication(req, res);
         if (url.pathname === '/api/applications/import') return await postImport(req, res);
@@ -861,7 +878,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
         if (fm[1] === 'file') {
           const t = tuner.temp(fm[2]);
           if (!t) return send(res, 404, 'text/plain', 'That tuned copy is gone (copies last 7 days, or until marked used). Tune it again.');
-          return sendDocx(res, t.bytes, t.meta.fileName || 'tuned.docx');
+          return sendDocx(res, t.bytes, t.meta.fileName || 'Resume.docx');
         }
         try { const r = tuner.rebuild(fm[2]); return sendDocx(res, r.bytes, r.fileName); } catch (err) { return send(res, err.status || 500, 'text/plain', err.status ? `Can't rebuild: ${err.message}` : 'internal error'); }
       }
@@ -883,7 +900,19 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
       const openApps = apps ? apps.filter((a) => a.outcome == null || a.outcome === 'offer').length : null;
       const page = { status, nonce, now: t, nav: today ? { ...today.nav, applied: openApps } : null };
       if (url.pathname === '/') {
-        const rows = todayRows(today);
+        const allRows = todayRows(today);
+        const tf = todayQuery(url.searchParams);
+        const ageCounts = ageCountsOf(allRows, t);
+        let rows = tf.days > 0
+          ? allRows.filter((r) => { const a = daysAgo(r.posted_at || r.first_seen_at, t); return a != null && a <= tf.days; })
+          : allRows;
+        if (tf.sort === 'new') {
+          const fresh = (r) => (checkedWithin(r, t, LISTING.todayCheckHours) ? 0 : 1);
+          rows = [...rows].sort((a, b) => (Boolean(a.action) ? 1 : 0) - (Boolean(b.action) ? 1 : 0)
+            || (daysAgo(a.posted_at || a.first_seen_at, t) ?? 9999) - (daysAgo(b.posted_at || b.first_seen_at, t) ?? 9999)
+            || fresh(a) - fresh(b)
+            || b.score - a.score);
+        }
         // Follow-ups due today or earlier on open applications, overdue first (roadmap 3.3).
         const day = localDate(t);
         const due = (apps || []).filter((a) => (a.outcome == null || a.outcome === 'offer') && a.follow_up_on && a.follow_up_on <= day)
@@ -898,7 +927,16 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
           const recs = tuner.recommendMany(rows.slice(0, 40), { nearest: true });
           for (const r of rows) r.pick = recs.get(r.dedupe_key) || null;
         } catch { bases = []; }
-        return html(renderTodayFocus({ ...page, rows, ctx: { ...paneCtx(rows), bases, claims, claimable: true }, counts: today.counts, due, learn: learnModel(), setup: setupCard(setupModel()) }));
+        return html(renderTodayFocus({
+          ...page,
+          rows,
+          ctx: { ...paneCtx(allRows), bases, claims, claimable: true },
+          counts: today.counts,
+          due,
+          learn: learnModel(),
+          setup: setupCard(setupModel()),
+          filter: { ...tf, ageCounts, totalShown: allRows.length },
+        }));
       }
       if (url.pathname === '/done') return html(renderDone({ ...page, done: today.done, saved: today.shown.filter((r) => r.action?.action === 'saved'), decidedEarlier: today.decidedEarlier }));
       if (url.pathname === '/filtered') return html(renderFiltered({ ...page, ...filteredModel() }));
@@ -1045,7 +1083,7 @@ export function createApp({ store, dir, port, now = () => new Date().toISOString
           return html(renderDocxPreviewPage({
             ...page,
             model: {
-              title: temp.meta.fileName || 'Tuned résumé copy',
+              title: String(temp.meta.fileName || 'Résumé copy').replace(/\s+tailored(?=\s+-|\.docx$)/gi, '').replace(/\s+-\s+tuned(?=\.docx$)/gi, ''),
               subtitle: 'Tuned 8.5" × 11" US Letter .docx copy.',
               backHref: '/resumes',
               backLabel: 'Résumés',

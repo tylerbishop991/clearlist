@@ -458,6 +458,40 @@ export function openStore(file) {
   }
 
   /**
+   * Manually report a job posting gone (or undo/reopen it) by dedupe_key without adding a user_actions
+   * row, so dead links leave Today and Jobs immediately without training Not-for-me learned filters.
+   */
+  function reportPostingGone(dedupeKey, { gone = true, at = now() } = {}) {
+    if (typeof dedupeKey !== 'string' || !dedupeKey) throw new Error('dedupeKey required');
+    const rows = db.prepare('SELECT id, closed_at, closed_reason, check_state FROM sourced_jobs WHERE dedupe_key = ?').all(dedupeKey);
+    if (!rows.length) return { found: false, changed: 0, gone: Boolean(gone) };
+    return inTransaction(db, () => {
+      let changed = 0;
+      if (gone) {
+        for (const r of rows) {
+          db.prepare("UPDATE sourced_jobs SET checked_at = ?, check_state = 'dead', check_reason = 'Reported gone by you' WHERE id = ?").run(at, r.id);
+          const c = db.prepare("UPDATE sourced_jobs SET closed_at = ?, closed_reason = 'removed', missing_since = NULL WHERE id = ? AND closed_at IS NULL").run(at, r.id);
+          if (c.changes) {
+            db.prepare('INSERT INTO job_events (job_id, event, at) VALUES (?, ?, ?)').run(r.id, 'closed', at);
+            changed += 1;
+          }
+        }
+      } else {
+        for (const r of rows) {
+          const wasDead = r.check_state === 'dead' || r.closed_reason === 'removed';
+          if (!wasDead) continue;
+          db.prepare("UPDATE sourced_jobs SET checked_at = ?, check_state = NULL, check_reason = NULL, closed_at = CASE WHEN closed_reason = 'removed' THEN NULL ELSE closed_at END, closed_reason = CASE WHEN closed_reason = 'removed' THEN NULL ELSE closed_reason END WHERE id = ?").run(at, r.id);
+          if (r.closed_at && r.closed_reason === 'removed') {
+            db.prepare('INSERT INTO job_events (job_id, event, at) VALUES (?, ?, ?)').run(r.id, 'reopened', at);
+            changed += 1;
+          }
+        }
+      }
+      return { found: true, changed, gone: Boolean(gone) };
+    });
+  }
+
+  /**
    * Work out every open job's location class again with the current classifier, so a classifier
    * change reaches rows whose board has not been read since. Breezy, Workable and Rippling rows
    * keep theirs: it comes from the feed's country codes (ats/places.js), not only the text.
@@ -669,5 +703,5 @@ export function openStore(file) {
     db.prepare('UPDATE sourcing_runs SET finished_at = ?, stats = ? WHERE run_id = ?').run(now(), JSON.stringify(stats), runId);
   }
 
-  return { db, schema, upsertEmployer, upsertBoard, boardsFor, markBoard, recordDiscovery, lastDiscoveryAt, lastDiscoveryPages, retireBoard, syncBoardJobs, recordCheck, syncBoardRejections, postingHistory, postingHistoryMany, reclassifyLocations, openJobs, jobsByDedupeKeys, saveMatchRun, latestRunDate, matchResults, recordAction, latestActions, actionHistory, applications, startRun, finishRun, close: () => db.close() };
+  return { db, schema, upsertEmployer, upsertBoard, boardsFor, markBoard, recordDiscovery, lastDiscoveryAt, lastDiscoveryPages, retireBoard, syncBoardJobs, recordCheck, reportPostingGone, syncBoardRejections, postingHistory, postingHistoryMany, reclassifyLocations, openJobs, jobsByDedupeKeys, saveMatchRun, latestRunDate, matchResults, recordAction, latestActions, actionHistory, applications, startRun, finishRun, close: () => db.close() };
 }

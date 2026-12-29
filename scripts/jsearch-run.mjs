@@ -62,8 +62,9 @@ const day = new Date().toISOString().slice(0, 10);
 const logger = createLogger({ file: dataPath('logs', `jsearch-${day}.jsonl`), console: false });
 // No retries (each one would spend a request) and the robots.txt exception the owner approved.
 const http = createHttpClient({ logger, maxRetries: 0, robotsExceptions: [JSEARCH_ROBOTS_EXCEPTION] });
+const boardHttp = createHttpClient({ logger, maxRetries: 0 });
 try {
-  const r = await runJsearch({ store, http, key, maxRequests, cap, logger });
+  const r = await runJsearch({ store, http, boardHttp, key, maxRequests, cap, logger });
   const added = addFeedBoards(dataPath('jsearch-boards.json'), r.boards, { taken: new Set([...takenBoards(store.db)].map((k) => k.toLowerCase())), toSeed });
   logger.info('jsearch pass done', { ...r, boards: r.boards.length, boardsAdded: added });
   console.log(`JSearch: ${r.requests} requests, ${r.results} results, ${r.stored} stored with the employer's own posting, ${added} new employer boards; ${r.closed} closed as no longer listed; leads ${JSON.stringify(r.leads)}${r.stopped ? `; stopped: ${r.stopped}` : ''}`);

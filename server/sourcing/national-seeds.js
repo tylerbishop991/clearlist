@@ -10,8 +10,10 @@ import * as greenhouse from './ats/greenhouse.js';
 import * as lever from './ats/lever.js';
 import * as ashby from './ats/ashby.js';
 import * as workday from './ats/workday.js';
+import * as workable from './ats/workable.js';
+import * as rippling from './ats/rippling.js';
 
-export const SEED_ADAPTERS = { greenhouse, lever, ashby, workday };
+export const SEED_ADAPTERS = { greenhouse, lever, ashby, workday, workable, rippling };
 export const ELIGIBLE = new Set(['dfw', 'remote_us']);
 export const SOURCES = {
   feashliaa: { name: 'feashliaa/job-board-aggregator', url: 'https://github.com/feashliaa/job-board-aggregator', license: 'MIT' },
@@ -114,7 +116,7 @@ export function dfwBoards(db) {
 
 /** The national employer slug for a board: prefixed by ATS, so it never equals a DFW employer's slug. */
 export function seedSlug(ats, boardKey) {
-  const prefix = { greenhouse: 'gh', lever: 'lv', ashby: 'ab', workday: 'wd' }[ats] || ats;
+  const prefix = { greenhouse: 'gh', lever: 'lv', ashby: 'ab', workday: 'wd', workable: 'wk', rippling: 'rp' }[ats] || ats;
   return `${prefix}-${String(boardKey).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`;
 }
 

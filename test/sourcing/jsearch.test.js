@@ -10,7 +10,7 @@ import { createHttpClient, robotsExceptionApplies } from '../../server/sourcing/
 import { toSeed } from '../../server/sourcing/national-seeds.js';
 import {
   JSEARCH_ROBOTS_EXCEPTION, loadRapidApiKey, redact, reserveRequest, finishRequest, requestsUsed, dueQueries, QUERIES,
-  resolveEmployerPosting, feedLocation, runJsearch, addFeedBoards, searchUrl,
+  resolveEmployerPosting, feedLocation, runJsearch, addFeedBoards, searchUrl, probeEmployerBoard,
 } from '../../server/sourcing/jsearch.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -24,10 +24,10 @@ function fakeFetch(routes = {}) {
   const fetchImpl = async (url, init = {}) => {
     calls.push({ url, method: init.method || 'GET', headers: init.headers || {} });
     const u = new URL(url);
-    if (u.pathname === '/robots.txt') return new Response('User-agent: *\nDisallow: /\n', { status: 200 });
     const r = routes[`${u.host}${u.pathname}`];
-    if (!r) return new Response('nope', { status: 404 });
-    return typeof r === 'function' ? r(u) : new Response(JSON.stringify(r.body), { status: r.status || 200, headers: r.headers || {} });
+    if (r) return typeof r === 'function' ? r(u) : new Response(JSON.stringify(r.body), { status: r.status || 200, headers: r.headers || {} });
+    if (u.pathname === '/robots.txt') return new Response('User-agent: *\nDisallow: /\n', { status: 200 });
+    return new Response('nope', { status: 404 });
   };
   return { fetchImpl, calls };
 }
@@ -94,15 +94,38 @@ test('the monthly cap: every request counts, failures too, over a rolling 31 day
   assert.equal(reserveRequest(db, { cap: 2, at: '2027-01-01T09:00:00.000Z' }).ok, true);
 });
 
-test('queries run least recently used first, all ten before any repeats', () => {
+test('queries run least recently used first, all sixteen before any repeats, including SDET and Playwright', () => {
   const store = openStore(':memory:');
-  assert.equal(QUERIES.length, 10);
+  assert.equal(QUERIES.length, 16);
+  assert.ok(QUERIES.some((q) => /SDET/i.test(q.query)));
+  assert.ok(QUERIES.some((q) => /Playwright/i.test(q.query)));
+  assert.ok(QUERIES.some((q) => /DevOps/i.test(q.query)));
   const first = dueQueries(store.db, 4).map((q) => q.key);
   assert.deepEqual(first, QUERIES.slice(0, 4).map((q) => q.key));
   for (const k of first) reserveRequest(store.db, { queryKey: k });
   assert.deepEqual(dueQueries(store.db, 4).map((q) => q.key), QUERIES.slice(4, 8).map((q) => q.key));
   assert.match(searchUrl(QUERIES[1]), /work_from_home=true/);
   assert.match(searchUrl(QUERIES[0]), /num_pages=1/);
+});
+
+test('probeEmployerBoard discovers direct Greenhouse, Ashby, or Lever boards from employer names on aggregator-only leads', async () => {
+  const routes = {
+    'boards-api.greenhouse.io/robots.txt': () => new Response('User-agent: *\nAllow: /\n', { status: 200 }),
+    'api.ashbyhq.com/robots.txt': () => new Response('User-agent: *\nAllow: /\n', { status: 200 }),
+    'api.lever.co/robots.txt': () => new Response('User-agent: *\nAllow: /\n', { status: 200 }),
+    'api.ashbyhq.com/posting-api/job-board/rocketqa': { body: { jobs: [{ title: 'SDET' }] } },
+  };
+  const { fetchImpl } = fakeFetch(routes);
+  const boardHttp = client(fetchImpl, []);
+  const found = await probeEmployerBoard('RocketQA, Inc.', { boardHttp });
+  assert.deepEqual(found, {
+    state: 'board',
+    ats: 'ashby',
+    boardKey: 'rocketqa',
+    url: 'https://jobs.ashbyhq.com/rocketqa',
+  });
+  const miss = await probeEmployerBoard('Nonexistent Co LLC', { boardHttp });
+  assert.equal(miss, null);
 });
 
 test('each feed job is traced to the employer\'s own posting, never to an aggregator', () => {
@@ -311,4 +334,27 @@ test('search-v2 leaves employer_website empty: a domain named after the employer
   assert.deepEqual(resolveEmployerPosting(item('https://jobsearch.childrens.com/job/123', "Children's Health")), { state: 'employer_posting', url: 'https://jobsearch.childrens.com/job/123', ats: null });
   assert.equal(resolveEmployerPosting(item('https://www.jobleads.com/us/job/1', 'Jobleads Health')).state, 'employer_posting_not_found', 'an aggregator never counts, whatever the name');
   assert.equal(resolveEmployerPosting(item('https://www.remotefront.com/jobs/1', 'RTX')).state, 'employer_posting_not_found', 'is_direct alone is not trusted');
+});
+
+test('aggregator-only feed leads probe Ashby, Greenhouse, Lever, and Workable boards politely', async () => {
+  const { probeEmployerBoard } = await import('../../server/sourcing/jsearch.js');
+  const seen = [];
+  const fetchImpl = async (url, init = {}) => {
+    const u = new URL(url);
+    if (u.pathname === '/robots.txt') return new Response('');
+    seen.push({ url, key: (init.headers || {})['X-RapidAPI-Key'] });
+    if (url === 'https://apply.workable.com/api/v1/widget/accounts/orbitqa') {
+      return new Response(JSON.stringify({ jobs: [{ shortcode: 'A1', title: 'QA Automation Engineer' }] }), { status: 200 });
+    }
+    return new Response('{}', { status: 404 });
+  };
+  const boardHttp = client(fetchImpl);
+  const cache = new Map();
+  const hit = await probeEmployerBoard('OrbitQA, Inc.', { boardHttp, cache });
+  assert.deepEqual(hit, { state: 'board', ats: 'workable', boardKey: 'orbitqa', url: 'https://apply.workable.com/orbitqa' });
+  assert.ok(seen.every((s) => s.key === undefined), 'board probes never carry RapidAPI key');
+  const before = seen.length;
+  assert.deepEqual(await probeEmployerBoard('OrbitQA LLC', { boardHttp, cache }), hit, 'cached by normalized slug');
+  assert.equal(seen.length, before, 'cache hit makes zero HTTP calls');
+  assert.equal(await probeEmployerBoard('Jobs via Dice', { boardHttp, cache }), null, 'relay names never probed');
 });

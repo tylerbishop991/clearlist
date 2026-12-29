@@ -79,10 +79,12 @@ test('a tailored copy is saved as tailored, can be marked sent, and rebuilds exa
   plans[0].summary = input.summary.map((l) => l.id);
   const r = await svc.tailor({ baseId: base.id, jobKey: key });
   assert.equal(r.tailored, true, JSON.stringify(r));
+  assert.doesNotMatch(r.fileName, /\b(tailored|tuned)\b/i, `downloaded tailored filename stays clean: ${r.fileName}`);
   assert.equal(r.moved, 2);
   const used = svc.markUsed(r.id);
   assert.match(used.label, /tailored/);
   const rebuilt = svc.rebuild(used.record);
+  assert.doesNotMatch(rebuilt.fileName, /\b(tailored|tuned)\b/i, `rebuilt tailored filename stays clean: ${rebuilt.fileName}`);
   assert.ok(rebuilt.bytes.length > 0, 'a tailored copy rebuilds byte for byte');
   store.close(); fs.rmSync(dir, { recursive: true, force: true });
 });

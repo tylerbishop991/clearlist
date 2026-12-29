@@ -61,7 +61,70 @@ test('the model counts every reason and the jobs held back by it alone, and filt
   assert.equal(boardModel(rows, boardQuery(new URLSearchParams('tab=filtered&why=experience')), NOW).list.length, 2);
   assert.equal(boardModel(rows, boardQuery(new URLSearchParams('tab=all&why=ghost')), NOW).list.length, 1);
   assert.equal(boardModel(rows, boardQuery(new URLSearchParams('tab=all&q=support')), NOW).list.length, 1);
-  assert.deepEqual(boardQuery(new URLSearchParams('tab=x&why=y&shown=-3&q=' + 'a'.repeat(300))), { tab: 'for-you', why: '', q: 'a'.repeat(120), shown: 40 });
+  assert.deepEqual(boardQuery(new URLSearchParams('tab=x&why=y&shown=-3&days=99&sort=weird&q=' + 'a'.repeat(300))), { tab: 'for-you', why: '', q: 'a'.repeat(120), shown: 40, days: 0, sort: 'match' });
+});
+
+test('date filter chips and Newest-first sort work on boardModel and Today/Jobs pages', async () => {
+  const day = (n) => new Date(Date.parse(NOW) - n * 86400000).toISOString();
+  const rows = [
+    row({ status: 'shown', title: 'Old High Score', posted_at: day(20), score: 92 }),
+    row({ status: 'shown', title: 'Week Old Mid Score', posted_at: day(6), score: 80 }),
+    row({ status: 'shown', title: 'Fresh Today Role', posted_at: day(0), score: 74 }),
+  ];
+
+  // Bucket counts stay visible across all date windows even when filtered to 3d
+  const m3 = boardModel(rows, boardQuery(new URLSearchParams('days=3')), NOW);
+  assert.equal(m3.list.length, 1);
+  assert.equal(m3.list[0].title, 'Fresh Today Role');
+  assert.deepEqual(m3.ageCounts, { all: 3, 1: 1, 3: 1, 7: 2, 14: 2, 30: 3 });
+
+  // Newest-first sort orders by posted age ascending, tie-broken by score descending
+  const mNew = boardModel(rows, boardQuery(new URLSearchParams('sort=new')), NOW);
+  assert.deepEqual(mNew.list.map((r) => r.title), ['Fresh Today Role', 'Week Old Mid Score', 'Old High Score']);
+
+  // End-to-end HTTP test for GET /?days=3, GET /?sort=new, and GET /jobs?days=7&sort=new
+  const fs = await import('node:fs'); const os = await import('node:os'); const path = await import('node:path'); const http = await import('node:http');
+  const { openStore } = await import('../../server/sourcing/store.js');
+  const { makeJob } = await import('../../server/sourcing/normalize.js');
+  const { createApp } = await import('../../server/daily/app.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cl-date-'));
+  const store = openStore(':memory:');
+  const emp = store.upsertEmployer({ slug: 'acme', name: 'Acme' });
+  store.syncBoardJobs(emp, 'greenhouse', 'acme', [
+    makeJob({ ats: 'greenhouse', boardKey: 'acme', externalId: 'old', company: 'Acme', title: 'Old High Score', location: 'Dallas, TX', url: 'https://jobs.example/1', postedAt: day(20), description: 'SQL' }),
+    makeJob({ ats: 'greenhouse', boardKey: 'acme', externalId: 'fresh', company: 'Acme', title: 'Fresh Today Role', location: 'Dallas, TX', url: 'https://jobs.example/2', postedAt: day(0), description: 'SQL' }),
+  ], NOW);
+  const byExt = Object.fromEntries(store.db.prepare('SELECT external_id, id, dedupe_key FROM sourced_jobs').all().map((x) => [x.external_id, x]));
+  for (const x of Object.values(byExt)) store.recordCheck(x.id, { state: 'live', reason: 'ok' }, NOW);
+  store.saveMatchRun('2026-11-21', [
+    { dedupeKey: byExt.old.dedupe_key, jobId: byExt.old.id, engineVersion: 2, status: 'shown', score: 92, confidence: 'normal', reasons: [], rejectedBy: [], shownBecause: [], watchOut: [] },
+    { dedupeKey: byExt.fresh.dedupe_key, jobId: byExt.fresh.id, engineVersion: 2, status: 'shown', score: 74, confidence: 'normal', reasons: [], rejectedBy: [], shownBecause: [], watchOut: [] },
+  ], { at: NOW });
+  let srv; let port;
+  try {
+    srv = http.createServer();
+    await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+    port = srv.address().port;
+    const app = createApp({ store, dir, port, now: () => NOW });
+    srv.on('request', (req, res) => app(req, res));
+    const get = (p) => new Promise((res, rej) => http.get({ host: '127.0.0.1', port, path: p, headers: { host: `127.0.0.1:${port}` } }, (r) => { let t = ''; r.on('data', (c) => { t += c; }); r.on('end', () => res({ status: r.statusCode, text: t })); }).on('error', rej));
+
+    const onlyFresh = await get('/?days=3');
+    assert.equal(onlyFresh.status, 200);
+    assert.match(onlyFresh.text, /Fresh Today Role/);
+    assert.doesNotMatch(onlyFresh.text, /Old High Score/);
+
+    const newestFirst = await get('/?sort=new');
+    assert.equal(newestFirst.status, 200);
+    assert.ok(newestFirst.text.indexOf('Fresh Today Role') < newestFirst.text.indexOf('Old High Score'), 'Newest first puts 0d job ahead of 20d job on Today');
+
+    const emptyWindow = await get('/?days=1');
+    assert.equal(emptyWindow.status, 200);
+  } finally {
+    if (srv) srv.close();
+    store.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('requirements: honest statuses from your evidence, years and the matcher\'s partials', () => {

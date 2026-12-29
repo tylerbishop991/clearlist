@@ -30,11 +30,14 @@ export const MIN_REMAINING = 10;
 export const BOARD_CLOSED_DAYS = 30;
 export const JSEARCH_ROBOTS_EXCEPTION = Object.freeze({ host: JSEARCH_HOST, path: '/search-v2', method: 'GET', header: 'X-RapidAPI-Key' });
 
-/** One query per role family, in DFW and US-remote: 10 queries, each run about every 2.5 days at 4 a day. */
+/** High-signal queries across QA/SDET, Playwright, SRE/DevOps, and Support in DFW and US-remote (16 queries). */
 export const QUERIES = [
-  ['app_support', 'application support analyst'],
+  ['sdet_auto', 'SDET QA automation engineer'],
+  ['playwright_qa', 'Playwright QA automation engineer'],
+  ['devops_eng', 'DevOps engineer CI/CD'],
   ['qa_test', 'QA test engineer'],
   ['sre_devops', 'site reliability engineer'],
+  ['app_support', 'application support analyst'],
   ['tech_support', 'technical support engineer'],
   ['it_ops', 'IT operations systems administrator'],
 ].flatMap(([family, words]) => [
@@ -216,6 +219,55 @@ export function namedAfter(domainName, employerName) {
   return d === first && first.length >= 5 && !COMMON_FIRST_WORDS.has(first);
 }
 
+/** Candidate ATS board slugs derived from an employer name ("RocketQA, Inc." -> ["rocketqa", "rocket-qa"]). */
+function candidateSlugs(employerName) {
+  if (!employerName || /\bvia\b/i.test(String(employerName))) return [];
+  const words = String(employerName).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+    .split(/[^a-z0-9]+/).filter((w) => w && !LEGAL_WORDS.has(w));
+  if (!words.length) return [];
+  const joined = words.join('');
+  const dashed = words.join('-');
+  const first = words[0];
+  const out = [];
+  for (const s of [joined, dashed, first.length >= 5 && !COMMON_FIRST_WORDS.has(first) ? first : '']) {
+    if (s && s.length >= 3 && s.length <= 50 && !out.includes(s)) out.push(s);
+  }
+  return out.slice(0, 2);
+}
+
+/**
+ * Probe public ATS JSON endpoints (Ashby, Greenhouse, Lever) for an employer whose feed listing only
+ * carried aggregator links (LinkedIn/Indeed). Respects robots.txt via `boardHttp` (never sends RapidAPI key).
+ */
+export async function probeEmployerBoard(employerName, { boardHttp, cache = null } = {}) {
+  if (!boardHttp) return null;
+  const slugs = candidateSlugs(employerName);
+  if (!slugs.length) return null;
+  const cacheKey = slugs[0];
+  if (cache && cache.has(cacheKey)) return cache.get(cacheKey);
+  const probes = [
+    ['ashby', (s) => `https://api.ashbyhq.com/posting-api/job-board/${s}`, (j) => Array.isArray(j?.jobs) && j.jobs.length > 0, (s) => `https://jobs.ashbyhq.com/${s}`],
+    ['greenhouse', (s) => `https://boards-api.greenhouse.io/v1/boards/${s}/jobs`, (j) => Array.isArray(j?.jobs) && j.jobs.length > 0, (s) => `https://job-boards.greenhouse.io/${s}`],
+    ['lever', (s) => `https://api.lever.co/v0/postings/${s}?mode=json`, (j) => Array.isArray(j) && j.length > 0, (s) => `https://jobs.lever.co/${s}`],
+    ['workable', (s) => `https://apply.workable.com/api/v1/widget/accounts/${s}`, (j) => Array.isArray(j?.jobs) && j.jobs.length > 0, (s) => `https://apply.workable.com/${s}`],
+  ];
+  let hit = null;
+  for (const slug of slugs) {
+    for (const [ats, apiUrl, hasJobs, boardUrl] of probes) {
+      try {
+        const r = await boardHttp.request(apiUrl(slug), { headers: { Accept: 'application/json' }, timeoutMs: 3500 });
+        if (r.status === 200 && hasJobs(JSON.parse(r.text))) {
+          hit = { state: 'board', ats, boardKey: slug, url: boardUrl(slug) };
+          break;
+        }
+      } catch { /* 404, timeout or robots disallow: try next */ }
+    }
+    if (hit) break;
+  }
+  if (cache) cache.set(cacheKey, hit);
+  return hit;
+}
+
 /** "Plano, TX" / "Remote" / "Toronto, ON, CA" from a feed item's place fields. */
 export function feedLocation(item) {
   const country = String(item?.job_country || '').toUpperCase();
@@ -259,8 +311,9 @@ function upsertLead(db, item, { queryKey, state, resolved, dedupeKey, at }) {
  * cap. Returns { requests, results, stored, boards: [{ ats, boardKey, name, url }], leads: {state: n}, stopped }.
  * `http` must be a client with the JSearch robots exception, no retries.
  */
-export async function runJsearch({ store, http, key, maxRequests = 4, cap = DEFAULT_MONTHLY_CAP, logger = null, now = () => new Date().toISOString() }) {
+export async function runJsearch({ store, http, boardHttp = null, key, maxRequests = 4, cap = DEFAULT_MONTHLY_CAP, logger = null, now = () => new Date().toISOString() }) {
   const db = store.db;
+  const probeCache = new Map();
   const out = { requests: 0, results: 0, stored: 0, boards: [], leads: {}, stopped: null };
   const jobs = [];
   const seen = [];
@@ -318,6 +371,10 @@ export async function runJsearch({ store, http, key, maxRequests = 4, cap = DEFA
         job = feedJob(item, resolved.url || `https://${JSEARCH_HOST}/job/${encodeURIComponent(item.job_id)}`);
       } catch {
         continue;
+      }
+      if (resolved.state === 'employer_posting_not_found' && boardHttp && job.roleFamily) {
+        const probed = await probeEmployerBoard(item.employer_name, { boardHttp, cache: probeCache });
+        if (probed) resolved = probed;
       }
       let state;
       const twin = job.roleFamily ? boardTwin.get(job.dedupeKey) : null;
